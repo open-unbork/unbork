@@ -8,6 +8,13 @@ The format follows [Keep a Changelog]; unbork follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A Proxmox task that finishes with warnings (`WARNINGS: 1`, such as a
+  `qmstart` warning about an EFI disk without the 2023 Microsoft
+  certificates) counts as done. A rollback that restored and started the VM
+  was reported as failed.
+
 ## [2.0.0] — 2026-11-26
 
 **LabDog is now unbork.** This is a major release because the rename
