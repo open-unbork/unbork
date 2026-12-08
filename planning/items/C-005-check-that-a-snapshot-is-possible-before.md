@@ -60,6 +60,8 @@ Out of scope:
 7. Tests in `backend/tests/test_snapshot_precheck.py`: each reason above against a fake `ProxmoxClient`; the unknown-storage pass-through; the host executor refusing before `run_ansible` is called; the group executor dropping one member and running the other; `warn` keeping today's behaviour; a dry run and a non-destructive action making no capability call.
 8. Update the existing tests that assert the old "skipped, host has no Proxmox VM mapping" line by setting `actions.unsnapshottable_host=warn` in those tests only if their intent is the old path; otherwise assert the refusal. S-003's "unchanged" rule applied to S-003 only.
 
+9. Upgrade notice (D-26). Add a release-notes line under `CHANGELOG.md` `[Unreleased]`, Changed, and a check that lists the enabled schedules this refusal would stop: every `ScheduledAction` whose action is destructive with snapshots on and whose targets include a host the pre-check refuses. Expose it as `GET /api/actions/snapshot-readiness` (`Depends(require("actions.run", scope=anywhere))`, narrowed with `visible_host_ids()`), and print the same list from `python -m app.actions.snapshot_readiness` so an operator can run it before upgrading. `docs/upgrade.md` names the command.
+
 ## Acceptance criteria
 
 - With the default settings, a destructive run with snapshots on against a host with no VM mapping ends `failed` with the refusal text, and no playbook task ran (no `run_ansible` call in the test; no `PLAY` line in the output).

@@ -125,3 +125,7 @@ Work branch: `claude/project-thread-noz19h` (the session's assigned branch, in p
 - 2026-11-26 C-001 review 04e08c7. Upgrade runs in `planning/reviews/stage-3-upgrade.md`; Docker and the first sync of a "test" host not verified (no Docker Hub, no SSH).
 - 2026-11-26 C-002 review 15dd8eb. VERSION 2.0.0, changelog closed. The dev→main PR opens after this branch merges into dev; Dennis merges it.
 - 2026-11-26 Stage 3 review: pass pending CI (planning/reviews/stage-3.md). 22 findings: 19 fixed, 1 deferred, 2 rejected. Four local packaging targets pass in about 100 s in parallel.
+
+## 2026-12-08 Stage 4 planned
+
+Branch `claude/project-thread-qtuq6p`, from `dev` at `766dcc1`. Nothing of stage 4 was on `dev`. Dennis approved the stage (D-55) and the quiesce rule (D-54). S-003 moved first; C-065 (PR-28) and C-066 (PR-22 to PR-25) added; C-004, C-005, C-012 and C-016 specs updated for D-26, D-27, D-28, D-53 and D-54. C-015 set to review (built in the private pack); S-007, C-052, C-001 and C-002 set to done (2.0.0 is tagged on `main`).

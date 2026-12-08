@@ -161,7 +161,7 @@ later and are unranked.
   skips them for the tick.
 - **Fix:** ask the gate first, then lock and re-check the host, or commit
   and release the lock around the gate call. Also consider a timeout per
-  gate call in `check_run`. Community, S. Status: accepted 2026-11-16 (D-52).
+  gate call in `check_run`. Community, S. Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-066 (D-55).
 
 ## PR-23 Make a long run-gate hold cheap
 - **Finding (stage 1 review, medium):** each held sync or action run goes
@@ -172,7 +172,7 @@ later and are unranked.
 - **Fix:** ask the gate in `retry_held` before sending, and push
   `gate_retry_at` forward on a repeated deferral, so a still-held row
   costs no task; load due rows in one query; tell gate authors to return
-  a real `retry_at`. Community, S. Status: accepted 2026-11-16 (D-52).
+  a real `retry_at`. Community, S. Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-066 (D-55).
 
 ## PR-24 A deferred schedule asks the gate every tick
 - **Finding (stage 1 review, low):** `_gate_schedule` ignores
@@ -180,7 +180,7 @@ later and are unranked.
   serial walk over schedules. With many due schedules and a slow gate a
   tick can outlast its interval.
 - **Fix:** keep the hold on the schedule (or cache it per tick) and skip
-  the gate until it passes. Community, S. Status: accepted 2026-11-16 (D-52).
+  the gate until it passes. Community, S. Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-066 (D-55).
 
 ## PR-25 An action run is gated once, before it waits for a host
 - **Finding (stage 1 review, medium):** `gate_action_run` asks when the
@@ -190,7 +190,7 @@ later and are unranked.
   Documented in `CLAUDE.md` for now.
 - **Fix:** also ask in the per-host claim (`action_host`, `action_group`)
   when the run had to wait. Needs care with partial group runs (what a
-  refusal means for members already done). Community, M. Status: accepted 2026-11-16 (D-52).
+  refusal means for members already done). Community, M. Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-066 (D-55).
 
 ## PR-26 Bound the firewall rule reorder
 - **Finding (stage 1 review, low):** `reorder_rules` loads one rule per
@@ -219,7 +219,7 @@ later and are unranked.
   ... leaves an audit row") left short on the most basic object.
 - **Fix:** `log_action` create/update/delete on `host`, with the
   connection fields in before/after and no secrets. Community, S.
-  Status: accepted 2026-11-16 (D-52).
+  Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-065 (D-55).
 
 ## PR-29 Log a successful plugin load in the Celery processes
 - **Finding (stage 1 live check):** core's "plugin ... loaded" line shows
