@@ -865,7 +865,7 @@ def _phase_b_playbook(
     Runs in the Celery worker; the SSE endpoint (separate process) relays
     these over Redis, so blocking here is fine.
     """
-    from app.ansible_runtime.runner import run_ansible
+    from app.ansible_runtime.runner import cap_output, run_ansible
 
     stream = {"task": "Gathering facts", "start": time.monotonic(), "last": time.monotonic()}
 
@@ -921,8 +921,7 @@ def _phase_b_playbook(
         hb_stop.set()
 
     output: str = runner.stdout.read() if hasattr(runner.stdout, "read") else str(runner.stdout)
-    if len(output.encode()) > MAX_OUTPUT_BYTES:
-        output = output[:MAX_OUTPUT_BYTES] + "\n\n(truncated — output exceeded 1 MB)"
+    output = cap_output(output, MAX_OUTPUT_BYTES)
 
     result = _PlaybookResult(
         output=output,
