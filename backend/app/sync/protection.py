@@ -24,6 +24,12 @@ PROTECTED_DETAIL = "Host is protected: unbork does not write configuration to it
 ACTION_REFUSED_DETAIL = (
     "Host is protected: this action does not declare allow_on_protected, so it does not run there."
 )
+#: A kept rollback is not confirmed on a protected host (D-56): reverting
+#: the VM writes to it. Declining stays possible.
+ROLLBACK_REFUSED_DETAIL = (
+    "Host is protected: a rollback reverts the whole VM, so it is refused. "
+    "Lift the protection to roll back, or keep the host as it is."
+)
 ALL_MEMBERS_PROTECTED_DETAIL = (
     "Every host in this group is protected, and this action does not declare allow_on_protected."
 )

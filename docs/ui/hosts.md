@@ -291,6 +291,8 @@ What is refused on a protected host:
   alone, or on a group where every member is protected, is refused. A due
   schedule that would be refused is skipped and audited as
   `scheduled_action.protected_skipped`.
+- Confirming a kept rollback: it reverts the whole VM. Declining still
+  works.
 - Changes by the assistant: on a protected host its SSH tool runs only
   commands it classifies as read-only, in every approval mode, and takes no
   snapshot.

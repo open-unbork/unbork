@@ -44,7 +44,12 @@ from app.schemas.actions import (
     RunInvestigationOut,
     RunInvestigationRef,
 )
-from app.sync.protection import action_target_refusal, protected_http_error
+from app.sync.protection import (
+    ROLLBACK_REFUSED_DETAIL,
+    action_target_refusal,
+    is_protected,
+    protected_http_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -978,6 +983,9 @@ async def confirm_rollback(
     from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
 
     hr = await _awaiting_host_run(db, id, host_run_id)
+    if await is_protected(db, hr.host_id):
+        # D-56 (b): a rollback reverts the whole VM, a write like any other.
+        raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
     await acquire_host_lock(db, hr.host_id)
     blocker = await check_host_busy(db, hr.host_id)
     if blocker is not None:

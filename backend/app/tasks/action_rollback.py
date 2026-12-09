@@ -24,6 +24,7 @@ import logging
 import tempfile
 
 from app.db import with_task_engine
+from app.sync.protection import ROLLBACK_REFUSED_DETAIL
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,14 @@ def run_confirmed_rollback(host_run_id: int, user_id: int | None = None) -> dict
 def run_declined_rollback(host_run_id: int) -> dict:
     """Reopen a quiesced host whose rollback a person declined."""
     return asyncio.run(with_task_engine(_finish(host_run_id, revert=False)))
+
+
+async def _protected(host_id: int) -> bool:
+    from app.db import task_session
+    from app.sync.protection import is_protected
+
+    async with task_session() as db:
+        return await is_protected(db, host_id)
 
 
 async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None) -> dict:
@@ -77,7 +86,10 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
             ah._write_ssh_key(ctx.ssh_key_path, spec.private_key_text)
             env = ah._Envelope(snapshot_name=snapshot_name)
             rolled_back = False
-            if revert:
+            if revert and host_id is not None and await _protected(host_id):
+                # Backstop for a host protected after the confirm (D-56).
+                ah._log_step(ctx, f"[rollback] refused: {ROLLBACK_REFUSED_DETAIL}")
+            elif revert:
                 rolled_back = await _revert(ctx, spec, env, user_id=user_id)
                 state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
             else:

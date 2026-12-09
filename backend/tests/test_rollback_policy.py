@@ -553,3 +553,45 @@ async def test_the_sweeper_frees_a_host_whose_rollback_never_finished(db):
     assert (await _row(db, fresh.id)).rollback_state == "rolling_back"
     assert await check_host_busy(db, host.id) is None
     assert await check_host_busy(db, host2.id) is not None
+
+
+async def test_confirming_on_a_protected_host_is_refused(db, superuser_client):
+    """D-56 (b): reverting the VM writes to it, so protection refuses it."""
+    run, hr, host = await _awaiting(db, "protected-confirm")
+    host.protected = True
+    await db.commit()
+
+    resp, send = await _confirm(superuser_client, run.id, hr.id)
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["code"] == "host_protected"
+    assert "rollback reverts the whole VM" in resp.json()["detail"]["message"]
+    send.assert_not_called()
+    assert (await _row(db, hr.id)).rollback_state == "awaiting_confirmation"
+
+    declined = await superuser_client.delete(
+        f"/api/actions/runs/{run.id}/host-runs/{hr.id}/rollback"
+    )
+    assert declined.status_code == 200, "declining stays possible"
+
+
+async def test_a_host_protected_after_the_confirm_is_not_reverted(
+    db, timeline, fake_proxmox, superuser_client
+):
+    from app.tasks.action_rollback import _finish
+
+    run_id, hr_id, host = await _host_run(
+        db, action="stateful-upgrade", stateful=True, mode="confirm", vmid=929
+    )
+    timeline.behaviour["playbook"] = "fail"
+    await _run(run_id, hr_id)
+    resp, send = await _confirm(superuser_client, run_id, hr_id)
+    assert resp.status_code == 202, resp.text
+
+    host.protected = True
+    await db.commit()
+    await _finish(hr_id, revert=True, user_id=send.call_args.kwargs["args"][1])
+
+    assert "rollback" not in timeline.names()
+    hr = await _row(db, hr_id)
+    assert hr.rollback_state == "rollback_failed"
+    assert "[rollback] refused: Host is protected" in hr.output
