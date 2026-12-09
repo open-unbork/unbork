@@ -14,7 +14,10 @@ Settings has five sections, each a tab with its own URL
 | **System** | Logging and retention, the [Prometheus export](../metrics-export.md) and [About](#about). |
 
 The settings in the sections below are stored in the database and take
-effect immediately — no config file edit or restart.
+effect without a config file edit or restart. Each process keeps a value
+for up to 60 seconds, so a run started within a minute of a change may
+still use the old value: after switching, for example, memory snapshots
+on before an important run, wait a minute before starting it.
 
 > **Note:** Infrastructure settings (database URL, TLS, secrets, rate
 > limits, discovery's largest scan range, terminal session caps) are set in

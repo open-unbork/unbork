@@ -69,16 +69,39 @@ The one local backend failure is the known run-as-root case
 (`test_agent_sdk_env.py::TestStateDir::test_it_does_not_raise_on_a_permission_error`).
 CI is the reference.
 
+## Checked on a real hypervisor
+
+On 2026-12-09, from a stack built from `ae52598` in local Docker on
+lin-manager-2, against tester2 (VM 801 on pvebig, `zfs-vm`), seven runs of
+a throwaway destructive action that writes a marker file and can be set to
+fail. The live instance was only read.
+
+- **C-044, pass.** With `workflow.snapshot_include_memory=1` a failed run
+  logged `[snapshot] created … (with memory)`, rolled back and said
+  "running processes were restored from the snapshot's memory". The boot
+  id was unchanged, a `sleep` and a counter loop writing to `/dev/shm`
+  kept their PIDs and the counter carried on, uptime was not reset, the
+  marker was gone and no snapshot was left. With memory off the boot id
+  changed and uptime restarted, as the log said.
+- **S-003, pass.** Every `[snapshot]`, `[cleanup]` and `[rollback]` line
+  pattern in 30 days of live 2.0.0 runs (552 snapshots, 23 rollbacks)
+  appears unchanged; the only additions are ` (with memory)`, C-006's two
+  rollback lines and C-005's `[snapshot] not possible`.
+- **C-005, pass.** No mapping: refused before the playbook, no marker.
+  A 10,240 GB floor: refused with "storage zfs-vm has 1236.4 GB free,
+  under the 10240 GB floor", no marker. `warn`: the run went on and logged
+  the reason. The storage-type case (a disk on storage that cannot
+  snapshot) was not run, because it changes VM 801 itself.
+
+Two findings came out of it, both fixed here: the Add Proxmox node
+dialog named too few token privileges (a token made from it could not
+discover a VM; without `Datastore.Audit` the storage and free-space checks
+were skipped in silence, now logged as a `[snapshot] note`), in `ae52598`;
+and settings reach a worker up to 60 seconds after a change, now in the
+settings guide.
+
 ## Not verified, and why
 
-This session cannot reach `lin-manager`, `lin-manager-2` or any lab host
-(no SSH client or route), so nothing ran on a real hypervisor:
-
-- C-044: a rolled-back VM running with its processes intact, on a VM
-  named "test".
-- S-003: the snapshot log lines of a real run compared before and after.
-- C-005: refusals for no space and unsupported storage against a real node
-  (covered by tests with a fake provider).
 - C-016: a sync to a real protected host (covered at API, orchestrator
   and group level by tests).
 - C-023 ran end to end on a local stack with a mail catcher (request,
@@ -88,8 +111,8 @@ This session cannot reach `lin-manager`, `lin-manager-2` or any lab host
 ## Verdict
 
 **Pass**: no critical or high finding is open. One low finding (C-6)
-waits for Dennis as D-56. Pending: CI on the pull request and the real-host
-checks above.
+waits for Dennis as D-56. CI is green; the real-hypervisor checks above
+pass.
 
 ## Stage report
 
@@ -124,8 +147,8 @@ down and up again on the local stack.
 | Stateful host not auto-rolled back unless mode allows; says why | tests |
 | Quiesced stateful host: auto rollback, closed while awaiting (D-53, D-54) | tests |
 | Host create, edit, delete each audited, no secrets | tests (discovery bulk-add is BUG-180) |
-| Unsnapshottable destructive run refused before the playbook | tests with a fake provider; not on a real node |
-| Memory snapshot: rolled-back VM running with processes intact on "test" | **not verified**: no lab access |
+| Unsnapshottable destructive run refused before the playbook | tests, and on tester2 for no mapping and no room |
+| Memory snapshot: rolled-back VM running with processes intact on "test" | met on tester2 (VM 801), see above |
 | Every executor Proxmox call through the provider; snapshot tests unchanged | tests (`test_snapshot_provider.py` guards it) |
 | Run and audit log say what a rollback discarded | tests |
 | Protected host: sync refused at API, orchestrator, group | tests |
