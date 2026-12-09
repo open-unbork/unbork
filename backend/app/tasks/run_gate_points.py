@@ -132,13 +132,22 @@ async def gate_sync_job(
         return True
     if str(getattr(job.status, "value", job.status)) != JobStatus.pending:
         return True
+    from app.ca_certs.actions import CA_CERT_MODULE_TYPE
+
+    if job.module_filter:
+        modules = tuple(job.module_filter)
+    elif job.module_type == CA_CERT_MODULE_TYPE:
+        # A CA deploy carries no filter. The retry task knows nothing of
+        # the job's kind, so without this a held CA deploy came back to
+        # the gate as a sync of every module (stage 4 review).
+        modules = ("ca_certs",)
     verdict = await check_run(
         db,
         RunRequest(
             kind="sync",
             host_ids=(job.host_id,),
             group_id=job.group_id,
-            modules=tuple(job.module_filter or modules),
+            modules=modules,
             user_id=job.triggered_by_user_id,
             sync_job_id=job.id,
         ),

@@ -261,6 +261,30 @@ class TestCheapHolds:
         assert (job.status, job.error_message) == (JobStatus.failed, "Refused: closed for good")
 
 
+async def test_a_held_ca_deploy_is_asked_about_again_as_a_ca_deploy(db, sent):
+    """Stage 4 review: the retry passes no modules; a CA deploy has no
+    module filter, so it used to come back to the gate as every module."""
+    from app.ca_certs.actions import CA_CERT_MODULE_TYPE
+    from app.tasks.run_gate_retry import _retry_held_async
+
+    asked: list[tuple[str, ...]] = []
+
+    async def gate(db, request: RunRequest) -> Verdict:
+        asked.append(request.modules)
+        return ALLOW
+
+    register_run_gate(gate)
+    host_id = (await create_host(db)).id
+    await _job(
+        db,
+        host_id,
+        module_type=CA_CERT_MODULE_TYPE,
+        gate_retry_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    await _retry_held_async()
+    assert asked[0] == ("ca_certs",)
+
+
 # ---------------------------------------------------------------------------
 # PR-25
 # ---------------------------------------------------------------------------
