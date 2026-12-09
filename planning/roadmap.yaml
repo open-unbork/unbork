@@ -561,8 +561,8 @@ items:
     depends_on: [S-003]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-044-keep-the-vm-s-memory-in-the.md
     notes: "Asked for by Dennis; D-19 confirmed a backup never holds RAM, so this is the only route to memory restore."
   - id: C-006

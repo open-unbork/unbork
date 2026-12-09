@@ -79,6 +79,11 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   storage (`workflow.snapshot_min_free_gb`, default 2), and the stateful
   flag does not change the pre-check: a stateful host with snapshots off
   still runs.
+- A-12. (Stage 4, C-044) Memory snapshots are one instance setting, off
+  by default, with no per-pack or per-schedule switch; when memory cannot
+  be included the run takes a disk-only snapshot and says so; AI session
+  snapshots stay disk-only. Open question for Dennis: also per schedule
+  or per pack?
 
 ## Log
 
