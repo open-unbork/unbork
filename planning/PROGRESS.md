@@ -140,3 +140,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 S-003 review f4122b8. Snapshot tests unchanged and green; snapshot_cleanup.py keeps _request (its test fake). Real-host log comparison not yet run.
 - 2026-12-09 C-065 done 027f7b5. PR-28 marked done.
 - 2026-12-09 C-004 review c505f13. Confirm path is host-runs/{host_run_id}. Real-host check on tester pending.
+- 2026-12-09 C-005 review 5d47307. Default is refuse (assumption in DECISIONS). Real-host check pending.

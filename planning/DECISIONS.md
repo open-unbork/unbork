@@ -67,6 +67,18 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   and npm components only: those packages carry no Debian packages of
   their own. An entry in `packaging/licence-overrides.toml` corrects
   metadata and cannot accept an incompatible licence.
+- A-09. (Stage 4, C-004) The confirm and decline routes are
+  `/api/actions/runs/{id}/host-runs/{host_run_id}/rollback`, not the
+  spec's `/hosts/{host_run_id}/rollback`: `/runs/{id}/hosts/{host_id}`
+  already exists and means a host id.
+- A-10. (Stage 4, C-005) The snapshot pre-check refuses by default
+  (`actions.unsnapshottable_host=refuse`), as the stage file says, with
+  `warn` as the opt-out and a readiness command for the upgrade. Open
+  question for Dennis: should the first release carry `warn` instead?
+- A-11. (Stage 4, C-005) The free-space floor is a fixed number of GB per
+  storage (`workflow.snapshot_min_free_gb`, default 2), and the stateful
+  flag does not change the pre-check: a stateful host with snapshots off
+  still runs.
 
 ## Log
 

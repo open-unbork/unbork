@@ -547,8 +547,8 @@ items:
     depends_on: [C-004, S-003]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-005-check-that-a-snapshot-is-possible-before.md
     notes: "Refusing before the run is safer than discovering mid-run that no rollback point exists."
   - id: C-044
