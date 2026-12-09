@@ -912,6 +912,38 @@ async def cancel_run(
 # ---------------------------------------------------------------------------
 
 
+async def _take_rollback_decision(db: AsyncSession, hr: ActionHostRun, new_state: str) -> None:
+    """Move ``hr`` out of ``awaiting_confirmation``, or 409 if someone was first.
+
+    Confirm and decline both read the state before acting. Without this
+    compare-and-set, a confirm and a decline sent together both went
+    through: the host was reverted while marked declined (so not busy), or
+    a decline was overwritten by a revert.
+    """
+    from sqlalchemy import update
+
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+
+    values: dict = {"rollback_state": new_state}
+    if new_state == "rolling_back":
+        values["rollback_started_at"] = datetime.now(UTC)
+    moved = (
+        await db.execute(
+            update(ActionHostRun)
+            .where(
+                ActionHostRun.id == hr.id,
+                ActionHostRun.rollback_state == AWAITING_CONFIRMATION,
+            )
+            .values(**values)
+            .returning(ActionHostRun.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).scalar_one_or_none()
+    if moved is None:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Another person already decided this rollback.")
+
+
 async def _awaiting_host_run(db: AsyncSession, run_id: int, host_run_id: int) -> ActionHostRun:
     from app.actions.rollback_policy import AWAITING_CONFIRMATION
 
@@ -950,7 +982,7 @@ async def confirm_rollback(
     blocker = await check_host_busy(db, hr.host_id)
     if blocker is not None:
         raise HTTPException(status_code=409, detail=await format_pending_reason(db, blocker))
-    hr.rollback_state = ROLLING_BACK
+    await _take_rollback_decision(db, hr, ROLLING_BACK)
     await log_action(
         db,
         action="action_rollback_confirmed",
@@ -987,7 +1019,7 @@ async def decline_rollback(
     from app.audit.logger import log_action
 
     hr = await _awaiting_host_run(db, id, host_run_id)
-    hr.rollback_state = DECLINED
+    await _take_rollback_decision(db, hr, DECLINED)
     owed = bool(hr.unquiesce_owed)
     await log_action(
         db,

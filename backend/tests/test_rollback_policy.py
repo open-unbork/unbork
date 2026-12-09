@@ -456,3 +456,100 @@ async def test_the_host_list_carries_the_policy(superuser_client, db):
         None,
         "confirm",
     )
+
+
+# ---------------------------------------------------------------------------
+# Stage 4 review: decisions race, and a rollback whose worker died
+# ---------------------------------------------------------------------------
+
+
+async def _awaiting(db, hostname: str):
+    host = await create_host(db, hostname=hostname)
+    run = ActionRun(
+        action_key="linux-upgrade", action_version="1", host_id=host.id, status="failed"
+    )
+    db.add(run)
+    await db.flush()
+    hr = ActionHostRun(
+        action_run_id=run.id,
+        host_id=host.id,
+        hostname=hostname,
+        status="failed",
+        snapshot_name="unbork-x",
+        rollback_state="awaiting_confirmation",
+    )
+    db.add(hr)
+    await db.commit()
+    return run, hr, host
+
+
+@pytest.mark.parametrize("first", ["declined", "rolling_back"])
+async def test_a_second_decision_on_a_stale_read_is_refused(db, first):
+    """Confirm and decline both read the row first. The one that writes
+    second must not overwrite the first, whatever it read."""
+    from fastapi import HTTPException
+    from sqlalchemy import update
+
+    from app.api.actions import _take_rollback_decision
+
+    _run_, hr, _host = await _awaiting(db, f"race-{first}")
+    await db.execute(
+        update(ActionHostRun)
+        .where(ActionHostRun.id == hr.id)
+        .values(rollback_state=first)
+        .execution_options(synchronize_session=False)
+    )
+    # hr still says awaiting_confirmation, as a request that read it earlier would.
+    assert hr.rollback_state == "awaiting_confirmation"
+    other = "rolling_back" if first == "declined" else "declined"
+    with pytest.raises(HTTPException) as err:
+        await _take_rollback_decision(db, hr, other)
+    assert err.value.status_code == 409
+
+
+async def test_confirming_stamps_when_the_rollback_started(db, superuser_client):
+    run, hr, _host = await _awaiting(db, "stamped")
+    resp, send = await _confirm(superuser_client, run.id, hr.id)
+    assert resp.status_code == 202
+    send.assert_called_once()
+    row = await _row(db, hr.id)
+    assert row.rollback_state == "rolling_back"
+    assert row.rollback_started_at is not None
+    again, send2 = await _confirm(superuser_client, run.id, hr.id)
+    assert again.status_code == 409
+    send2.assert_not_called()
+
+
+async def test_the_sweeper_frees_a_host_whose_rollback_never_finished(db):
+    from contextlib import asynccontextmanager
+    from datetime import UTC, datetime, timedelta
+
+    from app.tasks.action_sweeper import ROLLBACK_DEADLINE_SECONDS, _sweep_stale_rollbacks
+    from app.tasks.host_lock import check_host_busy
+
+    _run_, stale, host = await _awaiting(db, "rollback-died")
+    _run2, fresh, host2 = await _awaiting(db, "rollback-running")
+    now = datetime.now(UTC)
+    stale.rollback_state = fresh.rollback_state = "rolling_back"
+    stale.rollback_started_at = now - timedelta(seconds=ROLLBACK_DEADLINE_SECONDS + 60)
+    fresh.rollback_started_at = now - timedelta(seconds=60)
+    await db.commit()
+    assert await check_host_busy(db, host.id) is not None
+
+    @asynccontextmanager
+    async def shared():
+        yield db
+
+    with (
+        patch("app.tasks.action_sweeper.task_session", new=shared),
+        patch("app.tasks.action_sweeper._release_hosts", return_value=[]) as release,
+    ):
+        swept, _ = await _sweep_stale_rollbacks(now)
+
+    assert swept == [stale.id]
+    release.assert_called_once_with([host.id], exclude_action_run_id=None)
+    assert (await _row(db, stale.id)).rollback_state == "rollback_failed"
+    assert "did not finish" in (await _row(db, stale.id)).output
+    assert (await _row(db, fresh.id)).rollback_state == "rolling_back"
+    assert await check_host_busy(db, host.id) is None
+    assert await check_host_busy(db, host2.id) is not None
