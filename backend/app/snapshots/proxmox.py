@@ -154,6 +154,18 @@ def _can_snapshot_volume(storage_type: str, volume: str, vm_type: str) -> bool |
     return False
 
 
+def memory_timeout_seconds() -> int:
+    """``workflow.snapshot_memory_timeout_minutes``, in seconds."""
+    from app.settings_service import get_setting_cached_typed  # noqa: PLC0415
+
+    try:
+        return (
+            max(1, int(get_setting_cached_typed("workflow.snapshot_memory_timeout_minutes"))) * 60
+        )
+    except Exception:
+        return 15 * 60
+
+
 class ProxmoxSnapshotProvider:
     """Snapshots of a Proxmox VE VM or container through its API."""
 
@@ -256,7 +268,6 @@ class ProxmoxSnapshotProvider:
         """
         _client, _pve_node, _vmid, vm_type = self._parts(vm)
         node_name = vm.ref.get("node_name") or vm.ref.get("pve_node")
-        can_ram = vm_type != "lxc"
         try:
             config = await self.config(vm)
             storages = await self.storage_types(vm)
@@ -304,6 +315,9 @@ class ProxmoxSnapshotProvider:
         }
         if unknown:
             details["unknown_storage"] = sorted(set(unknown))
+        can_ram, ram_reason = await self.memory_possible(vm, config=config, storages=storages)
+        if not can_ram:
+            details["ram_reason"] = ram_reason
         # Each reason once, in the order found.
         unique = tuple(dict.fromkeys(reasons))
         return Capabilities(
@@ -338,14 +352,73 @@ class ProxmoxSnapshotProvider:
             kwargs["lock_wait_seconds"] = lock_wait_seconds
         if on_wait is not None:
             kwargs["on_lock_wait"] = on_wait
+        with_ram = False
         if include_ram:
-            kwargs["include_ram"] = True
+            ram_ok, ram_reason = await self.memory_possible(vm)
+            if ram_ok:
+                with_ram = True
+                kwargs["include_ram"] = True
+                kwargs["task_timeout"] = memory_timeout_seconds()
+            elif on_wait is not None:
+                # Not a reason to fail the run: the disk-only snapshot is
+                # what every run took before memory snapshots.
+                on_wait(f"memory not included: {ram_reason}")
         name = await snapshot_step.create_snapshot(
             client, pve_node, vmid, run_id, vm_type, action_key=label, **kwargs
         )
         return SnapshotHandle(
-            kind=KIND, host_id=vm.host_id, name=name, ref=vm.ref, include_ram=include_ram
+            kind=KIND, host_id=vm.host_id, name=name, ref=vm.ref, include_ram=with_ram
         )
+
+    async def memory_possible(
+        self, vm: VMRef, *, config: dict | None = None, storages: list[dict] | None = None
+    ) -> tuple[bool, str]:
+        """Whether a snapshot of ``vm`` can hold its memory now, and why not.
+
+        Only a running ``qemu`` guest with no PCI passthrough, whose state
+        storage (``vmstate_storage``, else the first disk's storage) has
+        more free space than its memory plus the free-space floor.
+        """
+        from app.snapshots.precheck import min_free_bytes  # noqa: PLC0415
+
+        client, pve_node, vmid, vm_type = self._parts(vm)
+        if vm_type == "lxc":
+            return False, "a container has no memory snapshot"
+        try:
+            if config is None:
+                config = await self.config(vm)
+            if storages is None:
+                storages = await self.storage_types(vm)
+            status = await client.get_vm_status(pve_node, vmid, vm_type=vm_type)
+        except Exception as exc:
+            return False, f"could not read the VM's state: {exc}"
+        if str((status or {}).get("status")) != "running":
+            return False, f"VM {vmid} is not running"
+        passthrough = sorted(k for k in config if k.startswith("hostpci"))
+        if passthrough:
+            return False, f"VM {vmid} has PCI passthrough ({', '.join(passthrough)})"
+        state_storage = config.get("vmstate_storage")
+        if not state_storage:
+            volumes = disk_volumes(config, vm_type)
+            first = volumes[sorted(volumes)[0]] if volumes else ""
+            state_storage = first.split(":", 1)[0]
+        if not state_storage:
+            return False, f"VM {vmid} has no storage for its memory"
+        entry = next((s for s in storages if s.get("storage") == state_storage), {})
+        avail = entry.get("avail")
+        try:
+            memory = int(str(config.get("memory") or 512).split(",")[0]) * 1024**2
+        except ValueError:
+            memory = 512 * 1024**2
+        need = memory + min_free_bytes()
+        if not isinstance(avail, (int, float)):
+            return False, f"storage {state_storage} does not report its free space"
+        if avail <= need:
+            return False, (
+                f"storage {state_storage} has {avail / _GB:.1f} GB free, the VM's memory and the "
+                f"floor need {need / _GB:.1f} GB"
+            )
+        return True, ""
 
     async def rollback(self, handle: SnapshotHandle, *, start: bool = True) -> None:
         from app.workflows.steps import rollback as rollback_step  # noqa: PLC0415

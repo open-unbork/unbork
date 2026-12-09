@@ -59,6 +59,8 @@ async def create_snapshot(
     *,
     lock_wait_seconds: int = 0,
     on_lock_wait: Callable[[str], None] | None = None,
+    include_ram: bool = False,
+    task_timeout: int | None = None,
 ) -> str:
     """Create a pre-update VM snapshot and wait for the task to complete.
 
@@ -86,6 +88,11 @@ async def create_snapshot(
         on_lock_wait: Called with a human-readable line before each wait and
             once the lock clears, so the caller can surface it in the run's
             live log.
+        include_ram: Save the VM's memory in the snapshot (``vmstate``),
+            so a rollback resumes it running. Not sent when false, so the
+            request is the same as before the option existed.
+        task_timeout: Seconds to wait for the snapshot task; the client's
+            default when ``None``. Writing memory to storage takes longer.
 
     Returns:
         The snapshot name string (e.g. ``"unbork-42-1711234567"``).
@@ -110,6 +117,10 @@ async def create_snapshot(
         if action_key
         else f"unbork pre-run snapshot (run {run_id})"
     )
+    if include_ram:
+        description += " with memory"
+    create_kwargs: dict[str, Any] = {"vmstate": True} if include_ram else {}
+    wait_kwargs: dict[str, Any] = {"timeout": task_timeout} if task_timeout else {}
 
     def _notify(msg: str) -> None:
         logger.info("snapshot: vmid %d on %s: %s", vmid, pve_node, msg)
@@ -129,8 +140,9 @@ async def create_snapshot(
                 name,
                 description=description,
                 vm_type=vm_type,
+                **create_kwargs,
             )
-            await proxmox_client.wait_for_task(pve_node, upid)
+            await proxmox_client.wait_for_task(pve_node, upid, **wait_kwargs)
             break
         except Exception as exc:
             if not is_lock_error(exc):

@@ -96,7 +96,18 @@ async def revert_and_start(
     if not start:
         return
 
-    # Proxmox rollback leaves the guest stopped.
+    # A rollback to a disk-only snapshot leaves the guest stopped; one to a
+    # snapshot that holds memory resumes it, and starting a running guest is
+    # an error. Ask, rather than trust what the snapshot was taken with: a
+    # handle rebuilt from a stored name does not know.
+    status = await _guest_status(proxmox_client, pve_node, vmid, vm_type)
+    if status == "running":
+        logger.info(
+            "rollback: vmid %d on %s is running after rollback (memory restored); not starting it",
+            vmid,
+            pve_node,
+        )
+        return
     logger.info(
         "rollback: starting vmid %d on %s after rollback",
         vmid,
@@ -109,6 +120,20 @@ async def revert_and_start(
         vmid,
         pve_node,
     )
+
+
+async def _guest_status(proxmox_client: Any, pve_node: str, vmid: int, vm_type: str) -> str | None:
+    """The guest's status after a rollback, or ``None`` when it cannot be read.
+
+    ``None`` starts the guest, as every rollback did before memory
+    snapshots: a guest whose status is unknown is most likely stopped.
+    """
+    try:
+        answer = await proxmox_client.get_vm_status(pve_node, vmid, vm_type=vm_type)
+    except Exception as exc:
+        logger.info("rollback: could not read the status of vmid %d: %s", vmid, exc)
+        return None
+    return str((answer or {}).get("status") or "") or None
 
 
 async def _mark_out_of_sync(host: Any, db: Any) -> None:

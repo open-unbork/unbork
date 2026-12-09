@@ -57,6 +57,9 @@ class _Pve:
     async def list_node_storage(self, pve_node):  # noqa: ARG002
         return self.storage
 
+    async def get_vm_status(self, pve_node, vmid, *, vm_type="qemu"):  # noqa: ARG002
+        return {"status": "running"}
+
 
 def _vm(client, vm_type="qemu"):
     return vm_ref(1, client=client, pve_node="pve1", vmid=100, vm_type=vm_type, node_name="lab")

@@ -18,6 +18,10 @@ The format follows [Keep a Changelog]; unbork follows
   the rollback on the run page. A run that quiesced the host still rolls
   back automatically; a quiesced host awaiting confirmation stays closed
   until then.
+- Rollback snapshots can include the VM's memory
+  (`workflow.snapshot_include_memory`), so a rollback returns a running
+  machine with its processes intact. A rollback now starts the VM only
+  when Proxmox has not resumed it already.
 
 ### Changed
 

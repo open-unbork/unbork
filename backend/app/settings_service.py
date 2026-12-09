@@ -166,6 +166,33 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
             "against the run's time budget, which grows by the same amount."
         ),
     },
+    "workflow.snapshot_include_memory": {
+        "type": "int",
+        "default": 0,
+        "min": 0,
+        "max": 1,
+        "description": "Include a VM's memory in the snapshot taken before a destructive run",
+        "help": (
+            "When on, the snapshot also saves the VM's memory, so a rollback brings the "
+            "machine back running with its processes intact instead of as if it had lost "
+            "power. The cost: taking the snapshot lasts as long as writing the VM's memory to "
+            "storage, needs that much free space on the state storage, and pauses the VM "
+            "briefly. A container, a stopped VM, a VM with PCI passthrough or one without "
+            "enough state storage gets a disk-only snapshot, and the run log says why."
+        ),
+    },
+    "workflow.snapshot_memory_timeout_minutes": {
+        "type": "int",
+        "default": 15,
+        "min": 1,
+        "max": 120,
+        "description": "Minutes to wait for a snapshot that includes memory",
+        "help": (
+            "How long a snapshot with memory may take before the host fails. Writing several "
+            "GB of memory to storage takes minutes; a disk-only snapshot keeps its 2-minute "
+            "wait."
+        ),
+    },
     "workflow.snapshot_min_free_gb": {
         "type": "int",
         "default": 2,

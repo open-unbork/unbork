@@ -691,6 +691,9 @@ async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
     if found is None:
         return env
     env.provider, env.vm = found
+    from app.snapshots.precheck import include_memory  # noqa: PLC0415
+
+    env.include_ram = include_memory()
     if env.vm.kind == "proxmox":
         # Kept for the log lines, the quiesce decision and older tests.
         env.client = env.vm.ref["client"]
@@ -895,7 +898,9 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             on_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
         )
         env.snapshot_name = handle.name
-        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {vm.label}")
+        env.include_ram = handle.include_ram
+        with_memory = " (with memory)" if handle.include_ram else ""
+        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {vm.label}{with_memory}")
         async with task_session() as db:
             hr = (
                 await db.execute(select(ActionHostRun).where(ActionHostRun.id == ctx.host_run_id))

@@ -145,6 +145,8 @@ const CATEGORIES: Record<string, Category> = {
       "workflow.snapshot_max_age_hours",
       "workflow.snapshot_lock_wait_minutes",
       "workflow.snapshot_min_free_gb",
+      "workflow.snapshot_include_memory",
+      "workflow.snapshot_memory_timeout_minutes",
     ],
   },
   alerts: {

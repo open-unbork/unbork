@@ -610,6 +610,44 @@ lock to clear …` line. If the lock hasn't cleared after
 **Settings › Workflows › Minutes to wait for a locked VM** (default 30,
 `0` turns the wait off), that host fails before anything runs on it.
 
+#### Keeping the VM's memory in the snapshot
+
+By default the snapshot holds the VM's disks only, so a rollback brings
+the machine back as if it had lost power: it boots again, and anything
+that was running starts from scratch. With **Settings › Workflows ›
+Include a VM's memory in the snapshot** (`workflow.snapshot_include_memory`)
+turned on, the snapshot also saves the VM's memory, and a rollback returns
+a running machine with its processes intact. Proxmox resumes the VM
+itself, so unbork does not start it; it still waits for SSH.
+
+What it costs:
+
+- Taking the snapshot lasts as long as writing the VM's memory to storage
+  (seconds per GB), and the VM is paused briefly while it is written.
+  Services with short timeouts may notice.
+- It needs as much free space as the VM has memory, on the VM's state
+  storage (`vmstate_storage`, else the first disk's storage), on top of
+  the free-space floor.
+- The wait for the snapshot task is
+  `workflow.snapshot_memory_timeout_minutes` (default 15) instead of two
+  minutes.
+
+After a memory rollback the guest's clock is behind until time sync
+corrects it, and its open network connections are gone. A verify
+playbook that compares times may need to allow for that.
+
+A container, a stopped VM, a VM with PCI passthrough (`hostpci*`) or one
+without enough state storage gets a disk-only snapshot instead. The run
+goes on and its log says why:
+
+```
+[snapshot] memory not included: VM 101 has PCI passthrough (hostpci0)
+[snapshot] created unbork-42-1765280000 on pve1/101
+```
+
+A snapshot that holds memory is logged as
+`[snapshot] created unbork-42-1765280000 on pve1/101 (with memory)`.
+
 #### Rollback mode: hosts that hold data
 
 Step 5 throws away everything written on the host since the snapshot. On a

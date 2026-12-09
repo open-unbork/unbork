@@ -1548,9 +1548,11 @@ async def _snapshot_all(
     # ``task_session()`` is patched to yield the shared test session) and
     # in production would still serialise on the asyncpg pool. Keeping
     # the parallel section pure-I/O lets the API calls actually overlap.
+    from app.snapshots.precheck import include_memory  # noqa: PLC0415
     from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
     lock_wait_seconds = snapshot_lock_wait_seconds()
+    with_memory = include_memory()
 
     tasks: list[Any] = []
     for ctx in host_ctxs:
@@ -1565,6 +1567,7 @@ async def _snapshot_all(
             ctx.step_log.append(f"[snapshot] skipped — {found}")
             continue
         ctx.attach(*found)
+        ctx.include_ram = with_memory
         tasks.append(
             _snapshot_member(
                 ctx,
@@ -1663,7 +1666,9 @@ async def _snapshot_member(
         return
 
     ctx.snapshot_name = handle.name
-    ctx.step_log.append(f"[snapshot] created {handle.name} on {ctx.vm.label}")
+    ctx.include_ram = handle.include_ram
+    with_memory = " (with memory)" if handle.include_ram else ""
+    ctx.step_log.append(f"[snapshot] created {handle.name} on {ctx.vm.label}{with_memory}")
 
 
 async def _persist_snapshot_results(host_ctxs: list[_HostCtx]) -> None:

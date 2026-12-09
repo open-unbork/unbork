@@ -72,6 +72,16 @@ def min_free_bytes() -> int:
     return max(0, gb) * _GB
 
 
+def include_memory() -> bool:
+    """``workflow.snapshot_include_memory``: whether action snapshots hold memory (C-044)."""
+    from app.settings_service import get_setting_cached_typed  # noqa: PLC0415
+
+    try:
+        return bool(int(get_setting_cached_typed("workflow.snapshot_include_memory")))
+    except Exception:
+        return False
+
+
 def unsnapshottable_policy() -> Literal["refuse", "warn"]:
     """``actions.unsnapshottable_host``: refuse (the default) or warn."""
     from app.settings_service import get_setting_cached_typed  # noqa: PLC0415
