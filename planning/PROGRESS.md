@@ -142,3 +142,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 C-004 review c505f13. Confirm path is host-runs/{host_run_id}. Real-host check on tester pending.
 - 2026-12-09 C-005 review 5d47307. Default is refuse (assumption in DECISIONS). Real-host check pending.
 - 2026-12-09 C-044 review 6d2a2d2. Real-host memory rollback on tester pending.
+- 2026-12-09 C-006 done 4fc217f. Migration 0064.

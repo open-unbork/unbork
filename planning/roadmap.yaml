@@ -575,8 +575,8 @@ items:
     depends_on: [C-004]
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-006-log-what-a-rollback-discarded.md
     notes: "Small, and turns an invisible data loss into an auditable one."
   - id: C-007
