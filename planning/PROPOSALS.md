@@ -219,7 +219,7 @@ later and are unranked.
   ... leaves an audit row") left short on the most basic object.
 - **Fix:** `log_action` create/update/delete on `host`, with the
   connection fields in before/after and no secrets. Community, S.
-  Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-065 (D-55).
+  Status: accepted 2026-11-16 (D-52), scheduled in stage 4 as C-065 (D-55); done in C-065 (2026-12-09).
 
 ## PR-29 Log a successful plugin load in the Celery processes
 - **Finding (stage 1 live check):** core's "plugin ... loaded" line shows

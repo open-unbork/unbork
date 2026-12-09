@@ -85,8 +85,8 @@ items:
     depends_on: []
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-065-audit-host-create-edit-and-delete.md
     notes: "PR-28 (D-52), scheduled by D-55: C-004 and C-016 add audit rows on host edits, so the general one comes first."
   - id: C-066

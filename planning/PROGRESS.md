@@ -138,3 +138,4 @@ Branch `claude/project-thread-qtuq6p`, from `dev` at `766dcc1`. Nothing of stage
 
 Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in place of `roadmap/stage-4`). Base: `b387d77` (dev after #316). Entry criterion: Dennis said to start ("Yes", 2026-12-09). Real-host tests use the VMs named tester (800) and tester2 (801), which Dennis counts as "test" hosts.
 - 2026-12-09 S-003 review f4122b8. Snapshot tests unchanged and green; snapshot_cleanup.py keeps _request (its test fake). Real-host log comparison not yet run.
+- 2026-12-09 C-065 done 027f7b5. PR-28 marked done.
