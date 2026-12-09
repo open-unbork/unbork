@@ -20,6 +20,10 @@ engine = create_async_engine(
     pool_size=settings.database.pool_size,
     max_overflow=settings.database.max_overflow,
     pool_timeout=settings.database.pool_timeout,
+    # A pooled connection outlives a PostgreSQL restart (a container update
+    # recreated it under a running unbork on 2026-12-08), and the next request
+    # on it failed with "connection is closed". The ping replaces it first.
+    pool_pre_ping=True,
 )
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

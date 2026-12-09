@@ -8,6 +8,18 @@ The format follows [Keep a Changelog]; unbork follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A Proxmox task that finishes with warnings (`WARNINGS: 1`, such as a
+  `qmstart` warning about an EFI disk without the 2023 Microsoft
+  certificates) counts as done. A rollback that restored and started the VM
+  was reported as failed.
+- A run's output over 1 MB keeps its start and its end, with the middle
+  left out. Only the start was kept, so the error that failed the run was
+  cut.
+- The API recovers by itself after PostgreSQL restarts. A pooled connection
+  that the restart closed failed the next request with a 500.
+
 ## [2.0.0] — 2026-11-26
 
 **LabDog is now unbork.** This is a major release because the rename

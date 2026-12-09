@@ -1145,7 +1145,11 @@ def _run_group_playbook(
     from app.actions.extra_vars import sanitize_extra_vars
     from app.actions.manifest import QUIESCED_HOSTS_VAR, QUIESCED_VAR
     from app.actions.validation import DRY_RUN_PARAM
-    from app.ansible_runtime.runner import generate_multi_host_inventory, run_ansible
+    from app.ansible_runtime.runner import (
+        cap_output,
+        generate_multi_host_inventory,
+        run_ansible,
+    )
     from app.grafana.service import METRICS_DESTINATIONS_PARAM
     from app.tasks.action_timeouts import effective_playbook_timeout
 
@@ -1204,10 +1208,7 @@ def _run_group_playbook(
     playbook_output: str = (
         runner.stdout.read() if hasattr(runner.stdout, "read") else str(runner.stdout)
     )
-    if len(playbook_output.encode()) > MAX_OUTPUT_BYTES:
-        playbook_output = (
-            playbook_output[:MAX_OUTPUT_BYTES] + "\n\n(truncated — output exceeded 1 MB)"
-        )
+    playbook_output = cap_output(playbook_output, MAX_OUTPUT_BYTES)
 
     return _GroupPlaybookResult(
         runner=runner,

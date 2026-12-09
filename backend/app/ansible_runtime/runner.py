@@ -233,3 +233,34 @@ def scrub_child_env(env: dict[str, str], inherited: dict[str, str] | None = None
         ):
             out[key] = value
     return out
+
+
+MAX_OUTPUT_BYTES = 1_048_576  # 1 MiB: the most of a playbook's output a run keeps
+
+
+def cap_output(output: str, limit: int = MAX_OUTPUT_BYTES) -> str:
+    """Keep at most ``limit`` bytes of ``output``: its start and its end.
+
+    The error that failed a run is near the end, after everything that ran
+    before it. Keeping only the start hid it: on omv, apt-listchanges'
+    kernel changelog filled the first megabyte and the dpkg error was cut.
+    A quarter goes to the start (the plays, the facts) and the rest to the
+    end. Cuts fall on line boundaries where a line is near.
+    """
+    data = output.encode()
+    if len(data) <= limit:
+        return output
+    marker = (
+        f"\n\n(truncated: the output was {len(data):,} bytes; "
+        "the middle is left out, the start and the end are kept)\n\n"
+    )
+    room = max(limit - len(marker.encode()), 0)
+    head = data[: room // 4]
+    tail = data[len(data) - (room - len(head)) :]
+    nl = head.rfind(b"\n")
+    if nl >= len(head) // 2:
+        head = head[: nl + 1]
+    nl = tail.find(b"\n")
+    if 0 <= nl < len(tail) // 2:
+        tail = tail[nl + 1 :]
+    return head.decode(errors="ignore").rstrip("\n") + marker + tail.decode(errors="ignore")

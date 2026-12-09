@@ -147,3 +147,31 @@ async def test_malformed_ca_raises_proxmox_error():
     )
     with pytest.raises(ProxmoxError):
         client._get_ssl_context()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exitstatus", "fails"),
+    [
+        ("OK", False),
+        # qmstart of a VM whose EFI disk lacks the 2023 certificates: the VM
+        # started, and the rollback that ran it worked (lin-manager, run 503).
+        ("WARNINGS: 1", False),
+        ("WARNINGS: 12", False),
+        ("VM 101 is locked (backup)", True),
+        ("WARNINGS: 1 and then it died", True),
+        ("", True),
+    ],
+)
+async def test_wait_for_task_exit_status(exitstatus, fails):
+    client = ProxmoxClient("https://pve.test:8006", "root@pam!t", "secret")
+
+    async def _status(_node, _upid):
+        return {"status": "stopped", "exitstatus": exitstatus}
+
+    with patch.object(client, "get_task_status", side_effect=_status):
+        if fails:
+            with pytest.raises(ProxmoxError, match="Task failed"):
+                await client.wait_for_task("pve", "UPID:x")
+        else:
+            await client.wait_for_task("pve", "UPID:x")

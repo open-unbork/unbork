@@ -4,6 +4,8 @@ All I/O is performed with httpx.AsyncClient. Secrets are never logged.
 """
 
 import asyncio
+import logging
+import re
 import ssl
 from typing import Any
 
@@ -25,6 +27,15 @@ class ProxmoxError(Exception):
 
     def __str__(self) -> str:
         return self.message
+
+
+logger = logging.getLogger(__name__)
+
+# A task that finished but logged warnings ends with "WARNINGS: <n>" in place
+# of "OK" (PVE's RESTEnvironment). The task did its work: a qmstart that warns
+# about an EFI disk without the 2023 Microsoft certificates has started the
+# VM. Reading it as a failure reported a rollback that worked as failed.
+_TASK_WARNINGS_RE = re.compile(r"^WARNINGS: \d+$")
 
 
 class ProxmoxClient:
@@ -349,18 +360,29 @@ class ProxmoxClient:
             timeout: Maximum seconds to wait before raising.
             poll_interval: Seconds between status polls.
 
+        A task that ends with ``WARNINGS: <n>`` succeeded: the warnings are
+        logged, not raised.
+
         Raises:
-            ProxmoxError: If the task exits with a non-OK status or the
-                timeout is exceeded.
+            ProxmoxError: If the task exits with any other non-OK status or
+                the timeout is exceeded.
         """
         elapsed = 0
         while elapsed < timeout:
             data = await self.get_task_status(pve_node, upid)
             if data.get("status") == "stopped":
                 exitstatus = data.get("exitstatus", "")
-                if exitstatus != "OK":
-                    raise ProxmoxError(f"Task failed: {exitstatus}")
-                return
+                if exitstatus == "OK":
+                    return
+                if _TASK_WARNINGS_RE.match(exitstatus or ""):
+                    logger.warning(
+                        "Proxmox task %s on %s finished with %s; treating it as done",
+                        upid,
+                        pve_node,
+                        exitstatus,
+                    )
+                    return
+                raise ProxmoxError(f"Task failed: {exitstatus}")
             await asyncio.sleep(poll_interval)
             elapsed += poll_interval
 
