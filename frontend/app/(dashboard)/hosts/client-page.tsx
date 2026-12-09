@@ -11,6 +11,7 @@ import { showError, showSuccess } from "@/lib/toast"
 import { useViewportWidth } from "@/hooks/use-viewport"
 import type { HostGroup, HostSummary, ProxmoxNode, VMMapping } from "@/lib/types"
 import { BulkBar, Confirm, Filter, PageHead, Status, Table, Tag, type Col, type Sort } from "@/components/ld"
+import { StatefulTag } from "@/components/rollback"
 
 type Filters = {
   status: string
@@ -19,9 +20,10 @@ type Filters = {
   drift: string
   overrides: string
   source: string
+  stateful: string
 }
 
-const CLEAR: Filters = { status: "all", group: "all", backend: "all", drift: "all", overrides: "all", source: "all" }
+const CLEAR: Filters = { status: "all", group: "all", backend: "all", drift: "all", overrides: "all", source: "all", stateful: "all" }
 
 export default function HostsPage() {
   const router = useRouter()
@@ -76,6 +78,7 @@ export default function HostsPage() {
         (f.drift === "all" || (f.drift === "on" ? h.drift_check_enabled : !h.drift_check_enabled)) &&
         (f.overrides === "all" || (f.overrides === "yes" ? overrideTotal(h) > 0 : overrideTotal(h) === 0)) &&
         (f.source === "all" || (f.source === "proxmox" ? vmByHost.has(h.id) : !vmByHost.has(h.id))) &&
+        (f.stateful === "all" || (f.stateful === "yes" ? !!h.stateful : !h.stateful)) &&
         (!ql ||
           h.hostname.toLowerCase().includes(ql) ||
           h.ip_address.includes(ql) ||
@@ -102,7 +105,7 @@ export default function HostsPage() {
   }, [all, q, f, sort, groupMap, vmByHost])
 
   const allCols: Col<HostSummary>[] = [
-    { k: "hostname", label: "host", w: "minmax(130px,1.3fr)", cell: (h) => <span className="mono font-medium text-text">{h.hostname}</span> },
+    { k: "hostname", label: "host", w: "minmax(130px,1.3fr)", cell: (h) => <span className="inline-flex min-w-0 items-center gap-1.5"><span className="mono trunc font-medium text-text">{h.hostname}</span><StatefulTag host={h} /></span> },
     { k: "ip", label: "address", w: "118px", cell: (h) => <span className="mono text-[11.5px]">{h.ip_address}</span> },
     { k: "status", label: "status", w: "110px", cell: (h) => <Status s={h.sync_status} /> },
     {
@@ -309,6 +312,7 @@ export default function HostsPage() {
           />
           <Filter label="firewall" value={f.backend} onChange={(v) => setF({ ...f, backend: v })} options={[{ k: "nftables", label: "nftables" }, { k: "iptables", label: "iptables" }, { k: "unknown", label: "unknown" }]} />
           <Filter label="drift check" value={f.drift} onChange={(v) => setF({ ...f, drift: v })} options={[{ k: "on", label: "on", n: all.filter((h) => h.drift_check_enabled).length }, { k: "off", label: "off", n: all.filter((h) => !h.drift_check_enabled).length }]} />
+          <Filter label="stateful" value={f.stateful} onChange={(v) => setF({ ...f, stateful: v })} options={[{ k: "yes", label: "stateful", n: all.filter((h) => h.stateful).length }, { k: "no", label: "not stateful" }]} />
           <Filter label="overrides" value={f.overrides} onChange={(v) => setF({ ...f, overrides: v })} options={[{ k: "yes", label: "has overrides", n: all.filter((h) => overrideTotal(h) > 0).length }, { k: "no", label: "none" }]} />
           {hasProxmox && <Filter label="source" value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[{ k: "proxmox", label: "proxmox guest", n: all.filter((h) => vmByHost.has(h.id)).length }, { k: "other", label: "not mapped" }]} />}
           {filtersOn && (

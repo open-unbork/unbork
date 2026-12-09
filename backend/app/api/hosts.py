@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.actions.rollback_policy import rollback_policy
 from app.audit.logger import log_action
 from app.auth.permissions import anywhere, require, require_on, visible_host_ids
 from app.ca_certs.actions import auto_enqueue_for_new_membership
@@ -388,6 +389,11 @@ async def list_hosts_summary(
                     else None,
                     "ssh_key_id": h.ssh_key_id,
                     "group_ids": groups_by_host.get(hid, []),
+                    "stateful": bool(h.stateful),
+                    "rollback_mode": h.rollback_mode,
+                    "effective_rollback_mode": rollback_policy(
+                        h.stateful, h.rollback_mode
+                    ).mode.value,
                     "created_at": h.created_at.isoformat() if h.created_at else None,
                     "updated_at": h.updated_at.isoformat() if h.updated_at else None,
                     "override_counts": {

@@ -3,10 +3,11 @@
 import { useState } from "react"
 import { useApiMutation } from "@/lib/mutations"
 import { apiFetch } from "@/lib/api"
-import { can, useAuth } from "@/lib/auth"
+import { can, useAuth, useCan } from "@/lib/auth"
 import { Banner, Field, Modal } from "@/components/ld"
 import { GroupMultiSelect } from "@/components/group-multi-select"
-import type { Host, HostGroup, SSHKey } from "@/lib/types"
+import { ROLLBACK_MODE_HINT, ROLLBACK_MODE_LABEL } from "@/components/rollback"
+import type { Host, HostGroup, RollbackMode, SSHKey } from "@/lib/types"
 
 export function EditHostDialog({
   hostId,
@@ -27,6 +28,11 @@ export function EditHostDialog({
   const [sshUser, setSshUser] = useState(host.ssh_user)
   const [sshKeyId, setSshKeyId] = useState<number | null>(host.ssh_key_id)
   const [groupIds, setGroupIds] = useState<number[]>(host.group_ids ?? [])
+  const [stateful, setStateful] = useState(!!host.stateful)
+  const [rollbackMode, setRollbackMode] = useState<RollbackMode | "default">(host.rollback_mode ?? "default")
+  // The rollback policy is this host's own config: config.edit here.
+  const canEditPolicy = useCan("config.edit")
+  const defaultMode: RollbackMode = stateful ? "confirm" : "auto"
   // Where unbork connects to (name, address, port, user, key) takes
   // config.edit everywhere, not just on this host; the API refuses it.
   const { user } = useAuth()
@@ -40,7 +46,15 @@ export function EditHostDialog({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    saveMutation.mutate({ hostname, ip_address: ip, ssh_port: sshPort, ssh_user: sshUser, ssh_key_id: sshKeyId, group_ids: groupIds })
+    saveMutation.mutate({
+      hostname,
+      ip_address: ip,
+      ssh_port: sshPort,
+      ssh_user: sshUser,
+      ssh_key_id: sshKeyId,
+      group_ids: groupIds,
+      ...(canEditPolicy ? { stateful, rollback_mode: rollbackMode } : {}),
+    })
   }
 
   return (
@@ -81,6 +95,26 @@ export function EditHostDialog({
       </Field>
 
       {groups && groups.length > 0 && <GroupMultiSelect groups={groups} selected={groupIds} onChange={setGroupIds} />}
+
+      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" data-testid="edit-rollback">
+        <span className="tt">rollback</span>
+        <label className="flex items-center gap-2 text-[12px]">
+          <input id="edit-stateful" type="checkbox" disabled={!canEditPolicy} checked={stateful} onChange={(e) => setStateful(e.target.checked)} />
+          Stateful (holds data that must not be reverted silently)
+        </label>
+        <Field label="rollback mode" htmlFor="edit-rollback-mode">
+          <select id="edit-rollback-mode" disabled={!canEditPolicy} className="inp" value={rollbackMode} onChange={(e) => setRollbackMode(e.target.value as RollbackMode | "default")}>
+            <option value="default">Default ({ROLLBACK_MODE_LABEL[defaultMode]})</option>
+            <option value="auto">{ROLLBACK_MODE_LABEL.auto}</option>
+            <option value="confirm">{ROLLBACK_MODE_LABEL.confirm}</option>
+            <option value="never">{ROLLBACK_MODE_LABEL.never}</option>
+          </select>
+        </Field>
+        <span className="text-[11px] text-text-3">
+          {ROLLBACK_MODE_LABEL[rollbackMode === "default" ? defaultMode : rollbackMode]}:{" "}
+          {ROLLBACK_MODE_HINT[rollbackMode === "default" ? defaultMode : rollbackMode]}.
+        </span>
+      </fieldset>
 
       {saveMutation.error && <Banner tone="danger">{saveMutation.error.message}</Banner>}
     </Modal>

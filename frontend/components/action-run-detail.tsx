@@ -11,6 +11,7 @@ import type { ActionHostRun, ActionRun } from "@/lib/types"
 import { AnsibleLog, findMatches } from "@/components/ansible-log"
 import { InvestigateRunButton } from "@/components/investigate-run-button"
 import { RerunActionButton } from "@/components/rerun-action-button"
+import { HostRollbackState } from "@/components/rollback"
 import { FAILURE_KINDS, parseAnsibleLog } from "@/lib/ansible-log"
 
 const TERMINAL = new Set(["succeeded", "failed", "partial", "cancelled"])
@@ -96,6 +97,9 @@ export function ActionRunDetail({ runId }: { runId: number }) {
     refetchInterval: (query) => {
       const data = query.state.data as ActionRun | undefined
       if (!data) return 2000
+      // A rollback someone confirmed runs after the run ended: keep polling
+      // until it settles.
+      if (data.host_runs.some((hr) => hr.rollback_state === "rolling_back")) return 3000
       return TERMINAL.has(data.status) ? false : 3000
     },
   })
@@ -291,6 +295,7 @@ export function ActionRunDetail({ runId }: { runId: number }) {
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3.5">
         {run?.error_message && <Banner tone="danger">{run.error_message}</Banner>}
         {run?.status === "pending" && run.pending_reason && <Banner tone="warn">Waiting: {run.pending_reason}</Banner>}
+        {run?.host_runs.map((hr) => <HostRollbackState key={hr.id} runId={runId} hr={hr} multiHost={isMultiHost} />)}
 
         {isMultiHost && run && (
           <div className="flex min-h-0 shrink flex-col">

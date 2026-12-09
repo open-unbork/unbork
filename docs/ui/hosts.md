@@ -252,6 +252,16 @@ may do to this host:
   snapshot and wait for a person), `never` (keep it), or *default*, which is
   `confirm` for a stateful host and `auto` for any other.
 
+Set both under **Rollback** in the host's **edit** dialog: the
+**Stateful** checkbox and a **rollback mode** of *Default* (which names
+what it resolves to for this host), *Automatic*, *Ask first* or *Never*.
+They need permission to edit this host's configuration. A stateful host
+carries a **stateful** chip next to its name in the host list and on its
+page (its title gives the rollback mode), and the host list has a
+**stateful** filter. The **rollback point** panel on the Overview shows
+the mode and, when you press **check**, whether a destructive run could
+snapshot the host now, or why not.
+
 The API fields are `stateful` and `rollback_mode` (`"default"` clears a
 stored mode) on `PUT /api/hosts/{id}`; responses also carry
 `effective_rollback_mode`. Changing either writes a

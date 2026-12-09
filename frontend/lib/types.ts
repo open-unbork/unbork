@@ -125,6 +125,32 @@ export interface Host {
   kernel_release: string | null
   os_facts_collected_at: string | null
   ssh_host_key_entry: string | null
+  /** Holds data a rollback would lose (C-004). */
+  stateful: boolean
+  /** The stored mode; null is the default, which `effective_rollback_mode`
+   *  resolves (confirm when stateful, else auto). */
+  rollback_mode: RollbackMode | null
+  effective_rollback_mode: RollbackMode
+}
+
+export type RollbackMode = "auto" | "confirm" | "never"
+
+/** What became of a failed host run's snapshot (C-004). */
+export type RollbackState =
+  | "rolled_back"
+  | "rollback_failed"
+  | "awaiting_confirmation"
+  | "kept"
+  | "rolling_back"
+  | "declined"
+
+/** GET /api/hosts/{id}/snapshot-check — could a destructive run snapshot it now. */
+export interface SnapshotCheck {
+  ok: boolean
+  reasons: string[]
+  provider: string | null
+  free_bytes: number | null
+  can_include_ram: boolean
 }
 
 export interface HostSummary extends Host {
@@ -894,6 +920,14 @@ export interface ActionHostRun {
   /** Populated when status='pending' — human-readable string naming
    *  the in-flight op holding the host. NULL otherwise. */
   pending_reason: string | null
+  /** What became of the snapshot after a failed run (C-004). */
+  rollback_state?: RollbackState | null
+  /** Quiesced and left closed until the rollback is confirmed or declined. */
+  unquiesce_owed?: boolean
+  /** What a rollback discarded (C-006); null when there was none. */
+  rolled_back_at?: string | null
+  snapshot_taken_at?: string | null
+  rollback_discarded_seconds?: number | null
 }
 
 export interface ActionRun {
@@ -964,6 +998,11 @@ export interface HostRunEntry {
   reason: string | null
   /** Failed here, and unbork restored the pre-run snapshot. */
   rolled_back: boolean
+  /** What became of the snapshot (C-004); `awaiting_confirmation` waits for a person. */
+  rollback_state?: RollbackState | null
+  rolled_back_at?: string | null
+  snapshot_taken_at?: string | null
+  rollback_discarded_seconds?: number | null
 }
 
 /** GET /api/groups/{id}/module-status — one cell of a group's health matrix. */

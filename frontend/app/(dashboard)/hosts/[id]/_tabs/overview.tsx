@@ -14,7 +14,7 @@ import { HostMetricsSection } from "@/components/host-metrics-section"
 import { InvestigateButton } from "@/components/investigate-button"
 import { FirewallBackendTag } from "./config/shared"
 import { FailedRunBanner, ScheduledRunsPanel } from "./overview-runs"
-import { ConfigLayersPanel, HostActivityPanel, HostAlertsPanel } from "./overview-side"
+import { ConfigLayersPanel, HostActivityPanel, HostAlertsPanel, RollbackPointPanel } from "./overview-side"
 import type { GroupSummary, Host, HostAlerts, HostGroup, HostSummary, ModuleCurrentState, VMMapping } from "@/lib/types"
 
 /**
@@ -325,6 +325,7 @@ export function OverviewTab({ hostId, host, groups, goTab }: { hostId: number; h
             </div>
           </Panel>
           <ProxmoxVMSection hostId={hostId} />
+          <RollbackPointPanel host={host} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">

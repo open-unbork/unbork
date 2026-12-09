@@ -181,6 +181,9 @@ class HostRunEntry(BaseModel):
     reason: str | None = None
     #: The run failed here and unbork restored the pre-run snapshot.
     rolled_back: bool = False
+    #: What became of the snapshot (C-004): ``awaiting_confirmation`` waits
+    #: for a person.
+    rollback_state: str | None = None
     #: What that rollback discarded (C-006); NULL when there was none.
     rolled_back_at: datetime | None = None
     snapshot_taken_at: datetime | None = None

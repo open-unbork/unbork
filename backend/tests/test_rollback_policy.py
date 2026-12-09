@@ -441,3 +441,18 @@ async def test_the_api_sets_and_clears_the_policy_with_one_audit_row(superuser_c
             select(AuditLog).where(AuditLog.entity_id == host.id, AuditLog.action == "host_updated")
         )
     ).first() is None
+
+
+async def test_the_host_list_carries_the_policy(superuser_client, db):
+    """The hosts page shows the stateful tag from /api/hosts/summary."""
+    host = await create_host(db, hostname="policy-list")
+    host.stateful = True
+    await db.commit()
+
+    rows = (await superuser_client.get("/api/hosts/summary")).json()
+    row = next(r for r in rows if r["id"] == host.id)
+    assert (row["stateful"], row["rollback_mode"], row["effective_rollback_mode"]) == (
+        True,
+        None,
+        "confirm",
+    )

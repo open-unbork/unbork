@@ -84,6 +84,10 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   be included the run takes a disk-only snapshot and says so; AI session
   snapshots stay disk-only. Open question for Dennis: also per schedule
   or per pack?
+- A-13. (Stage 4, C-007) The rollback modes read "Automatic", "Ask first"
+  and "Never" in the UI, and the edit dialog's empty choice is "Default
+  (X)" naming what the host gets. BUG-178 and BUG-179, found in the
+  PR #282 review, are filed as Medium; BUG-177 as High.
 
 ## Log
 

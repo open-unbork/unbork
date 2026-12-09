@@ -29,6 +29,7 @@ import { CaCertsTab } from "./_tabs/config/ca-certs"
 import { ResolverTab } from "./_tabs/config/resolver"
 import { EditHostDialog } from "./_dialogs/edit-host"
 import { SyncPreviewDialog, type SyncPreviewState } from "./_dialogs/sync-preview"
+import { StatefulTag } from "@/components/rollback"
 
 type HostTab = "overview" | "groups" | "rules" | "services" | "hosts-file" | "users" | "cron-jobs" | "packages" | "ca-certs" | "dns" | "actions" | "schedules" | "metrics"
 
@@ -226,7 +227,7 @@ export default function HostDetailPage() {
     <>
       <PageHead
         crumbs={[{ label: "fleet", href: "/hosts" }, { label: "hosts", href: "/hosts" }]}
-        title={host ? <><span>{host.hostname}</span> <Status s={host.sync_status} /></> : hostLoading ? "Loading…" : `Host #${id}`}
+        title={host ? <><span>{host.hostname}</span> <Status s={host.sync_status} /> <StatefulTag host={host} /></> : hostLoading ? "Loading…" : `Host #${id}`}
         sub={host ? <>{host.ip_address} · {host.os_pretty_name ?? "not collected"} · last sync {ageLabel(host.last_sync_at)}</> : undefined}
         actions={
           host && (

@@ -3,12 +3,15 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { InvestigateButton } from "@/components/investigate-button"
-import { Dot, Panel } from "@/components/ld"
+import { useQuery } from "@tanstack/react-query"
+import { apiFetch } from "@/lib/api"
+import { Dot, Facts, Panel } from "@/components/ld"
+import { ROLLBACK_MODE_HINT, ROLLBACK_MODE_LABEL } from "@/components/rollback"
 import { toneVar } from "@/components/ld/tone"
 import { plural, shortAgo, type Tone } from "@/lib/fleet"
 import { MODULES, type ModuleDef } from "@/lib/modules"
 import type { FeedItem, ActivityStatus } from "@/lib/activity"
-import type { AlertEvent, GroupSummary, HostGroup, ModuleCounts } from "@/lib/types"
+import type { AlertEvent, GroupSummary, Host, HostGroup, ModuleCounts, SnapshotCheck } from "@/lib/types"
 
 const STATUS_TONE: Record<ActivityStatus, Tone> = {
   ok: "ok",
@@ -332,6 +335,64 @@ export function ConfigLayersPanel({
         })}
         {members.length === 0 && <span className="px-0.5 text-[11px] text-text-3">This host is not a member of any groups.</span>}
         <span className="px-0.5 text-[10.5px] text-text-faint">Dashed: a higher layer also sets this module and wins any conflict. {plural(members.length, "group")}.</span>
+      </div>
+    </Panel>
+  )
+}
+
+/**
+ * Whether a failed destructive run can roll this host back, and what it
+ * would do: the rollback mode, and (on demand, because it asks the
+ * hypervisor) whether a snapshot is possible right now.
+ */
+export function RollbackPointPanel({ host }: { host: Host }) {
+  const check = useQuery<SnapshotCheck>({
+    queryKey: ["host-snapshot-check", host.id],
+    queryFn: () => apiFetch<SnapshotCheck>(`/api/hosts/${host.id}/snapshot-check`),
+    enabled: false,
+    retry: false,
+  })
+  const mode = host.effective_rollback_mode
+  const result = check.data
+  return (
+    <Panel
+      title="rollback point"
+      meta={result ? (result.ok ? "snapshot possible" : "no snapshot possible") : undefined}
+      actions={
+        <button type="button" className="btn btn-sm btn-ghost" disabled={check.isFetching} onClick={() => void check.refetch()} data-testid="snapshot-check">
+          {check.isFetching ? "checking…" : "check"}
+        </button>
+      }
+      pad={11}
+    >
+      <div className="flex flex-col gap-2 text-[11.5px]" data-testid="rollback-point">
+        <Facts
+          min={150}
+          items={[
+            { k: "stateful", v: host.stateful ? "yes" : "no" },
+            { k: "rollback mode", v: <span title={ROLLBACK_MODE_HINT[mode]}>{ROLLBACK_MODE_LABEL[mode]}{host.rollback_mode ? "" : " (default)"}</span> },
+          ]}
+        />
+        {check.error && <span className="text-danger-ink">{(check.error as Error).message}</span>}
+        {!result && !check.error && <span className="text-text-3">Check asks the hypervisor whether a destructive run could snapshot this host now.</span>}
+        {result && result.ok && (
+          <span className="inline-flex items-center gap-1.5 text-ok">
+            <Dot tone="ok" /> possible{result.provider ? ` (${result.provider})` : ""}
+            {result.free_bytes != null ? <span className="text-text-3">· {(result.free_bytes / 1024 ** 3).toFixed(1)} GB free</span> : null}
+          </span>
+        )}
+        {result && !result.ok && (
+          <div className="flex flex-col gap-1" data-testid="snapshot-check-reasons">
+            <span className="inline-flex items-center gap-1.5 text-danger-ink">
+              <Dot tone="danger" /> not possible: a destructive run with snapshots on is refused here
+            </span>
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-text-2">
+              {result.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </Panel>
   )

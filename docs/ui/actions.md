@@ -592,15 +592,27 @@ are working examples of every field.
 
 Set `destructive: true` on the manifest when the action mutates host
 state in a way that's hard to undo (reboots, package upgrades, config
-rewrites). For destructive actions, **if the host has a Proxmox VM
-mapping**, unbork automatically:
+rewrites). For a destructive action with **Snapshot** on, unbork:
 
-1. Takes a Proxmox snapshot named `unbork-<run_id>-<timestamp>`.
-2. Runs the playbook.
-3. Runs a post-run SSH + services + packages health check.
-4. On success, deletes the snapshot.
-5. On failure, rolls the VM back to the snapshot, starts it, waits for
-   SSH, and marks the host as `out_of_sync`.
+1. Checks that the host can be snapshotted, and refuses it before
+   anything runs when it cannot ([below](#hosts-that-cannot-be-snapshotted)).
+2. Takes a Proxmox snapshot named `unbork-<run_id>-<timestamp>`, with the
+   VM's memory when that is turned on ([below](#keeping-the-vms-memory-in-the-snapshot)).
+3. Runs the playbook.
+4. Runs the action's verify playbook, or a built-in SSH + services +
+   packages health check.
+5. On success, deletes the snapshot.
+6. On failure, does what the host's **rollback mode** says
+   ([below](#rollback-mode-hosts-that-hold-data)): rolls the VM back,
+   waits for SSH, marks the host `out_of_sync` and deletes the snapshot;
+   or keeps the snapshot and waits for a person; or keeps it.
+7. After a rollback, records what it discarded
+   ([below](#what-a-rollback-discarded)).
+
+A snapshot that is kept (waiting for confirmation, mode `never`, or a
+failed rollback) is removed by the hourly cleanup after
+`workflow.snapshot_max_age_hours`, except one that still waits for
+confirmation.
 
 If Proxmox reports the VM as locked when the snapshot is taken (most
 often because a scheduled backup is running), unbork waits and retries
@@ -610,22 +622,44 @@ lock to clear …` line. If the lock hasn't cleared after
 **Settings › Workflows › Minutes to wait for a locked VM** (default 30,
 `0` turns the wait off), that host fails before anything runs on it.
 
-#### What a rollback discarded
+#### Hosts that cannot be snapshotted
 
-A rollback takes the host back to the moment its snapshot was taken, so
-everything written to it since then is gone, not only the failed run's
-changes. unbork does not know what those writes were, only how long the
-window was, and says that after every rollback:
+Before a destructive run with snapshots on starts (and before any
+quiesce), unbork asks the hypervisor whether each host can be snapshotted
+now. A host is refused, with nothing run on it, when:
+
+- it has no VM mapping (bare metal, or a VM unbork doesn't know);
+- its VM mapping points at a Proxmox node unbork no longer has;
+- the Proxmox node does not answer;
+- the VM has no disks, or a disk is on storage that cannot snapshot it
+  (iSCSI, or a raw image on LVM, directory, NFS or CIFS storage; a
+  container on directory storage);
+- a disk's storage has less free space than **Settings › Workflows ›
+  Free space a VM's storage needs** (`workflow.snapshot_min_free_gb`,
+  default 2 GB, `0` turns this check off).
+
+A storage type unbork doesn't know is not refused: the snapshot attempt
+decides. The run log and the host run's error say why:
 
 ```
-[rollback] db-1 is back at 2026-12-09 10:00:00 UTC. Everything written to it in the 14m32s since then was discarded, including this run's changes.
-[rollback] the machine was started fresh from the snapshot's disks.
+[snapshot] not possible: host has no VM mapping
+Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
 ```
 
-The same goes into one `action_rollback` audit entry per host (see
-[Operations](operations.md)), and the run's host rows carry
-`rolled_back_at`, `snapshot_taken_at` and `rollback_discarded_seconds`.
-A rollback that failed says it discarded nothing.
+In a group run only the refused members fail; the others run.
+The **rollback point** panel on a host's Overview asks the same question
+before you run anything: press **check**
+(`GET /api/hosts/{id}/snapshot-check`).
+
+To run a destructive action on such a host on purpose, turn **Snapshot**
+off for that run or schedule: the run then has no rollback point, and its
+log says so. To go back to the behaviour before this check for every run
+(log the reasons, run anyway), set **Settings › Actions › What a
+destructive run does with a host that cannot be snapshotted**
+(`actions.unsnapshottable_host`) to `warn`.
+
+Non-destructive actions never trigger snapshot wrapping regardless of
+VM mapping.
 
 #### Keeping the VM's memory in the snapshot
 
@@ -685,6 +719,12 @@ A host that is not rolled back says so in its run log:
 [rollback] Rollback of db-1 waits for confirmation: confirm or decline it on the run page. Snapshot unbork-42-1765280000 is kept until then.
 ```
 
+The run page shows such a host with a warning that names the snapshot and
+how old it is, and two buttons: **Roll back now** (after a confirmation
+that repeats the age) and **Keep current state**. Someone without
+permission to run actions on the host sees the warning and no buttons.
+The host's runs list shows the run as *awaiting rollback confirmation*.
+
 **Confirm** (`POST /api/actions/runs/{id}/host-runs/{host_run_id}/rollback`)
 claims the host like any other operation, rolls it back, starts it, waits
 for SSH and deletes the snapshot; nothing else runs on the host meanwhile.
@@ -704,43 +744,22 @@ The assistant follows the same modes: it never rolls back a `never` host,
 and its automatic rollback after a fix made things worse only touches
 `auto` hosts.
 
-#### Hosts that cannot be snapshotted
+#### What a rollback discarded
 
-Before a destructive run with snapshots on starts (and before any
-quiesce), unbork asks the hypervisor whether each host can be snapshotted
-now. A host is refused, with nothing run on it, when:
-
-- it has no VM mapping (bare metal, or a VM unbork doesn't know);
-- its VM mapping points at a Proxmox node unbork no longer has;
-- the Proxmox node does not answer;
-- the VM has no disks, or a disk is on storage that cannot snapshot it
-  (LVM, iSCSI, or a raw image on directory, NFS or CIFS storage; a
-  container on directory storage);
-- a disk's storage has less free space than **Settings › Workflows ›
-  Free space a VM's storage needs** (`workflow.snapshot_min_free_gb`,
-  default 2 GB, `0` turns this check off).
-
-A storage type unbork doesn't know is not refused: the snapshot attempt
-decides. The run log and the host run's error say why:
+A rollback takes the host back to the moment its snapshot was taken, so
+everything written to it since then is gone, not only the failed run's
+changes. unbork does not know what those writes were, only how long the
+window was, and says that after every rollback:
 
 ```
-[snapshot] not possible: host has no VM mapping
-Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
+[rollback] db-1 is back at 2026-12-09 10:00:00 UTC. Everything written to it in the 14m32s since then was discarded, including this run's changes.
+[rollback] the machine was started fresh from the snapshot's disks.
 ```
 
-In a group run only the refused members fail; the others run.
-`GET /api/hosts/{id}/snapshot-check` asks the same question before you
-run anything.
-
-To run a destructive action on such a host on purpose, turn **Snapshot**
-off for that run or schedule: the run then has no rollback point, and its
-log says so. To go back to the behaviour before this check for every run
-(log the reasons, run anyway), set **Settings › Actions › What a
-destructive run does with a host that cannot be snapshotted**
-(`actions.unsnapshottable_host`) to `warn`.
-
-Non-destructive actions never trigger snapshot wrapping regardless of
-VM mapping.
+The same goes into one `action_rollback` audit entry per host (see
+[Operations](operations.md)), and the run's host rows carry
+`rolled_back_at`, `snapshot_taken_at` and `rollback_discarded_seconds`.
+A rollback that failed says it discarded nothing.
 
 ### Custom verification (pack-supplied)
 

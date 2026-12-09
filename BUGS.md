@@ -33,11 +33,95 @@ Format each entry as:
       Low). If reproduced from a specific scenario, note it. Group
       related bugs under the same severity heading.
 
-ID counter as of last housekeeping pass: `BUG-176`, `SEC-51`,
+ID counter as of last housekeeping pass: `BUG-179`, `SEC-51`,
 `TYPE-03`, `DEAD-01`. Pick the next number in the relevant series
 when filing a new entry. (`BUG-127` to `BUG-133` are taken on the
 PR #270 branch, not yet on `dev`. `BUG-168` to `BUG-171` were filed
 on the PR #270 branch and are fixed on the PR #279 branch.)
+
+---
+
+## Open — 2026-11-09 safe rollback for stateful hosts (from PR #282)
+
+Filed from the roadmap item "Basic rollback safety", which carried them
+over from the `BUGS.md` of closed PR #282; they never reached this file.
+Each `file:line` was re-checked on 2026-12-09, and each fix direction says
+what stage 4 of the roadmap changed. None is fixed here.
+
+### High
+
+- [ ] **BUG-177** `backend/app/tasks/action_group.py:1941` — a group
+      action can VM-revert an etcd member
+
+      Symptom: when `k8s-upgrade` (unbork-playbooks) upgrades a
+      control-plane node and that node then fails `verify.yml`, Phase E
+      (`_rollback_all`) reverts its VM to the pre-run disk snapshot. On a
+      kubeadm cluster with stacked etcd that restores an etcd member from
+      a disk image: the member forgets log entries it acknowledged and
+      votes it cast, so it can vote twice in one term, and a second fault
+      can lose a commit the cluster counted as durable. etcd's guidance is
+      to remove and re-add a member, never to restore one from an image.
+      The action's pre-upgrade etcd snapshot defaults to a directory on
+      that same node, so the rollback also erases the backup. `verify.yml`
+      already passes untouched nodes, so this needs an upgraded
+      control-plane node to fail verify.
+
+      Root cause: the envelope reverts any failed member with a snapshot,
+      with no notion of a member whose state other machines replicate.
+
+      Fix direction: stopgap in unbork-playbooks — `verify.yml` passes on
+      a control-plane node that runs a static-pod etcd and reports the
+      failure in the run instead, so unbork never reverts it, and the
+      backup default moves off the node's own disk. Real fix: the
+      consensus-member rule (application rollback, C-027), which rejoins a
+      failed member instead of reverting it. Since stage 4 an operator can
+      set `rollback_mode` to `confirm` or `never` on control-plane hosts so
+      no revert happens without a person; the member rule itself is still
+      missing.
+
+      Severity High: silent loss of consensus guarantees in the cluster
+      that runs every other workload, on the path meant to make upgrades
+      safe.
+
+### Medium
+
+- [ ] **BUG-178** `backend/app/ai/remediation.py:685` — the AI rollback
+      button has no maximum age
+
+      Symptom: `check_rollback` allows rolling a session back for as long
+      as its snapshot exists, which is `ai.snapshot_retention_days`
+      (default 7). Pressed on a database or file-server host days later,
+      it discards every write since the session's first change. The
+      automatic `made_worse` path is bounded by `GRACE`; the manual path
+      is not.
+
+      Fix direction: refuse past a configurable maximum, or ask for a
+      typed confirmation, on hosts marked stateful. Since stage 4 the
+      stateful flag exists, `check_rollback` refuses a host whose rollback
+      mode is `never`, the automatic path touches only `auto` hosts, and
+      the confirmation shows when the snapshot was taken; the maximum age
+      is still missing. Severity Medium (not stated on the board).
+
+- [ ] **BUG-179** `backend/app/workflows/steps/snapshot.py:51` —
+      snapshots are crash-consistent unless the guest agent is enabled,
+      and unbork never checks
+
+      Symptom: `create_snapshot` takes a disk-only snapshot unless
+      `workflow.snapshot_include_memory` is on. Proxmox freezes the guest
+      filesystems first only when the VM config has the QEMU guest agent
+      enabled; otherwise the image is what a power cut would leave.
+      Databases usually recover from that, but an app that keeps files
+      beside its database (Nextcloud data, GitLab repositories) can come
+      back inconsistent with it. Nothing in the run log says which kind of
+      disk snapshot was taken.
+
+      Fix direction: read `agent` from `get_vm_config` before the
+      snapshot and log `[snapshot] crash-consistent: guest agent not
+      enabled` when it is off; surface it on the host's VM mapping. Since
+      stage 4 a snapshot can hold the VM's memory (C-044), which avoids
+      the problem for a running VM, and the run log says so; the
+      guest-agent check is still missing. Severity Medium (not stated on
+      the board).
 
 ---
 

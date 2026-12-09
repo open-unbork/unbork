@@ -22,6 +22,10 @@ The format follows [Keep a Changelog]; unbork follows
   (`workflow.snapshot_include_memory`), so a rollback returns a running
   machine with its processes intact. A rollback now starts the VM only
   when Proxmox has not resumed it already.
+- Hosts show a stateful badge and a rollback mode in their settings; the
+  run page asks for confirmation before reverting a stateful host and
+  shows what a rollback discarded. A host's Overview can check whether a
+  snapshot is possible now.
 - New notification event "Action run failed": an email when an action run
   ends failed or partly failed, including scheduled runs.
 - A rollback now records what it discarded: the run output and the audit

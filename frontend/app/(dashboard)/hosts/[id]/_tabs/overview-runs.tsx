@@ -46,7 +46,7 @@ export function FailedRunBanner({ failing, hostId, hostname }: { failing: HostSc
             <Dot tone="danger" />
             <span className="min-w-0 flex-1">
               <b className="font-semibold">
-                {scheduleName(s)} {last.rolled_back ? "failed and was rolled back" : "failed"} on this host
+                {scheduleName(s)} {last.rollback_state === "awaiting_confirmation" ? "failed and its rollback awaits confirmation" : last.rolled_back ? "failed and was rolled back" : "failed"} on this host
                 {streak > 1 ? ` in its last ${streak} scheduled runs` : " in its last scheduled run"}.
               </b>{" "}
               <span className="text-text-2">

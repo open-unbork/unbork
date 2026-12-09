@@ -110,4 +110,45 @@ test.describe("Hosts page", () => {
     await expect(page.getByText("No metrics backend")).toBeVisible()
     await expect(page.getByRole("link", { name: "Add a Mimir instance…" })).toHaveAttribute("href", /^\/grafana\/?$/)
   })
+
+  test("mark a host stateful, then clear it", async ({ request, page }) => {
+    const hostRes = await request.post(`${API_BASE}/api/hosts`, {
+      data: { hostname: `e2e-stateful-${Date.now()}`, ip_address: "10.0.0.7", ssh_port: 22, group_ids: [] },
+    })
+    const host = await hostRes.json()
+
+    await page.goto(`/hosts/${host.id}`)
+    await expect(page.getByText("stateful", { exact: true })).toHaveCount(0)
+
+    await page.getByRole("button", { name: "edit", exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    await dialog.locator("#edit-stateful").check()
+    await expect(dialog.locator("#edit-rollback-mode")).toContainText("Default (Ask first)")
+    await dialog.getByRole("button", { name: "Save changes" }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText("stateful", { exact: true }).first()).toBeVisible()
+    await expect(page.getByTestId("rollback-point")).toContainText("Ask first (default)")
+
+    await page.goto("/hosts")
+    const row = page.getByText(host.hostname).locator("..")
+    await expect(row.getByText("stateful", { exact: true })).toBeVisible()
+
+    await page.goto(`/hosts/${host.id}`)
+    await page.getByRole("button", { name: "edit", exact: true }).click()
+    await page.getByRole("dialog").locator("#edit-stateful").uncheck()
+    await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).click()
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page.getByTestId("rollback-point")).toContainText("Automatic (default)")
+  })
+
+  test("the snapshot check names why an unmapped host cannot be snapshotted", async ({ request, page }) => {
+    const hostRes = await request.post(`${API_BASE}/api/hosts`, {
+      data: { hostname: `e2e-snapcheck-${Date.now()}`, ip_address: "10.0.0.8", ssh_port: 22, group_ids: [] },
+    })
+    const host = await hostRes.json()
+
+    await page.goto(`/hosts/${host.id}`)
+    await page.getByTestId("snapshot-check").click()
+    await expect(page.getByTestId("snapshot-check-reasons")).toContainText("host has no VM mapping")
+  })
 })

@@ -519,6 +519,7 @@ async def list_host_runs(
             ActionHostRun.rolled_back_at,
             ActionHostRun.snapshot_taken_at,
             ActionHostRun.rollback_discarded_seconds,
+            ActionHostRun.rollback_state,
         )
         .join(ActionRun, ActionRun.id == ActionHostRun.action_run_id)
         .where(ActionHostRun.host_id == host_id)
@@ -557,6 +558,7 @@ async def list_host_runs(
             rolled_back_at=rolled_at,
             snapshot_taken_at=taken_at,
             rollback_discarded_seconds=discarded,
+            rollback_state=rollback_state,
         )
         for (
             hr_id,
@@ -579,6 +581,7 @@ async def list_host_runs(
             rolled_at,
             taken_at,
             discarded,
+            rollback_state,
         ) in rows
     ]
 
