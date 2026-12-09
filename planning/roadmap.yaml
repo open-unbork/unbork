@@ -519,8 +519,8 @@ items:
     depends_on: []
     autonomy: B
     effort: L
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-004-rollback-policy-stateful-flag-and-rollback-mode.md
     notes: "Automatic rollback of a database host silently discards writes; data integrity comes first, and three later items build on the flag. Effort L by D-27; takes over C-014 step 6 (D-53) and the quiesce rule of D-54."
   - id: S-003
