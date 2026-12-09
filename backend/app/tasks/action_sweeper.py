@@ -274,6 +274,14 @@ async def _sweep_stale_runs(now: datetime) -> tuple[list[int], list[int], list[i
         if held:
             dispatched += await _release_hosts(held, exclude_action_run_id=run_id)
 
+    # After every release, so a notification never holds a host (BUG-117).
+    if finalised or failed:
+        from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+        async with task_session() as db:
+            for run_id in (*finalised, *failed):
+                await notify_if_run_failed(db, run_id)
+
     return finalised, failed, resumed, dispatched
 
 

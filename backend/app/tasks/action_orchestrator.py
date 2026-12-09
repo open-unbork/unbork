@@ -202,6 +202,9 @@ async def finalise_run_if_complete(action_run_id: int, r=None) -> str | None:
         run.finished_at = datetime.now(UTC)
         await db.commit()
         written = run.status
+        from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+        await notify_if_run_failed(db, action_run_id)
         logger.info(
             "action_orchestrator: action_run %d finished — %s (%d/%d hosts succeeded)",
             action_run_id,
@@ -411,6 +414,9 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
             run.orchestrator_id = None
             run.heartbeat_at = None
             await db.commit()
+            from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+            await notify_if_run_failed(db, action_run_id)
             return None
 
         # Pick the per-host task: built-ins each have their own
@@ -1021,6 +1027,9 @@ async def _mark_run_failed(action_run_id: int, error_message: str) -> None:
                 run.error_message = error_message
                 run.finished_at = datetime.now(UTC)
                 await db.commit()
+                from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+                await notify_if_run_failed(db, action_run_id)
     except Exception:
         logger.exception(
             "action_orchestrator: could not mark action_run %d as failed",
@@ -1072,6 +1081,9 @@ async def _finalise_soft_limited(action_run_id: int) -> None:
                 )
                 run.finished_at = datetime.now(UTC)
             await db.commit()
+            from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+            await notify_if_run_failed(db, action_run_id)
 
         r = redis_lib.from_url(settings.redis.url)
         r.publish(

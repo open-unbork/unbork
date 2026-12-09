@@ -556,3 +556,132 @@ async def notify_alert_action(
         link_path=f"/actions/runs/{run.id}" if run is not None else "/alerts",
         dedupe_key=f"alert_action:{dispatch.id}:{verdict}",
     )
+
+
+#: Failed hosts named in one ``action_run_failed`` message; the rest are counted.
+_FAILED_HOSTS_SHOWN = 10
+
+
+async def notify_action_run_failed(db: AsyncSession, run: Any) -> int:
+    """One message when an action run ends ``failed`` or ``partial`` (C-012).
+
+    Names the action, the target, how the run was started and up to ten
+    failed hosts with a reason each, and every host whose rollback was kept
+    for a person to confirm (C-004). Nothing for any other status.
+    """
+    from sqlalchemy import func  # noqa: PLC0415
+
+    from app.actions.registry import ACTION_REGISTRY  # noqa: PLC0415
+    from app.actions.rollback_policy import (  # noqa: PLC0415
+        AWAITING_CONFIRMATION,
+        ROLLBACK_FAILED,
+        ROLLED_BACK,
+    )
+    from app.ai.run_log import FAILURE_WINDOW_SQL, failure_reason  # noqa: PLC0415
+    from app.models.action_run import ActionHostRun  # noqa: PLC0415
+    from app.models.scheduled_action import ScheduledAction  # noqa: PLC0415
+
+    if run is None or run.status not in ("failed", "partial"):
+        return 0
+
+    rows = (
+        await db.execute(
+            select(
+                ActionHostRun.hostname,
+                ActionHostRun.status,
+                ActionHostRun.error_message,
+                ActionHostRun.rollback_state,
+                ActionHostRun.unquiesce_owed,
+                func.substring(ActionHostRun.output, FAILURE_WINDOW_SQL),
+            )
+            .where(ActionHostRun.action_run_id == run.id)
+            .order_by(ActionHostRun.hostname, ActionHostRun.id)
+        )
+    ).all()
+    total = len(rows)
+    failed = [r for r in rows if r[1] == "failed"]
+
+    action = ACTION_REGISTRY.get(run.action_key)
+    name = one_line(action.name if action else run.action_key, 80)
+    target = one_line(run.target_label or "its target", 80)
+    if run.status == "partial":
+        subject = f"{name} partly failed on {target} ({len(failed)} of {total} hosts)"
+    else:
+        subject = f"{name} failed on {target}"
+    if run.scheduled_action_id is not None:
+        subject += " (scheduled)"
+
+    if run.scheduled_action_id is not None:
+        schedule = await db.get(ScheduledAction, run.scheduled_action_id)
+        started_by = (
+            f"by schedule #{schedule.id} ({one_line(schedule.schedule_cron, 40)})"
+            if schedule is not None
+            else "by a schedule that has since been deleted"
+        )
+    elif getattr(run, "alert_event_id", None) is not None:
+        started_by = "by an alert"
+    else:
+        started_by = "by hand"
+
+    lines = [
+        f"Action:    {one_line(run.action_key, 64)}",
+        f"Target:    {target}",
+        f"Started:   {started_by}",
+        f"Status:    {run.status}"
+        + (f", {len(failed)} of {total} hosts failed" if total else ""),
+        f"Began:     {_when(run.started_at)}",
+        f"Ended:     {_when(run.finished_at)}",
+    ]
+    if run.error_message:
+        lines += ["", clean(run.error_message, 1000)]
+    if failed:
+        lines += ["", "Failed hosts:"]
+        for hostname, _status, error, _state, _owed, window in failed[:_FAILED_HOSTS_SHOWN]:
+            reason = failure_reason(window) or error or "no reason recorded"
+            lines.append(f"  {one_line(hostname or 'deleted host', 80)}: {one_line(reason, 200)}")
+        if len(failed) > _FAILED_HOSTS_SHOWN:
+            lines.append(f"  and {len(failed) - _FAILED_HOSTS_SHOWN} more")
+
+    rollback_lines: list[str] = []
+    for hostname, _status, _error, state, owed, _window in rows:
+        host = one_line(hostname or "deleted host", 80)
+        if state == AWAITING_CONFIRMATION:
+            closed = " It is closed to users until then." if owed else ""
+            rollback_lines.append(
+                f"  {host}: the rollback waits for a person to confirm or decline it on the "
+                f"run page; its snapshot is kept.{closed}"
+            )
+        elif state == ROLLED_BACK:
+            rollback_lines.append(f"  {host}: rolled back to its pre-run snapshot.")
+        elif state == ROLLBACK_FAILED:
+            rollback_lines.append(f"  {host}: the rollback failed; check the host.")
+    if rollback_lines:
+        lines += ["", "Rollbacks:", *rollback_lines]
+
+    return await notify(
+        db,
+        "action_run_failed",
+        subject=subject,
+        body="\n".join(lines),
+        link_path=f"/actions/runs/{run.id}",
+        dedupe_key=f"action_run_failed:{run.id}",
+    )
+
+
+async def notify_if_run_failed(
+    db: AsyncSession, action_run_id: int, *, commit: bool = True
+) -> None:
+    """Load the run and send ``action_run_failed`` if it failed. Never raises.
+
+    For task code at a run's terminal point, after the run's status is
+    committed: one line, no model imports. The dedupe key makes a second
+    call for the same run harmless.
+    """
+    try:
+        from app.models.action_run import ActionRun  # noqa: PLC0415
+
+        run = await db.get(ActionRun, action_run_id, populate_existing=True)
+        if await notify_action_run_failed(db, run) and commit:
+            await db.commit()
+    except Exception:
+        logger.exception("notifications: action_run_failed for run %s", action_run_id)

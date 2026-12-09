@@ -54,6 +54,12 @@ EVENT_TYPES: tuple[EventType, ...] = (
         "and whether the alert was handed to the AI.",
     ),
     EventType(
+        "action_run_failed",
+        "Action run failed",
+        "An action run ended failed or partly failed: a scheduled run, one somebody started, "
+        "or one an alert started.",
+    ),
+    EventType(
         "alert_remediation",
         "Automatic fixes",
         "A full-auto alert investigation changed a host — what ran, and the snapshot taken — "

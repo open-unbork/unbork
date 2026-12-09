@@ -611,6 +611,9 @@ async def _fail_run_at_load(db: Any, run: Any, error_message: str) -> None:
     run.error_message = error_message
     run.finished_at = datetime.now(UTC)
     await db.commit()
+    from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+    await notify_if_run_failed(db, run.id)
 
 
 async def _prepare_member(
@@ -2236,6 +2239,9 @@ async def _aggregate_and_finalise(action_run_id: int, channel: str, redis_client
             # Cancelled mid-playbook: the cancel left the end to us (BUG-104).
             run.finished_at = datetime.now(UTC)
         await db.commit()
+        from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+        await notify_if_run_failed(db, action_run_id)
 
         logger.info(
             "action_group: action_run %d finished — %s (%d/%d hosts succeeded)",
@@ -2411,6 +2417,9 @@ async def _mark_run_failed(action_run_id: int, error_message: str, channel: str,
                 hr.error_message = error_message
                 hr.finished_at = datetime.now(UTC)
             await db.commit()
+            from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+            await notify_if_run_failed(db, action_run_id)
     except Exception:
         logger.exception("action_group: could not mark action_run %d as failed", action_run_id)
 
