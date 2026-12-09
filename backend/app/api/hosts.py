@@ -136,6 +136,74 @@ def _enable_all_drift_modules(db, host_id: int) -> None:
         )
 
 
+#: The host columns an operator sets, as an audit row shows them. ``Host``
+#: holds no key material: ``ssh_key_id`` is an id, and the host's own
+#: public key (``ssh_host_key_entry``) is learned, not set, so it is left
+#: out with the other collected facts.
+AUDITED_FIELDS = (
+    "hostname",
+    "ip_address",
+    "ssh_port",
+    "ssh_user",
+    "ssh_key_id",
+    "firewall_backend",
+    "drift_check_enabled",
+    "mimir_instance_id",
+    "loki_instance_id",
+)
+
+#: Fields whose change is audited under an action of its own rather than
+#: ``host_updated`` (C-004, C-016). One edit writes one row per action.
+DEDICATED_AUDIT_ACTIONS: dict[str, str] = {}
+
+
+def _audit_value(value):
+    return getattr(value, "value", value)
+
+
+async def _host_group_ids(db: AsyncSession, host_id: int) -> list[int]:
+    rows = await db.execute(
+        select(HostGroupMembership.c.group_id).where(HostGroupMembership.c.host_id == host_id)
+    )
+    return sorted(r[0] for r in rows.all())
+
+
+async def audit_state(db: AsyncSession, host: Host) -> dict:
+    """The audited state of ``host``: its operator-set columns and groups."""
+    state = {f: _audit_value(getattr(host, f, None)) for f in AUDITED_FIELDS}
+    state["group_ids"] = await _host_group_ids(db, host.id)
+    return state
+
+
+def changed_fields(before: dict, after: dict) -> list[str]:
+    """The keys whose value differs between two audit states, sorted."""
+    return sorted(k for k in after if before.get(k) != after.get(k))
+
+
+async def audit_host_update(
+    db: AsyncSession, host: Host, user_id: int | None, before: dict, after: dict
+) -> None:
+    """Write the audit rows for one edit: none when nothing changed.
+
+    Changed fields with a dedicated action (``DEDICATED_AUDIT_ACTIONS``) go
+    in a row of that action; the rest in one ``host_updated`` row. Each row
+    holds only its changed fields, before and after, and the hostname.
+    """
+    by_action: dict[str, list[str]] = {}
+    for field in changed_fields(before, after):
+        by_action.setdefault(DEDICATED_AUDIT_ACTIONS.get(field, "host_updated"), []).append(field)
+    for action, fields in by_action.items():
+        await log_action(
+            db,
+            action=action,
+            entity_type="host",
+            entity_id=host.id,
+            user_id=user_id,
+            before_state={"hostname": before.get("hostname"), **{f: before.get(f) for f in fields}},
+            after_state={"hostname": after.get("hostname"), **{f: after.get(f) for f in fields}},
+        )
+
+
 @router.post("", response_model=HostResponse, status_code=201)
 async def create_host(
     body: HostCreate,
@@ -214,6 +282,14 @@ async def create_host(
         for gid in body.group_ids:
             await auto_enqueue_for_new_membership(host.id, gid, db, triggered_by_user_id=user.id)
 
+    await log_action(
+        db,
+        action="host_created",
+        entity_type="host",
+        entity_id=host.id,
+        user_id=user.id,
+        after_state=await audit_state(db, host),
+    )
     await db.commit()
     await db.refresh(host)
 
@@ -384,6 +460,7 @@ async def update_host(
                 ),
             ) from exc
 
+    before = await audit_state(db, host)
     for field, value in update_data.items():
         setattr(host, field, value)
 
@@ -415,6 +492,8 @@ async def update_host(
         for gid in new_group_ids:
             await auto_enqueue_for_new_membership(host_id, gid, db, triggered_by_user_id=user.id)
 
+    await db.flush()
+    await audit_host_update(db, host, user.id, before, await audit_state(db, host))
     await db.commit()
     await db.refresh(host)
 
@@ -451,7 +530,7 @@ async def get_host_dependents_endpoint(
 @router.delete("/{host_id}", status_code=204)
 async def delete_host(
     host_id: int,
-    _: User = Depends(require("config.edit")),
+    user: User = Depends(require("config.edit")),
     db: AsyncSession = Depends(get_db),
 ):
     from app.hosts.dependents import get_host_dependents
@@ -472,6 +551,14 @@ async def delete_host(
             },
         )
 
+    await log_action(
+        db,
+        action="host_deleted",
+        entity_type="host",
+        entity_id=host.id,
+        user_id=user.id,
+        before_state=await audit_state(db, host),
+    )
     await db.delete(host)
     await db.commit()
 

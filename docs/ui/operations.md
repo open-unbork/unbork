@@ -106,7 +106,7 @@ action packs, SSH keys, settings…), sync and action runs (ad-hoc and
 scheduled), discovery, assistant commands, and terminal sessions.
 
 Most entries are a plain verb on a typed object — `create`, `update` or
-`delete` of a `host`, a `host_group`, a `package_rule`, a `firewall_rule`, a
+`delete` of a `host_group`, a `package_rule`, a `firewall_rule`, a
 `scan_config` (plus `reorder` of a group's firewall rules and `update` of
 its `firewall_policy`) —
 and the rest name a domain event: `sync_triggered` / `sync_completed` /
@@ -115,6 +115,11 @@ and the rest name a domain event: `sync_triggered` / `sync_completed` /
 `sync_job.gate_refused` / `action_run.gate_refused` (an installed
 extension refused it, with its reason), `gitops.import.firewall`, `ai_command`,
 `session_start` / `session_end`, `trust_host_key`.
+
+Hosts have their own names: `host_created` (the new host's settings and
+groups), `host_updated` (only the fields that changed, before and after,
+with the hostname) and `host_deleted` (the settings it had). No SSH key
+material is ever in them; `ssh_key_id` names the key.
 
 Every action run has one `action_run.started` entry, written when the run
 is created, whose `origin` says where it came from (`api`, `run_now`,

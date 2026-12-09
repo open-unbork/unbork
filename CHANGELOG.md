@@ -8,6 +8,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ## [Unreleased]
 
+### Added
+
+- Creating, editing and deleting a host is recorded in the audit log
+  (`host_created`, `host_updated`, `host_deleted`).
+
 ### Changed
 
 - Snapshots, rollbacks and snapshot cleanup go through a provider
