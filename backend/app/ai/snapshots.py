@@ -1,7 +1,7 @@
 """A rollback point before the agent changes a host.
 
-Reuses the same Proxmox machinery a destructive action pack gets
-(:func:`app.workflows.steps.snapshot.create_snapshot`), for the same
+Reuses the same snapshot provider a destructive action pack gets
+(:mod:`app.snapshots`, Proxmox built in), for the same
 reason: a change made by an agent is not more trustworthy than one made
 by a playbook, and an operator should not have to know which made it in
 order to undo it.
@@ -35,7 +35,6 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings_service import get_setting_typed
@@ -54,61 +53,78 @@ class SnapshotFailed(Exception):
 
 @dataclass(frozen=True)
 class SnapshotTarget:
-    """Everything needed to snapshot or unsnapshot one host's VM."""
+    """Everything needed to snapshot or unsnapshot one host's machine.
+
+    ``provider`` and ``vm`` come from :func:`app.snapshots.provider_for`.
+    The four Proxmox fields are filled for a Proxmox machine; a target
+    built from them alone is served by the Proxmox provider.
+    """
 
     client: Any
     pve_node: str
-    vmid: int
+    vmid: int | None
     vm_type: str
+    provider: Any = None
+    vm: Any = None
+
+    def provider_and_vm(self, host_id: int) -> tuple[Any, Any]:
+        """The provider and machine, built from the Proxmox fields when unset."""
+        if self.provider is not None and self.vm is not None:
+            return self.provider, self.vm
+        from app.snapshots import proxmox as proxmox_snapshots
+
+        return proxmox_snapshots.PROXMOX, proxmox_snapshots.vm_ref(
+            host_id,
+            client=self.client,
+            pve_node=self.pve_node,
+            vmid=self.vmid,
+            vm_type=self.vm_type,
+        )
+
+    @property
+    def describe(self) -> str:
+        """``qemu 101`` for a Proxmox guest, the provider's label otherwise."""
+        if self.vm is not None and self.vm.kind != "proxmox":
+            return self.vm.label
+        return f"{self.vm_type} {self.vmid}"
 
 
 async def resolve_target(db: AsyncSession, host_id: int) -> SnapshotTarget | None:
-    """The Proxmox handle for ``host_id``, or ``None`` if it has no VM.
+    """The machine behind ``host_id``, or ``None`` if no provider has one.
 
     Shared by the creating path and the retention sweep so they cannot
     disagree about which VM a host is — a sweep that resolved hosts
     differently from the code that took the snapshots would delete the
     wrong ones, or nothing.
     """
-    from app.proxmox.models import ProxmoxNode
-    from app.proxmox.vm_mapping import VMMapping
+    from app.snapshots import SnapshotError, provider_for
 
-    mapping = (
-        await db.execute(select(VMMapping).where(VMMapping.host_id == host_id))
-    ).scalar_one_or_none()
-    if mapping is None:
+    try:
+        found = await provider_for(db, host_id)
+    except SnapshotError as exc:
+        raise SnapshotFailed(str(exc)) from exc
+    if found is None:
         return None
-
-    node = (
-        await db.execute(select(ProxmoxNode).where(ProxmoxNode.id == mapping.proxmox_node_id))
-    ).scalar_one_or_none()
-    if node is None:
-        raise SnapshotFailed(
-            f"Host {host_id} maps to VM {mapping.vmid}, but its Proxmox node is no "
-            f"longer configured in unbork."
+    provider, vm = found
+    if vm.kind == "proxmox":
+        return SnapshotTarget(
+            client=vm.ref["client"],
+            pve_node=vm.ref["pve_node"],
+            vmid=vm.ref["vmid"],
+            vm_type=vm.ref["vm_type"],
+            provider=provider,
+            vm=vm,
         )
-
     return SnapshotTarget(
-        client=client_for(node),
-        pve_node=mapping.pve_node_name,
-        vmid=mapping.vmid,
-        vm_type=mapping.vm_type,
+        client=None, pve_node="", vmid=None, vm_type=vm.kind, provider=provider, vm=vm
     )
 
 
 def client_for(node: Any) -> Any:
     """An API client for a configured ``ProxmoxNode``."""
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
-    from app.proxmox.client import ProxmoxClient
+    from app.snapshots.proxmox import client_for as proxmox_client_for
 
-    return ProxmoxClient(
-        api_url=node.api_url,
-        token_id=node.token_id,
-        token_secret=decrypt_ssh_key(node.encrypted_token_secret, get_master_key()),
-        verify_ssl=node.verify_ssl,
-        ca_cert_pem=node.ca_cert_pem,
-    )
+    return proxmox_client_for(node)
 
 
 async def snapshots_enabled(db: AsyncSession, *, skip: bool) -> bool:
@@ -176,8 +192,6 @@ async def snapshot_before_change(
     if not await snapshots_enabled(db, skip=skip):
         return None
 
-    from app.workflows.steps.snapshot import create_snapshot
-
     target = await resolve_target(db, host_id)
     if target is None:
         logger.info(
@@ -187,22 +201,19 @@ async def snapshot_before_change(
         )
         return None
 
+    provider, vm = target.provider_and_vm(host_id)
     try:
-        return await create_snapshot(
-            target.client,
-            target.pve_node,
-            target.vmid,
-            session_id,
-            target.vm_type,
-            action_key=f"ai:{label[:80]}" if label else "ai",
+        handle = await provider.create(
+            vm,
+            label=f"ai:{label[:80]}" if label else "ai",
+            run_id=session_id,
             name_prefix=AI_SNAPSHOT_PREFIX,
         )
+        return handle.name
     except Exception as exc:
-        logger.warning(
-            "ai session %s: snapshot of vmid %s failed: %s", session_id, target.vmid, exc
-        )
+        logger.warning("ai session %s: snapshot of %s failed: %s", session_id, vm.label, exc)
         raise SnapshotFailed(
-            f"Could not snapshot {target.vm_type} {target.vmid} before making this "
+            f"Could not snapshot {target.describe} before making this "
             f"change ({exc}). The command was not run — without a rollback point "
             f"this is a riskier change than the one that was approved. Fix the "
             f"Proxmox connection, or re-approve knowing there is no snapshot."

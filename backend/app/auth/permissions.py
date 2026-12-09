@@ -88,7 +88,11 @@ logger = logging.getLogger(__name__)
 #:      ``provider_type_refusal`` (lets an extension limit which AI provider
 #:      types an install accepts); ``GET /api/ai/provider-types`` and
 #:      ``refused_reason`` on providers.
-PLUGIN_API = "1.7"
+#: 1.8  ``app.snapshots``: ``SnapshotProvider`` and its types,
+#:      ``register_snapshot_provider`` (serve rollback snapshots for hosts
+#:      Proxmox does not; providers are asked in registration order,
+#:      Proxmox first).
+PLUGIN_API = "1.8"
 
 
 class Role(StrEnum):

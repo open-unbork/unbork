@@ -254,21 +254,54 @@ class _RunSpec:
 
 @dataclass
 class _Envelope:
-    """Proxmox snapshot state for this run, or an empty one when there is none."""
+    """Snapshot state for this run, or an empty one when there is none.
+
+    ``provider`` and ``vm`` come from :func:`app.snapshots.provider_for`.
+    The Proxmox fields (``client``, ``pve_node``, ``vmid``, ``vm_type``) are
+    still filled for a Proxmox machine, and an envelope built from them
+    alone (as older tests do) is served by the Proxmox provider.
+    """
 
     client: Any = None
     pve_node: str | None = None
     vmid: int | None = None
     vm_type: str = "qemu"
     snapshot_name: str | None = None
+    provider: Any = None
+    vm: Any = None
+    include_ram: bool = False
 
     @property
     def can_snapshot(self) -> bool:
+        if self.provider is not None and self.vm is not None:
+            return True
         return self.client is not None and self.pve_node is not None and self.vmid is not None
 
     @property
     def has_snapshot(self) -> bool:
-        return self.snapshot_name is not None and self.client is not None
+        return self.snapshot_name is not None and (
+            self.client is not None or (self.provider is not None and self.vm is not None)
+        )
+
+    def provider_and_vm(self, host_id: int) -> tuple[Any, Any]:
+        """The provider and machine, built from the Proxmox fields when unset."""
+        if self.provider is not None and self.vm is not None:
+            return self.provider, self.vm
+        from app.snapshots import proxmox as proxmox_snapshots  # noqa: PLC0415
+
+        vm = proxmox_snapshots.vm_ref(
+            host_id,
+            client=self.client,
+            pve_node=self.pve_node,
+            vmid=self.vmid,
+            vm_type=self.vm_type,
+        )
+        return proxmox_snapshots.PROXMOX, vm
+
+    def handle(self, host_id: int) -> Any:
+        """The handle of this run's snapshot."""
+        provider, vm = self.provider_and_vm(host_id)
+        return provider.handle_for(vm, self.snapshot_name, include_ram=self.include_ram)
 
 
 @dataclass
@@ -622,47 +655,24 @@ async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
     * ``auto_rollback=False``     → skip Phase E (snapshot left in place on
       failure instead of reverted).
     """
-    from sqlalchemy import select
-
-    from app.crypto import decrypt_ssh_key
     from app.db import task_session
+    from app.snapshots import provider_for
 
     env = _Envelope()
     if not (spec.destructive and spec.snapshot_enabled):
         return env
 
-    try:
-        from app.proxmox.client import ProxmoxClient  # noqa: PLC0415
-        from app.proxmox.models import ProxmoxNode  # noqa: PLC0415
-        from app.proxmox.vm_mapping import VMMapping  # noqa: PLC0415
-
-        async with task_session() as db:
-            vm_mapping = (
-                await db.execute(select(VMMapping).where(VMMapping.host_id == spec.host_id))
-            ).scalar_one_or_none()
-            if vm_mapping is not None:
-                env.pve_node = vm_mapping.pve_node_name
-                env.vmid = vm_mapping.vmid
-                env.vm_type = vm_mapping.vm_type
-                proxmox_node = (
-                    await db.execute(
-                        select(ProxmoxNode).where(ProxmoxNode.id == vm_mapping.proxmox_node_id)
-                    )
-                ).scalar_one()
-                token_secret = decrypt_ssh_key(proxmox_node.encrypted_token_secret, spec.master_key)
-                env.client = ProxmoxClient(
-                    api_url=proxmox_node.api_url,
-                    token_id=proxmox_node.token_id,
-                    token_secret=token_secret,
-                    verify_ssl=proxmox_node.verify_ssl,
-                    ca_cert_pem=proxmox_node.ca_cert_pem,
-                )
-    except ImportError:
-        logger.debug(
-            "action_host: proxmox modules not available; "
-            "snapshot steps will be skipped for action_run %d",
-            ctx.action_run_id,
-        )
+    async with task_session() as db:
+        found = await provider_for(db, spec.host_id)
+    if found is None:
+        return env
+    env.provider, env.vm = found
+    if env.vm.kind == "proxmox":
+        # Kept for the log lines, the quiesce decision and older tests.
+        env.client = env.vm.ref["client"]
+        env.pve_node = env.vm.ref["pve_node"]
+        env.vmid = env.vm.ref["vmid"]
+        env.vm_type = env.vm.ref["vm_type"]
     return env
 
 
@@ -801,23 +811,21 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             )
         return True
 
-    from app.workflows.steps.snapshot import (  # noqa: PLC0415
-        create_snapshot,
-        snapshot_lock_wait_seconds,
-    )
+    from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
+    provider, vm = env.provider_and_vm(spec.host_id)
     try:
-        env.snapshot_name = await create_snapshot(
-            env.client,
-            env.pve_node,
-            env.vmid,
-            ctx.action_run_id,
-            env.vm_type,
-            spec.action_key,
+        handle = await provider.create(
+            vm,
+            label=spec.action_key,
+            run_id=ctx.action_run_id,
+            name_prefix="unbork",
+            include_ram=env.include_ram,
             lock_wait_seconds=snapshot_lock_wait_seconds(),
-            on_lock_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
+            on_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
         )
-        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {env.pve_node}/{env.vmid}")
+        env.snapshot_name = handle.name
+        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {vm.label}")
         async with task_session() as db:
             hr = (
                 await db.execute(select(ActionHostRun).where(ActionHostRun.id == ctx.host_run_id))
@@ -1310,21 +1318,19 @@ async def _rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
 
     from app.db import task_session
     from app.models.host import Host
-    from app.workflows.steps.rollback import rollback_to_snapshot  # noqa: PLC0415
+    from app.snapshots.recover import rollback_and_recover  # noqa: PLC0415
 
     _log_step(ctx, f"[rollback] restoring {env.snapshot_name}")
     try:
+        provider, _vm = env.provider_and_vm(spec.host_id)
         async with task_session() as db:
             host = (await db.execute(select(Host).where(Host.id == spec.host_id))).scalar_one()
-            rb = await rollback_to_snapshot(
-                env.client,
-                env.pve_node,
-                env.vmid,
-                env.snapshot_name,
-                host,
-                ctx.ssh_key_path,
-                db,
-                vm_type=env.vm_type,
+            rb = await rollback_and_recover(
+                provider,
+                env.handle(spec.host_id),
+                host=host,
+                ssh_key_path=ctx.ssh_key_path,
+                db=db,
             )
             await db.commit()
         _log_step(ctx, f"[rollback] success={rb.get('success')} {rb.get('error', '')}".strip())
@@ -1347,12 +1353,9 @@ async def _delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note
     The action already reached its outcome; an orphan snapshot is cosmetic
     and will be reaped by the periodic cleanup task.
     """
-    from app.workflows.steps.cleanup import delete_snapshot  # noqa: PLC0415
-
     try:
-        await delete_snapshot(
-            env.client, env.pve_node, env.vmid, env.snapshot_name, vm_type=env.vm_type
-        )
+        provider, _vm = env.provider_and_vm(spec.host_id)
+        await provider.delete(env.handle(spec.host_id))
         _log_step(ctx, f"[cleanup] snapshot {env.snapshot_name} {note}")
     except Exception as exc:
         logger.warning(

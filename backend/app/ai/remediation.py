@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -68,6 +67,7 @@ from app.ai.models import (
     AIToolCall,
     AlertEvent,
 )
+from app.snapshots.proxmox import NEWEST_ONLY_STORAGE as PROXMOX_NEWEST_ONLY_STORAGE
 
 logger = logging.getLogger(__name__)
 
@@ -103,10 +103,9 @@ _JUDGED = ("succeeded", "failed")
 _ACTIVE_ROLLBACK = ("running", "succeeded")
 
 #: Storage types that can only restore a disk's newest snapshot: ZFS,
-#: local or over iSCSI. Proxmox refuses to roll back past a newer one.
-NEWEST_ONLY_STORAGE = frozenset({"zfspool", "zfs"})
-_QEMU_DISK = re.compile(r"^(ide|sata|scsi|virtio|efidisk|tpmstate)\d+$")
-_LXC_DISK = re.compile(r"^(rootfs|mp\d+)$")
+#: local or over iSCSI. Kept in the Proxmox provider; named here too for
+#: readers of this module.
+NEWEST_ONLY_STORAGE = PROXMOX_NEWEST_ONLY_STORAGE
 
 
 @dataclass(frozen=True)
@@ -371,9 +370,8 @@ async def proxmox_answers(db: AsyncSession, host: Any) -> str | None:
     try:
         target = await resolve_target(db, host.id)
         if target is not None:
-            asking = target.client.get_vm_status(
-                target.pve_node, target.vmid, vm_type=target.vm_type
-            )
+            provider, vm = target.provider_and_vm(host.id)
+            asking = provider.status(vm)
         else:
             node = (
                 await db.execute(select(ProxmoxNode).order_by(ProxmoxNode.id).limit(1))
@@ -894,39 +892,25 @@ async def record_refused(
 
 def _disk_storages(config: dict, vm_type: str) -> set[str]:
     """The storage ids a VM's or container's disks are on."""
-    pattern = _LXC_DISK if vm_type == "lxc" else _QEMU_DISK
-    storages: set[str] = set()
-    for key, value in config.items():
-        if not pattern.match(key) or not isinstance(value, str) or "media=cdrom" in value:
-            continue
-        volume = value.split(",", 1)[0]
-        if ":" in volume:
-            storages.add(volume.split(":", 1)[0])
-    return storages
+    from app.snapshots.proxmox import disk_storages
+
+    return disk_storages(config, vm_type)
 
 
-async def _newest_only(target: Any) -> bool:
+async def _newest_only(target: Any, host_id: int) -> bool:
     """Whether the machine's disks can only be restored to their newest snapshot.
 
     True when it cannot tell — the token may not be allowed to see the
     storage — because the cost of guessing wrong is lopsided: deleting the
     session's own later snapshots loses restore points that the rollback
     is about to make meaningless anyway, while a restore ZFS refuses fails
-    the rollback.
+    the rollback. A provider that cannot say is treated the same way.
     """
-    try:
-        config = await target.client.get_vm_config(
-            target.pve_node, target.vmid, vm_type=target.vm_type
-        )
-        types = {
-            entry.get("storage"): entry.get("type")
-            for entry in await target.client.list_node_storage(target.pve_node)
-        }
-    except Exception as exc:
-        logger.info("remediation: could not read the storage of %s: %s", target.vmid, exc)
+    provider, vm = target.provider_and_vm(host_id)
+    newest_only = getattr(provider, "newest_only", None)
+    if newest_only is None:
         return True
-    disks = _disk_storages(config or {}, target.vm_type)
-    return not disks or any(types.get(d) in (None, *NEWEST_ONLY_STORAGE) for d in disks)
+    return await newest_only(vm)
 
 
 async def _clear_the_way(plan: RollbackPlan) -> list[AIToolCall]:
@@ -940,31 +924,26 @@ async def _clear_the_way(plan: RollbackPlan) -> list[AIToolCall]:
     """
     target = plan.target
     name = plan.first.snapshot_name
-    snapshots = [
-        snap
-        for snap in await target.client.list_snapshots(
-            target.pve_node, target.vmid, vm_type=target.vm_type
-        )
-        if snap.get("name") != "current"
-    ]
-    taken = next((snap.get("snaptime") for snap in snapshots if snap.get("name") == name), False)
+    provider, vm = target.provider_and_vm(plan.host.id)
+    snapshots = await provider.list(vm)
+    taken = next((snap.created_at for snap in snapshots if snap.name == name), False)
     if taken is False:
         raise RollbackRefused(
-            f"{name} is no longer on {target.vm_type} {target.vmid} in Proxmox: it was removed "
+            f"{name} is no longer on {target.describe} in {_where(target)}: it was removed "
             f"outside unbork."
         )
     # Without a time to compare, a snapshot is counted as newer.
     newer = [
         snap
         for snap in snapshots
-        if snap.get("name") != name
-        and (taken is None or snap.get("snaptime") is None or snap["snaptime"] > taken)
+        if snap.name != name
+        and (taken is None or snap.created_at is None or snap.created_at > taken)
     ]
-    if not newer or not await _newest_only(target):
+    if not newer or not await _newest_only(target, plan.host.id):
         return []
 
     ours = {call.snapshot_name: call for call in plan.later}
-    theirs = sorted(snap["name"] for snap in newer if snap["name"] not in ours)
+    theirs = sorted(snap.name for snap in newer if snap.name not in ours)
     if theirs:
         names = ", ".join(theirs)
         raise RollbackRefused(
@@ -974,8 +953,14 @@ async def _clear_the_way(plan: RollbackPlan) -> list[AIToolCall]:
             f"{'it' if len(theirs) == 1 else 'them'} in Proxmox if no longer needed, then roll "
             f"back again."
         )
-    newer.sort(key=lambda snap: snap.get("snaptime") or 0, reverse=True)
-    return [ours[snap["name"]] for snap in newer]
+    newer.sort(key=lambda snap: snap.created_at or 0, reverse=True)
+    return [ours[snap.name] for snap in newer]
+
+
+def _where(target: Any) -> str:
+    """Where the machine lives, for a message: ``Proxmox`` or the provider's kind."""
+    vm = getattr(target, "vm", None)
+    return "Proxmox" if vm is None or vm.kind == "proxmox" else vm.kind
 
 
 async def perform_rollback(db: AsyncSession, rollback: AIRollback, plan: RollbackPlan) -> None:
@@ -1013,31 +998,25 @@ async def perform_rollback(db: AsyncSession, rollback: AIRollback, plan: Rollbac
 
 async def _restore(db: AsyncSession, plan: RollbackPlan) -> tuple[str, str]:
     """Carry out the rollback: ``(status, what happened)``."""
-    from app.workflows.steps import rollback as rollback_step
-    from app.workflows.steps.cleanup import delete_snapshot
+    from app.snapshots.recover import rollback_and_recover
 
     target = plan.target
     name = plan.first.snapshot_name
+    provider, vm = target.provider_and_vm(plan.host.id)
     try:
         in_the_way = await _clear_the_way(plan)
     except RollbackRefused as exc:
         return "refused", str(exc)
     except Exception as exc:
         return "failed", (
-            f"Could not read the snapshots of {target.vm_type} {target.vmid} from Proxmox "
+            f"Could not read the snapshots of {target.describe} from {_where(target)} "
             f"({_say(exc)}). Nothing was changed."
         )
 
     deleted: list[str] = []
     for call in in_the_way:
         try:
-            await delete_snapshot(
-                target.client,
-                target.pve_node,
-                target.vmid,
-                call.snapshot_name,
-                vm_type=target.vm_type,
-            )
+            await provider.delete(provider.handle_for(vm, call.snapshot_name))
         except Exception as exc:
             done = f" Deleted before that: {', '.join(deleted)}." if deleted else ""
             return "failed", (
@@ -1048,15 +1027,12 @@ async def _restore(db: AsyncSession, plan: RollbackPlan) -> tuple[str, str]:
         deleted.append(call.snapshot_name)
 
     try:
-        result = await rollback_step.rollback_to_snapshot(
-            target.client,
-            target.pve_node,
-            target.vmid,
-            name,
-            plan.host,
-            plan.key,
-            db,
-            vm_type=target.vm_type,
+        result = await rollback_and_recover(
+            provider,
+            provider.handle_for(vm, name),
+            host=plan.host,
+            ssh_key_path=plan.key,
+            db=db,
         )
     except Exception as exc:
         logger.exception("remediation: restoring %s raised", name)
@@ -1065,7 +1041,7 @@ async def _restore(db: AsyncSession, plan: RollbackPlan) -> tuple[str, str]:
     cleared = f" Deleted the later snapshots {', '.join(deleted)} first." if deleted else ""
     if result.get("success"):
         return "succeeded", (
-            f"Restored {target.vm_type} {target.vmid} to {name} and started it; SSH answered "
+            f"Restored {target.describe} to {name} and started it; SSH answered "
             f"again. The host is marked out of sync.{cleared}"
         )
     return "failed", f"Rolling back to {name} failed: {result.get('error')}.{cleared}"

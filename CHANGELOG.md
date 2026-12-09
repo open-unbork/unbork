@@ -8,6 +8,12 @@ The format follows [Keep a Changelog]; unbork follows
 
 ## [Unreleased]
 
+### Changed
+
+- Snapshots, rollbacks and snapshot cleanup go through a provider
+  interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
+  is unchanged. Extension API 1.8 adds `register_snapshot_provider`.
+
 ### Fixed
 
 - A Proxmox task that finishes with warnings (`WARNINGS: 1`, such as a

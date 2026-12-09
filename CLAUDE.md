@@ -479,6 +479,18 @@ after them, none of which Community uses itself:
   deleted or changed; it shows `refused_reason`. A policy that raises
   refuses every type.
 
+- `app/snapshots` (1.8): every snapshot, rollback and snapshot delete
+  the action executors and the assistant make goes through a
+  `SnapshotProvider` (`resolve`, `capabilities`, `create`, `rollback`,
+  `delete`, `list`, `status`, `handle_for`). `register_snapshot_provider()`
+  adds one; `provider_for(db, host_id)` asks them in registration order
+  and the first that resolves the host serves it, Proxmox
+  (`app/snapshots/proxmox.py`) first. Waiting for SSH after a rollback and
+  marking the host `out_of_sync` are provider-neutral
+  (`app/snapshots/recover.py`). `tests/test_snapshot_provider.py` fails
+  when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
+  around the interface.
+
 The frontend seam is `frontend/lib/extensions.ts`: lists of extra Settings
 sections and Users-page edit panels, empty in Community. The Enterprise
 build copies this frontend, adds its files and replaces that one module.
