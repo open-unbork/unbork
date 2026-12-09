@@ -145,3 +145,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 C-006 done 4fc217f. Migration 0064.
 - 2026-12-09 C-012 done 0b9bda1. Mail-catcher check on a running stack not done (no lab access).
 - 2026-12-09 C-007 review 1dad65f. Playwright hosts, run-rollback-confirm and run-log pass (17). Screenshots not refreshed (no lab).
+- 2026-12-09 C-016 review ae45ee6. Migration 0065. 40 backend tests, Playwright hosts/sync pass. Real-host check on a test host pending (no lab access).

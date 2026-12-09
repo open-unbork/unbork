@@ -603,8 +603,8 @@ items:
     depends_on: [C-065]
     autonomy: B
     effort: L
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-016-protected-hosts-a-per-host-never-write.md
     notes: "One group mistake away from breaking a Proxmox node. Effort L by D-28: also refuses action runs unless the manifest opts in, and holds the assistant to reads."
   - id: C-012
