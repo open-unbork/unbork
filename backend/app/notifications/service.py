@@ -569,7 +569,7 @@ async def notify_action_run_failed(db: AsyncSession, run: Any) -> int:
     failed hosts with a reason each, and every host whose rollback was kept
     for a person to confirm (C-004). Nothing for any other status.
     """
-    from sqlalchemy import func  # noqa: PLC0415
+    from sqlalchemy import case, func  # noqa: PLC0415
 
     from app.actions.registry import ACTION_REGISTRY  # noqa: PLC0415
     from app.actions.rollback_policy import (  # noqa: PLC0415
@@ -592,7 +592,16 @@ async def notify_action_run_failed(db: AsyncSession, run: Any) -> int:
                 ActionHostRun.error_message,
                 ActionHostRun.rollback_state,
                 ActionHostRun.unquiesce_owed,
-                func.substring(ActionHostRun.output, FAILURE_WINDOW_SQL),
+                # Only a failed row's output is read: the regex over every
+                # host's output (up to a megabyte each) cost a 500-host run
+                # half a gigabyte of scanning for ten lines.
+                case(
+                    (
+                        ActionHostRun.status == "failed",
+                        func.substring(ActionHostRun.output, FAILURE_WINDOW_SQL),
+                    ),
+                    else_=None,
+                ),
             )
             .where(ActionHostRun.action_run_id == run.id)
             .order_by(ActionHostRun.hostname, ActionHostRun.id)
@@ -655,7 +664,10 @@ async def notify_action_run_failed(db: AsyncSession, run: Any) -> int:
         elif state == ROLLBACK_FAILED:
             rollback_lines.append(f"  {host}: the rollback failed; check the host.")
     if rollback_lines:
-        lines += ["", "Rollbacks:", *rollback_lines]
+        shown = rollback_lines[:_FAILED_HOSTS_SHOWN]
+        if len(rollback_lines) > _FAILED_HOSTS_SHOWN:
+            shown.append(f"  and {len(rollback_lines) - _FAILED_HOSTS_SHOWN} more on the run page")
+        lines += ["", "Rollbacks:", *shown]
 
     return await notify(
         db,

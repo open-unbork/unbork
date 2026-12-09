@@ -313,3 +313,22 @@ class TestTheTerminalSites:
         assert run.id in finalised + failed
         (row,) = await _queued(db)
         assert row.dedupe_key == f"action_run_failed:{run.id}"
+
+
+async def test_many_rollbacks_are_capped_like_the_failed_hosts(db, smtp_on):
+    """Stage 4 review: one line per rolled-back host made a 500-host run's
+    body 500 lines long, once per subscriber."""
+    await _subscriber(db)
+    run = await _run(
+        db,
+        status="partial",
+        hosts=tuple(
+            (f"r{i:02d}", "succeeded", {"rollback_state": "rolled_back"}) for i in range(13)
+        )
+        + (("bad", "failed", {"output": "TASK [x]\nfatal: boom"}),),
+    )
+    await notify_action_run_failed(db, run)
+    (row,) = await _queued(db)
+    assert "  r09: rolled back" in row.body
+    assert "  r10: rolled back" not in row.body
+    assert "  and 3 more on the run page" in row.body
