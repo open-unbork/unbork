@@ -1,13 +1,20 @@
-"""Send syncs and action runs an extension's run gate held, once due.
+"""Ask again about syncs and action runs an extension's run gate held, once due.
 
 ``app.run_gate``: a gate that defers a sync or an action run leaves it
 ``pending`` with ``gate_retry_at`` set. The host queue skips such a row
 until then (``host_lock._not_held``), so it never stalls the host, and
 nothing else would wake it: a pending row is otherwise woken only when
-another op on its host finishes. Every minute this task finds the held
-rows that are due, clears ``gate_retry_at`` and sends each through the
-same dispatch helper the host queue uses; the claim then asks the gate
-again. A row whose host is busy by then waits as an ordinary pending row.
+another op on its host finishes.
+
+Every minute this task loads the held rows that are due, one query per
+table, and asks the gate about each itself (C-066). Only an ``allow``
+costs a Celery task: the row is sent through the same dispatch helper the
+host queue uses, and its claim asks once more. A ``defer`` writes the new
+hold (the gate's ``retry_at``, or a backoff up to 15 minutes when it named
+none) and a ``refuse`` ends the row, both without a send. Rows not yet
+due are not looked at at all, so a long freeze costs nothing while it
+holds. A row whose host is busy by the time it is sent waits as an
+ordinary pending row.
 """
 
 from __future__ import annotations
@@ -28,66 +35,86 @@ def retry_held() -> dict:
 
 
 async def _retry_held_async() -> dict:
-    from sqlalchemy import func, update
+    from sqlalchemy import func, select, update
 
     from app.db import task_session
-    from app.models.action_run import ActionRun
+    from app.models.action_run import ActionHostRun, ActionRun
     from app.models.sync_job import JobStatus, SyncJob
     from app.tasks.host_lock import (
         _dispatch_pending_action_run,
         _dispatch_pending_sync_job,
+        release_host_queue,
     )
+    from app.tasks.run_gate_points import gate_held_run, gate_sync_job
 
     counts = {"syncs": 0, "action_runs": 0}
     async with task_session() as db:
         # Claim each due row by clearing its hold in a conditional UPDATE,
-        # so two beats (or a beat racing a host release) send it once.
-        sync_ids = (
-            (
-                await db.execute(
-                    update(SyncJob)
-                    .where(
-                        SyncJob.status == JobStatus.pending,
-                        SyncJob.gate_retry_at.is_not(None),
-                        SyncJob.gate_retry_at <= func.now(),
-                    )
-                    .values(gate_retry_at=None)
-                    .returning(SyncJob.id)
+        # so two beats (or a beat racing a host release) take it once. The
+        # same statement returns what the gate is asked about.
+        jobs = (
+            await db.execute(
+                update(SyncJob)
+                .where(
+                    SyncJob.status == JobStatus.pending,
+                    SyncJob.gate_retry_at.is_not(None),
+                    SyncJob.gate_retry_at <= func.now(),
                 )
+                .values(gate_retry_at=None)
+                .returning(SyncJob.id, SyncJob.created_at)
             )
-            .scalars()
-            .all()
-        )
-        run_ids = (
-            (
-                await db.execute(
-                    update(ActionRun)
-                    .where(
-                        ActionRun.status == "pending",
-                        ActionRun.gate_retry_at.is_not(None),
-                        ActionRun.gate_retry_at <= func.now(),
-                    )
-                    .values(gate_retry_at=None)
-                    .returning(ActionRun.id)
+        ).all()
+        # A run held at pick-up is ``pending`` with no members; one whose
+        # member was held after waiting for its host (C-066) may be
+        # ``running`` with that member ``pending``.
+        runs = (
+            await db.execute(
+                update(ActionRun)
+                .where(
+                    ActionRun.status.in_(("pending", "running")),
+                    ActionRun.gate_retry_at.is_not(None),
+                    ActionRun.gate_retry_at <= func.now(),
                 )
+                .values(gate_retry_at=None)
+                .returning(ActionRun.id)
             )
-            .scalars()
-            .all()
-        )
+        ).all()
         await db.commit()
 
-        for job_id in sync_ids:
+        for job_id, created_at in jobs:
             try:
+                if not await gate_sync_job(db, job_id, modules=(), held_since=created_at):
+                    continue
                 job = await db.get(SyncJob, job_id)
                 if job is not None and await _dispatch_pending_sync_job(db, job):
                     counts["syncs"] += 1
             except Exception:
                 logger.exception("run_gate_retry: could not send held sync job %s", job_id)
                 await _hold_again(db, SyncJob, job_id, status=JobStatus.pending)
-        for run_id in run_ids:
+        for (run_id,) in runs:
             try:
                 run = await db.get(ActionRun, run_id)
-                if run is not None and await _dispatch_pending_action_run(db, run):
+                if run is None or not await gate_held_run(db, run):
+                    continue
+                members = (
+                    (
+                        await db.execute(
+                            select(ActionHostRun.host_id).where(
+                                ActionHostRun.action_run_id == run_id,
+                                ActionHostRun.status == "pending",
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                if members:
+                    # Members waiting on their hosts go back through the
+                    # host queue, which sends each as its host's next op.
+                    await db.commit()
+                    await release_host_queue(sorted(set(members)), after=f"action_run_id={run_id}")
+                    counts["action_runs"] += 1
+                elif run.status == "pending" and await _dispatch_pending_action_run(db, run):
                     counts["action_runs"] += 1
             except Exception:
                 logger.exception("run_gate_retry: could not send held action run %s", run_id)

@@ -38,6 +38,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Run gates are asked outside the host lock, with a timeout
+  (`run_gate.gate_timeout_seconds`), and again when an action run had to
+  wait for its host. A held sync, run or schedule is not asked again, and
+  costs no task, until its hold is due.
 - A destructive action with snapshots on is refused for a host that
   cannot be snapshotted (no VM mapping, unsupported storage, too little
   free space). Set `actions.unsnapshottable_host` to `warn` for the old

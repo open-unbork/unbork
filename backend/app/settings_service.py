@@ -220,6 +220,18 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
             "To run one action without a snapshot on purpose, turn snapshots off for that run."
         ),
     },
+    "run_gate.gate_timeout_seconds": {
+        "type": "int",
+        "default": 10,
+        "min": 1,
+        "max": 300,
+        "description": "Seconds an extension's run gate may take to answer",
+        "help": (
+            "An installed extension (such as maintenance windows) is asked before each sync, "
+            "action run and schedule fire. A gate that has not answered in this time refuses "
+            'the run with "run gate timed out". No effect without such an extension.'
+        ),
+    },
     TIMEZONE_SETTING: {
         "type": "string",
         "default": "UTC",

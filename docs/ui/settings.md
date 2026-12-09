@@ -84,6 +84,7 @@ Two of them cover what comes *in* to unbork:
 | Setting | Key | Default | Range | Description |
 |---------|-----|---------|-------|-------------|
 | Hosts that cannot be snapshotted | `actions.unsnapshottable_host` | `refuse` | `refuse` / `warn` | What a destructive run with snapshots on does with a host that cannot be snapshotted (no VM mapping, storage that cannot snapshot, too little free space, a hypervisor that does not answer). `refuse` fails that host before its playbook starts; `warn` logs the reasons and runs it without a rollback point, as before this setting existed. See [Hosts that cannot be snapshotted](actions.md#hosts-that-cannot-be-snapshotted). |
+| Run gate timeout | `run_gate.gate_timeout_seconds` | `10` | 1 – 300 sec | How long an installed extension's run gate (such as maintenance windows) may take to answer before the run it was asked about is refused with "run gate timed out". The gate is asked outside the host's lock, so a slow gate holds up only the run it was asked about. No effect without such an extension. |
 | Preflight reachability check | `actions.preflight_enabled` | `1` (on) | `0` / `1` | When enabled, every per-host action run first performs a bounded SSH liveness probe. A genuinely unreachable host fails in ~25 s with a clear `host unreachable (preflight)` error instead of tying up a worker for the full playbook timeout. Set to `0` to disable if the probe is too aggressive for flaky hosts. |
 
 ### Scheduling

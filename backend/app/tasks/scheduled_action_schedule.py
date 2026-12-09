@@ -194,15 +194,18 @@ async def _gate_schedule(db, sa, now: datetime) -> str | None:  # noqa: ANN001
 
     None: dispatch. ``skipped_gate``: refused; like an owner block, the
     fire counts as handled (``last_dispatched_at`` moves on) and the reason
-    is audited. ``deferred_gate``: held; nothing is touched, so the fire
-    stays due and the gate is asked again on the next tick. The run a
-    dispatch creates is asked again as an ``action_run``, with
-    ``scheduled_action_id`` set so a gate can recognise it.
+    is audited. ``deferred_gate``: held; the fire stays due, and the gate
+    is not asked again until ``gate_retry_at`` (C-066), the gate's
+    ``retry_at`` or a minute. The run a dispatch creates is asked again as
+    an ``action_run``, with ``scheduled_action_id`` set so a gate can
+    recognise it.
     """
-    from app.run_gate import RunRequest, check_run, has_run_gates
+    from app.run_gate import RunRequest, check_run, has_run_gates, hold_until
 
     if not has_run_gates():
         return None
+    if sa.gate_retry_at is not None and sa.gate_retry_at > now:
+        return "deferred_gate"
     from app.actions.validation import DRY_RUN_PARAM
     from app.audit.logger import log_action
 
@@ -219,10 +222,14 @@ async def _gate_schedule(db, sa, now: datetime) -> str | None:  # noqa: ANN001
         ),
     )
     if verdict.allowed:
+        sa.gate_retry_at = None
         return None
     if verdict.outcome == "defer":
+        sa.gate_retry_at = hold_until(verdict)
+        await db.commit()
         logger.info("scheduled_action %d held by the run gate: %s", sa.id, verdict.reason)
         return "deferred_gate"
+    sa.gate_retry_at = None
     sa.last_dispatched_at = now
     await log_action(
         db,

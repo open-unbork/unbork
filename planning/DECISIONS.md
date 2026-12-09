@@ -99,6 +99,15 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   sync preview still opens on a protected host, with Apply turned off, so
   the "would differ" view has a home. Structured `{code, message}` API
   errors now show their message in the UI instead of "[object Object]".
+- A-15. (Stage 4, C-066) PR-22 to PR-25 land as one commit, not four:
+  the four share `run_gate_points.py` and their tests, and splitting
+  them after the fact risked a commit that does not build. A gate that
+  defers without a time is held for as long as the row has waited, at
+  least a minute and at most 15 minutes. A host run is "asked again" when
+  it carries a `pending_reason` from waiting; a group-dispatched run that
+  waited already goes back through its orchestrator, which asks again. A
+  deferred schedule is held until the gate's `retry_at` (or a minute) in
+  a new column, `scheduled_actions.gate_retry_at` (migration 0066).
 
 ## Log
 

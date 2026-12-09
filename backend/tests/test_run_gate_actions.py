@@ -183,12 +183,24 @@ async def test_a_deferral_holds_the_run_and_the_retry_sends_it_again(db, gate, s
     assert await _retry_held_async() == {"syncs": 0, "action_runs": 0}
     assert sent == []
 
-    await db.execute(
-        update(ActionRun)
-        .where(ActionRun.id == run_id)
-        .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
-    )
-    await db.commit()
+    async def _make_due():
+        await db.execute(
+            update(ActionRun)
+            .where(ActionRun.id == run_id)
+            .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await db.commit()
+
+    # Due while the gate still defers: asked in the retry task, held
+    # again, and nothing is sent (C-066).
+    await _make_due()
+    assert await _retry_held_async() == {"syncs": 0, "action_runs": 0}
+    assert sent == []
+    run = await _fresh(db, run_id)
+    assert (run.status, run.gate_retry_at is not None) == ("pending", True)
+
+    await _make_due()
+    gate.verdict = ALLOW
     assert await _retry_held_async() == {"syncs": 0, "action_runs": 1}
     assert sent == [run_id]
     run = await _fresh(db, run_id)
@@ -198,7 +210,7 @@ async def test_a_deferral_holds_the_run_and_the_retry_sends_it_again(db, gate, s
     gate.verdict = refuse("still no")
     await _run_action_async(run_id)
     assert (await _fresh(db, run_id)).status == "failed"
-    assert len(gate.asked) == 2
+    assert len(gate.asked) == 4
 
 
 async def test_a_held_run_survives_the_action_sweeper(db, gate):

@@ -133,7 +133,7 @@ const CATEGORIES: Record<string, Category> = {
   },
   actions: {
     label: "Actions",
-    keys: ["actions.preflight_enabled", "actions.unsnapshottable_host"],
+    keys: ["actions.preflight_enabled", "actions.unsnapshottable_host", "run_gate.gate_timeout_seconds"],
   },
   scheduling: {
     label: "Scheduling",

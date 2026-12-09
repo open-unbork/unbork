@@ -67,6 +67,9 @@ class ScheduledAction(Base):
     schedule_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set when an extension's run gate deferred the due fire: the fire
+    # stays due, but the gate is not asked again until then (C-066).
+    gate_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Whose rights each run is checked against. A schedule made before
     # owners existed has ``owner_required = false`` and runs as it always

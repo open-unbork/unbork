@@ -1889,6 +1889,12 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
 
         if await _cancelled_before_start(ctx):
             return
+        # A host that kept this run waiting may have kept it past what the
+        # run gate allowed: ask again, before the host's lock (C-066).
+        from app.tasks.run_gate_points import gate_waited_host_run  # noqa: PLC0415
+
+        if not await gate_waited_host_run(ctx.action_run_id, ctx.host_run_id):
+            return
         if not await _claim_or_defer(ctx):
             return
 
