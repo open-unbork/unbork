@@ -589,8 +589,8 @@ items:
     depends_on: [C-004, C-005, C-006]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-007-rollback-safety-in-the-ui-and-docs.md
     notes: "The flag is useless if operators cannot see or set it; the three bugs from closed PR #282 never reached BUGS.md."
   - id: C-016

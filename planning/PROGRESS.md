@@ -144,3 +144,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 C-044 review 6d2a2d2. Real-host memory rollback on tester pending.
 - 2026-12-09 C-006 done 4fc217f. Migration 0064.
 - 2026-12-09 C-012 done 0b9bda1. Mail-catcher check on a running stack not done (no lab access).
+- 2026-12-09 C-007 review 1dad65f. Playwright hosts, run-rollback-confirm and run-log pass (17). Screenshots not refreshed (no lab).
