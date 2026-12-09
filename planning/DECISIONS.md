@@ -14,6 +14,18 @@ Dennis confirms or corrects it at the stage review. Stage numbers in the
 log below that differ from `roadmap.yaml` predate the final staging;
 `roadmap.yaml` wins.
 
+### D-56 Should a confirmed rollback ask the run gate and respect protection?
+Item: C-004 with C-016 and C-066 (stage 4 review). Confirming a kept
+rollback reverts the VM, a write to the host, but asks neither the run
+gate nor the protected flag. An Enterprise maintenance window that refuses
+every action run still lets an operator revert a VM, and a host marked
+protected after its failed run can still be reverted. Options: (a) ask the
+gate (a new `rollback` run kind, a `PLUGIN_API` minor) and refuse on
+protected hosts; (b) refuse on protected only; (c) keep it as an intended
+exception (it undoes a change rather than making one) and document it.
+The review's recommendation is (b) now and (a) with the next contract
+bump. Does not block.
+
 ### D-25 What the CLA check still needs from Dennis
 Item: S-011, its fork test only (near the end of the item). A second
 GitHub account that is not on the allowlist, to prove the check on a pull

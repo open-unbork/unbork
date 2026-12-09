@@ -148,3 +148,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 C-016 review ae45ee6. Migration 0065. 40 backend tests, Playwright hosts/sync pass. Real-host check on a test host pending (no lab access).
 - 2026-12-09 C-066 review 49dca0c. One commit for PR-22 to PR-25 (A-15). Migration 0066. 14 new tests; 3 existing gate tests updated for the new retry semantics.
 - 2026-12-09 C-023 review d54fe6f. 18 backend tests, Playwright auth 12/12. End to end on a local stack with a mail catcher (request, link from the caught mail, reset, sign in, second use refused, audit row); not on lin-manager-2 (A-16).
+- 2026-12-09 Stage 4 review: pass (planning/reviews/stage-4.md). 31 findings: 18 fixed, 13 deferred (PR-35 to PR-38, BUG-180 to BUG-182, D-56), none rejected. Local suite 5,310 passed. Real-host checks not run (no lab access).

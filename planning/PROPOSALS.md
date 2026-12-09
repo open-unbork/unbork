@@ -283,6 +283,81 @@ source in a target of its own that always runs, or have `build.sh`
 clear `staging/usr/lib/unbork/backend` every time. Community, S.
 Status: open.
 
+## PR-35 Bound the live snapshot checks for large groups
+Found in the stage 4 review (performance). `GET
+/api/actions/snapshot-readiness` (`blocked_schedules`) makes one live
+hypervisor check per target host in the request, one after another: three
+destructive schedules on a 150-host group take tens of seconds, and with
+the Proxmox node down every check runs to its 10 s timeout. The group
+pre-check (`action_group._refuse_unsnapshottable`) and `_snapshot_member`
+gather every member with no limit, about 600 HTTPS calls at once for 200
+members, and the free-space checks judge each member alone although
+members share storage (20 VMs of 16 GB pass on 100 GB free, then fill it).
+Put a semaphore and an overall deadline on both, read node storage once per
+node, pass the capabilities into `create()` instead of asking twice, total
+memory per storage before allowing memory snapshots, and serve the
+readiness list from a short cache or a task. `_resolve_members` runs three
+times per destructive group run; resolve once with a joined query.
+Community, M. Status: open.
+
+## PR-36 Make the run gate retry task safe under a slow gate
+Found in the stage 4 review (performance). `run_gate_retry` clears
+`gate_retry_at` on every due row and commits, then asks the gate row by
+row. With 300 held fleet syncs and a gate that times out (10 s each), the
+task passes its soft time limit partway, and the rows it did not reach are
+left `pending` with no hold, so nothing asks again until another op ends
+on their host. Claim a bounded batch per tick (`FOR UPDATE SKIP LOCKED`),
+clear each hold only after that row's verdict or re-hold what was not
+reached in a `finally`, and ask concurrently under a semaphore. Also: the
+scheduler runs the protection check before the cheap gate-hold check on
+every tick, and the reset-password route hashes on the event loop (move
+both hashes to a thread, as `forgot_password` does). Community, S.
+Status: open.
+
+## PR-37 One place for the rollback decision and its record
+Found in the stage 4 review (readability). The per-host and group
+executors each turn `rollback_policy` into a decision with the same
+string compares (`source == "quiesced"`, `mode.value == "confirm"`) and the
+same log sentence, and each builds and records what a rollback discarded.
+Add `rollback_policy.decide(...)` returning the automatic flag, the log
+lines and the state, make `source` a `Literal`, and move build, log and
+record into one helper. Related: `ctx.unquiesce_done = True` also means
+"keep closed" (add `keep_closed`); `action_rollback.py` reaches about a
+dozen private helpers of `action_host` and hand-copies the attributes
+`_spec_from` reads in `_GoneAction` (let `_spec_from` take `action=None`);
+`_rollback_all` and `_rollback_member` default `action_run_id=0` (make it
+required); the snapshot provider protocol and the Proxmox implementation
+disagree on `name_prefix` and `lock_wait_seconds` defaults. Community, M.
+Status: open.
+
+## PR-38 Small tidy-ups from the stage 4 review
+- Dead code: `_mark_out_of_sync` (`workflows/steps/rollback.py`),
+  `_disk_storages` (`ai/remediation.py`), `ROLLBACK_STATES`, `CONFIRMED`;
+  `SnapshotHandle.created_at` is never set (set it in `create`, or drop
+  the branch that reads it).
+- Literals for rollback states in `host_lock.py` and `action_group.py`;
+  `_rollback(trigger)` as a `Literal`.
+- Two `_GB` constants; `api/hosts.py::_stored_rollback_mode` overlaps
+  `rollback_policy.stored_mode`; three more copies of the `/dev/shm` key
+  tempfile next to `action_host._key_tempfile`; `gate_action_run` builds
+  `RunRequest` inline beside `_run_request`; a third duration formatter in
+  `components/rollback.tsx`.
+- Provider-neutral wording: "host has no Proxmox VM mapping" in both
+  executors (four tests grep it), "remediation:" log prefix inside the
+  Proxmox provider, `_snapshot_all`'s stale docstring and unused
+  `master_key`.
+- Comments that say `stateful`, `rollback_mode` and `protected` are read
+  only through their helpers, which several callers bypass.
+- The lift-protection permission is chosen in `api/hosts.py` and again in
+  `edit-host.tsx`; point each at the other.
+- Five new test files import fixtures from `tests/test_action_host.py`;
+  move them to a shared module.
+- `classifyResetError` lives in the page; move it to `lib/auth-errors.ts`
+  so it can be unit-tested.
+- Pin `fastapi-users<16`: `UserManager.forgot_password` copies its token
+  payload.
+Community, S. Status: open.
+
 ## Other work Dennis asked to add
 
 Added 2026-11-14. These are normal items with `source: user`; they get
