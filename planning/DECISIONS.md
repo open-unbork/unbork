@@ -108,6 +108,20 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   waited already goes back through its orchestrator, which asks again. A
   deferred schedule is held until the gate's `retry_at` (or a minute) in
   a new column, `scheduled_actions.gate_retry_at` (migration 0066).
+- A-16. (Stage 4, C-023) The spec's five assumptions are taken as written:
+  the link lasts one hour; the email goes out directly, not through the
+  outbox; the "Forgot password?" link is always shown; unconfigured email
+  is the only off switch; a reset changes neither role nor deactivation.
+  Beyond the spec: the token is built in the background task as well as
+  the send, because the parent hashes the password hash on the request
+  path and that costs a known address tens of milliseconds an unknown one
+  does not. The reset page sets `referrer: no-referrer` itself; the
+  backend's `strict-origin-when-cross-origin` already kept the query
+  string from other sites. A signed-in browser that opens a reset link is
+  sent to the overview, as on the other sign-in pages. The three lists of
+  public pages in the frontend are now one (`lib/auth-pages.ts`). The end
+  to end check ran on a local stack with a mail catcher, not on
+  lin-manager-2, which this session cannot reach.
 
 ## Log
 

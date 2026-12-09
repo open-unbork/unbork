@@ -1,12 +1,10 @@
 import { queryClient } from "@/lib/query-client"
+import { isAuthPage } from "@/lib/auth-pages"
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? ""
 
 /** Paths whose own 401 is the answer, not an expired session. */
 const _AUTH_PATH_PREFIX = "/api/auth/"
-
-/** Pages that are already the place an expired session sends you. */
-const _PUBLIC_PATHS = ["/login", "/register"]
 
 /** One redirect per page load, however many requests fail at once. */
 let _redirecting = false
@@ -24,7 +22,8 @@ let _redirecting = false
  */
 export function handleUnauthorized(): void {
   if (_redirecting || typeof window === "undefined") return
-  if (_PUBLIC_PATHS.some((p) => window.location.pathname.startsWith(p))) return
+  // Already where an expired session sends you, or a page that needs none.
+  if (isAuthPage(window.location.pathname)) return
   _redirecting = true
   queryClient.clear()
   window.location.replace("/login")

@@ -702,6 +702,12 @@ def _include_auth_routers(app: FastAPI) -> None:
 
     app.include_router(auth_setup_router)
 
+    # C-023: forgot-password and reset-password. Both run before sign-in,
+    # so they carry no require(): the first answers 202 for any address and
+    # mails only an account with a local password; the second needs a
+    # signed, single-use token from that mail.
+    app.include_router(fastapi_users.get_reset_password_router(), prefix="/api/auth", tags=["auth"])
+
     # BUG-140: only the /me routes. The router's GET/PATCH/DELETE /{id}
     # let a superuser deactivate or delete the last superuser, or delete
     # themselves, past the guards in app/api/admin_users.py, which is the

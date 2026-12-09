@@ -51,6 +51,13 @@ browser at all, and where one is, that header is whatever the client sent
 the host. A message that cannot be sent for this reason is marked failed
 in the log with that explanation.
 
+The mail server and this address also serve password resets: the
+**Forgot password?** link on the sign-in page mails its link through them,
+built from `notifications.public_url`, and sends nothing while either is
+missing (see [Admin](admin.md#forgot-password)). Those emails go out
+directly and are not in the log below, because the link in them is a live
+credential and the log keeps message bodies.
+
 ### 3. What you want to hear about
 
 Under **your notifications**, tick what you want, then **Save**. This

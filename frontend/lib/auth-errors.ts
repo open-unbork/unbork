@@ -5,6 +5,7 @@ export type AuthErrorKind =
   | "unavailable"
   | "unknown"
   | "external"
+  | "reset"
 
 export interface AuthErrorInfo {
   kind: AuthErrorKind

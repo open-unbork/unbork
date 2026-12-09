@@ -183,6 +183,21 @@ the in-browser SSH terminal will fail to connect.
 
 ---
 
+## Password reset by email
+
+`POST /api/auth/forgot-password` answers 202 for any address, and builds
+the token and sends the mail after it has answered, so neither the body nor
+the timing says whether an account exists. Only an active account with a
+local password gets mail, and only when SMTP and `notifications.public_url`
+are set; the link is built from that setting, never from the request's
+`Host` header. The token is a JWT signed with `security.secret_key` for its
+own audience, valid for one hour, and bound to the current password hash,
+so it stops working once it has been used. A reset ends every session of
+the account. The token is not logged, audited or stored; the reset page
+sends no `Referrer`. The forgot route is throttled per address by the login
+limit below, the reset route by the general API limit. To turn the feature
+off, leave email unconfigured.
+
 ## Rate limiting
 
 unbork applies application-level rate limits when `[rate_limit]

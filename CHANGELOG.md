@@ -10,6 +10,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- Password reset by email: a "Forgot password?" link on the login page
+  sends a single-use link that expires after one hour. Needs SMTP and the
+  public URL to be configured.
 - Hosts can be marked protected: unbork still inventories and watches
   them, refuses every configuration sync and every action that does not
   opt in, and lets the assistant only read on them. Only an admin can lift

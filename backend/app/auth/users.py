@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import secrets
 from datetime import UTC, datetime
@@ -11,10 +12,13 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 from fastapi_users.exceptions import InvalidPasswordException
+from fastapi_users.jwt import generate_jwt
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
 
+from app.audit.logger import log_action
+from app.auth import password_reset
 from app.auth.password_policy import PasswordPolicyError, check_password
 from app.auth.token_version import VersionedJWTStrategy, bump_token_version
 from app.config import settings
@@ -64,6 +68,9 @@ async def get_user_db(session: AsyncSession = Depends(get_db)):
 # ── User manager ─────────────────────────────────────────────────────────────
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):  # type: ignore[type-var]  # SQLAlchemy Mapped vs fastapi-users protocol
     reset_password_token_secret = settings.security.secret_key
+    # C-023: a reset link works for one hour. The library default, set here
+    # so that a change upstream cannot lengthen it without anyone noticing.
+    reset_password_token_lifetime_seconds = password_reset.TOKEN_LIFETIME_SECONDS
     verification_token_secret = settings.security.secret_key
 
     async def validate_password(
@@ -234,10 +241,65 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):  # type: ignore[t
     async def on_after_register(self, user: User, request: Request | None = None):
         logger.info("User %d (%s) registered.", user.id, user.email)
 
+    async def forgot_password(self, user: User, request: Request | None = None) -> None:
+        """C-023: start a reset without saying whether the account exists.
+
+        The route answers 202 for any address. The parent hashes the
+        password hash into the token right here, which costs a known
+        account tens of milliseconds an unknown one does not: a timing
+        oracle. So the token is built, and the email sent, in a background
+        task, and this returns as fast as the unknown-address path does.
+
+        Inactive and directory-only accounts (no local password) get
+        nothing; the parent would fail hashing ``None`` for the latter.
+        """
+        if not user.is_active or not user.hashed_password:
+            return
+        user_id, email, hashed = user.id, user.email, user.hashed_password
+
+        async def _issue() -> None:
+            fingerprint = await asyncio.to_thread(self.password_helper.hash, hashed)
+            token = generate_jwt(
+                {
+                    "sub": str(user_id),
+                    "password_fgpt": fingerprint,
+                    "aud": self.reset_password_token_audience,
+                },
+                self.reset_password_token_secret,
+                self.reset_password_token_lifetime_seconds,
+            )
+            await password_reset.send_reset_link(user_id, email, token)
+
+        password_reset.schedule(_issue)
+
     async def on_after_forgot_password(
         self, user: User, token: str, request: Request | None = None
     ):
-        logger.info("User %d forgot password.", user.id)
+        # Not reached by the route (``forgot_password`` above sends from a
+        # background task), kept so a direct caller of the parent still
+        # mails the link rather than dropping it. Never log ``token``.
+        await password_reset.send_reset_link(user.id, user.email, token)
+
+    async def on_after_reset_password(self, user: User, request: Request | None = None) -> None:
+        """C-023: a reset ends every session, like a password change.
+
+        ``reset_password`` writes through ``_update``, not ``update``, so
+        ``on_after_update`` does not run for it.
+        """
+        user.must_change_password = False
+        session = async_object_session(user)
+        if session is not None:
+            await log_action(
+                session,
+                "password_reset",
+                "user",
+                entity_id=user.id,
+                user_id=user.id,
+                after_state={"via": "email"},
+            )
+        # Commits the flag and the audit row with the new generation.
+        await bump_token_version(user)
+        logger.info("User %d reset their password by email; sessions revoked.", user.id)
 
     async def on_after_request_verify(self, user: User, token: str, request: Request | None = None):
         logger.info("Verification requested for user %d.", user.id)
