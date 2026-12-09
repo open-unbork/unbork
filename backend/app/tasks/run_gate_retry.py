@@ -49,6 +49,8 @@ async def _retry_held_async() -> dict:
 
     counts = {"syncs": 0, "action_runs": 0}
     async with task_session() as db:
+        # Due by the wall clock, not now(): now() is when the transaction
+        # began, and holds are stamped from the wall clock.
         # Claim each due row by clearing its hold in a conditional UPDATE,
         # so two beats (or a beat racing a host release) take it once. The
         # same statement returns what the gate is asked about.
@@ -58,7 +60,7 @@ async def _retry_held_async() -> dict:
                 .where(
                     SyncJob.status == JobStatus.pending,
                     SyncJob.gate_retry_at.is_not(None),
-                    SyncJob.gate_retry_at <= func.now(),
+                    SyncJob.gate_retry_at <= func.clock_timestamp(),
                 )
                 .values(gate_retry_at=None)
                 .returning(SyncJob.id, SyncJob.created_at)
@@ -73,7 +75,7 @@ async def _retry_held_async() -> dict:
                 .where(
                     ActionRun.status.in_(("pending", "running")),
                     ActionRun.gate_retry_at.is_not(None),
-                    ActionRun.gate_retry_at <= func.now(),
+                    ActionRun.gate_retry_at <= func.clock_timestamp(),
                 )
                 .values(gate_retry_at=None)
                 .returning(ActionRun.id)

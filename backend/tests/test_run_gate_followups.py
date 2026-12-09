@@ -385,6 +385,10 @@ class TestAskedAgainAfterAWait:
         register_run_gate(gate)
         run_id, hr_id, _ = await _waited_host_run(db)
         assert await gate_waited_host_run(run_id, hr_id) is False
+        # The test's transaction began before this; now() in it stays at
+        # that moment. A hold that fell due since must still count as due
+        # (CI ran slow enough for a one-second-old hold to look future).
+        await asyncio.sleep(1.2)
 
         await db.execute(
             update(ActionRun)
