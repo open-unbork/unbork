@@ -28,7 +28,7 @@ stages:
     goal: "Rollback you can trust"
     base_commit: null
     status: todo
-    items: [C-004, S-003, C-005, C-044, C-006, C-007, C-016, C-012, C-023]
+    items: [S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023]
   - stage: 5
     goal: "Governance and the directory"
     base_commit: null
@@ -75,6 +75,34 @@ items:
     branch: claude/project-thread-bs6l27
     spec: items/C-064-make-planning-a-named-exception-to-the.md
     notes: "D-17: without it the release checklist and the image build treat the plan as a mistake."
+  - id: C-065
+    title: "Audit host create, edit and delete"
+    edition: community
+    source: proposed
+    tier: P1
+    score: 8.0
+    stage: 4
+    depends_on: []
+    autonomy: A
+    effort: S
+    status: todo
+    branch: null
+    spec: items/C-065-audit-host-create-edit-and-delete.md
+    notes: "PR-28 (D-52), scheduled by D-55: C-004 and C-016 add audit rows on host edits, so the general one comes first."
+  - id: C-066
+    title: "Run gate follow-ups: ask outside the lock, cheap holds, ask again after a wait"
+    edition: community
+    source: proposed
+    tier: P1
+    score: 4.5
+    stage: 4
+    depends_on: []
+    autonomy: B
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-066-run-gate-follow-ups.md
+    notes: "PR-22 to PR-25 (D-52), scheduled by D-55: must land before the first Enterprise gate (maintenance windows, E-003, stage 5)."
   - id: S-012
     title: "Copyright holder line in LICENSE"
     edition: shared
@@ -490,11 +518,11 @@ items:
     stage: 4
     depends_on: []
     autonomy: B
-    effort: M
+    effort: L
     status: todo
     branch: null
     spec: items/C-004-rollback-policy-stateful-flag-and-rollback-mode.md
-    notes: "Automatic rollback of a database host silently discards writes; data integrity comes first, and three later items build on the flag."
+    notes: "Automatic rollback of a database host silently discards writes; data integrity comes first, and three later items build on the flag. Effort L by D-27; takes over C-014 step 6 (D-53) and the quiesce rule of D-54."
   - id: S-003
     title: "Snapshot provider interface, with Proxmox as the first provider"
     edition: shared
@@ -572,13 +600,13 @@ items:
     tier: P1
     score: 7.0
     stage: 4
-    depends_on: []
+    depends_on: [C-065]
     autonomy: B
-    effort: M
+    effort: L
     status: todo
     branch: null
     spec: items/C-016-protected-hosts-a-per-host-never-write.md
-    notes: "One group mistake away from breaking a Proxmox node; a guard the fleet model lacks today."
+    notes: "One group mistake away from breaking a Proxmox node. Effort L by D-28: also refuses action runs unless the manifest opts in, and holds the assistant to reads."
   - id: C-012
     title: "Notify on action-run failure"
     edition: community
@@ -701,10 +729,10 @@ items:
     depends_on: [C-014]
     autonomy: B
     effort: M
-    status: todo
+    status: review
     branch: null
     spec: items/C-015-quiesce-playbooks-for-gitlab-upgrade-and-nextcloud.md
-    notes: "Proves the hooks on real stateful apps; lives in the private pack repository."
+    notes: "Built in the private pack (quiesce.yml and unquiesce.yml for gitlab-upgrade and nextcloud-vm-update, with e2e). The live check on test VMs is still to do."
   - id: C-021
     title: "Alert remediation takes the host lock instead of refusing"
     edition: community

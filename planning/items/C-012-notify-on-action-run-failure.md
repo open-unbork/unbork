@@ -20,6 +20,7 @@ In scope:
 
 - One new event type, `action_run_failed`, and its message.
 - A call at every place where a run reaches a terminal `failed` or `partial` status.
+- The message names every host left with `rollback_state=awaiting_confirmation` (C-004) and says that the host waits for a person; a quiesced one is closed to users until then (D-54).
 
 Out of scope:
 

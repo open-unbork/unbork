@@ -6,9 +6,9 @@
 | Source | roadmap, "Protected hosts: a per-host "never write config here" flag" |
 | Tier / score | P1 / 7.0 |
 | Stage | 4 |
-| Effort | M |
+| Effort | L (D-28) |
 | Autonomy | B |
-| Depends on | none |
+| Depends on | C-065 |
 
 ## Goal
 
@@ -23,11 +23,14 @@ In scope:
 - The CA certificate deploy path and the two post-run hooks.
 - A badge and a toggle in the UI, and "would differ" wording for drift on a protected host.
 
-Out of scope (see Assumptions; proposed as a follow-up item):
+- Refusing action runs on a protected host unless the pack manifest opts in (`allow_on_protected`), a change to the public pack contract (D-28).
+- Holding the assistant to read-only commands on a protected host (D-28).
+- Setting protection needs `config.edit`; lifting it needs an admin, as a global check (D-28).
 
-- Refusing action runs on a protected host unless the pack manifest opts in (`allow_on_protected`). That changes the public pack contract.
-- Limiting the AI SSH tool (`backend/app/ai/tools/ssh.py`) to read-only commands on a protected host.
+Out of scope:
+
 - Whether overview counts leave protected hosts out (the board's open question).
+- Built-in pseudo-actions other than `_builtin.sync` (`drift_check` and `collect_state` only read and stay allowed).
 
 ## Context
 
@@ -42,13 +45,15 @@ Out of scope (see Assumptions; proposed as a follow-up item):
 
 ## Dependencies
 
-- None. Latest Community migration is `0060_schedule_owner.py`; C-004 adds one in this stage too, so take the next free number at the time.
+- C-065 (host create, edit and delete audited): the flag change rides the general `host` update row, with `host_protection_changed` as its own action name so a subscriber can filter it.
+- Latest Community migration at planning time is `0062_rename_labdog_names.py`; C-004 adds one in this stage too, so take the next free number at the time.
+- The public pack (`open-unbork/unbork-playbooks`) and the private pack validate manifests against unbork's `ActionManifest`. A new optional field with a default loads in both without changes; a pack that wants to run on protected hosts adds it in its own PR after this merges.
 - A host named "test" for the final check.
 
 ## Implementation steps
 
 1. Migration `backend/alembic/versions/00NN_host_protected.py`: `hosts.protected BOOLEAN NOT NULL DEFAULT false`. Add the column to `Host`.
-2. `backend/app/schemas/hosts.py`: `protected: bool | None` on `HostUpdate` and `HostCreate`, `protected: bool` on the response. In `update_host`, write `log_action(db, "host_protection_changed", "host", host.id, user.id, {"protected": old}, {"protected": new})` when it changes.
+2. `backend/app/schemas/hosts.py`: `protected: bool | None` on `HostUpdate` and `HostCreate`, `protected: bool` on the response. In `update_host`, write `log_action(db, "host_protection_changed", "host", host.id, user.id, {"protected": old}, {"protected": new})` when it changes. Turning it on needs `config.edit` on the host (the route's existing check); turning it off also needs `await require_on(user, "users.manage")` with no targets, so only an admin can lift it (D-28). Pick the permission an admin alone holds by reading `app/auth/permissions.py`; if none fits, register no new name and use `settings.manage`.
 3. New `backend/app/sync/protection.py`: `PROTECTED_DETAIL = "Host is protected: unbork does not write configuration to it."`, `class HostProtected(Exception)`, `refuse_if_protected(host)` raising `HTTPException(409, detail={"code": "host_protected", "message": PROTECTED_DETAIL})`, and `async protected_ids(db, host_ids) -> set[int]`.
 4. API, host-targeted: call `refuse_if_protected` before the `SyncJob` is created in `trigger_host_sync`, `trigger_bulk_sync` and each per-tab host sync route listed under Context. No job row is created for a refused request. Plan and preview routes (`plan_host`, `preview_host`) stay allowed: they only read.
 5. API, group fan-out: in `_group_sync.py::sync_group_members`, `trigger_group_sync`, `trigger_group_bulk_sync` and `packages.py`, remove protected members before creating jobs and return them in the response as `skipped_protected: [host_id, ...]` beside the existing `skipped` count. They are not failures.
@@ -58,7 +63,9 @@ Out of scope (see Assumptions; proposed as a follow-up item):
 9. GitOps: where `backend/app/tasks/gitops.py` fans out (about line 288), skip protected hosts and say so in the task's log. The orchestrator backstop still applies.
 10. Drift: no change to collection. In the drift API or UI text, a protected host's differences read "would differ (protected)" and offer no sync button.
 11. Frontend: a "protected" badge in the host list and header; a toggle with a one-line explanation in `edit-host.tsx` (disabled without `useCan("config.edit")`); sync buttons on the host page and in `sync-preview.tsx` disabled with the reason; group sync results list skipped protected members. Add the field to `frontend/lib/types.ts`.
-12. Tests in `backend/tests/test_protected_hosts.py`, one class per layer: every host-targeted sync route returns 409 and creates no `SyncJob`; a group sync and a group bulk sync skip the protected member, sync the other and report it; `run_host_sync` on a protected host ends `failed` with the message and never calls the Ansible runner; the CA enqueue returns None and joining a group enqueues nothing; both post-run hooks skip; changing the flag writes the audit row; unprotecting restores normal behaviour. Add a route-walking test that fails when a new `POST /api/.../sync` route does not call `refuse_if_protected`, in the style of `tests/test_permissions.py`.
+12. Action runs (D-28). `backend/app/actions/manifest.py::ActionManifest`: add `allow_on_protected: bool = False` with a description. `POST /api/actions/runs` refuses with 409 `host_protected` when a host target is protected and the action does not allow it; a group target drops protected members, lists them in the response as `skipped_protected`, and is refused when none are left. Backstop at the per-host claim in `action_host.py` and in `action_group.py`'s member load (a host can be protected after the run was queued): the host run ends `failed` with `PROTECTED_DETAIL` and nothing runs. `_builtin.sync` already ends in `run_host_sync`, whose backstop applies. Schedules: a due schedule goes through the same API path, so it is refused the same way and audited as a skip. Document the field in `docs/ui/actions.md` (manifest reference) and `docs/examples/action-packs/`.
+13. Assistant (D-28). In `backend/app/ai/tools/ssh.py`, before running a command on a protected host, classify it with `app/ai/safety.py::classify_command` and refuse anything that is not read-only, whatever the session's policy or approval mode, with a tool result that says the host is protected. Alert remediation (`app/ai/remediation.py`) and `propose_action`-style paths treat a protected host as read-only too: no change, no snapshot, no rollback. The investigate flows keep working.
+14. Tests in `backend/tests/test_protected_hosts.py`, one class per layer: every host-targeted sync route returns 409 and creates no `SyncJob`; a group sync and a group bulk sync skip the protected member, sync the other and report it; `run_host_sync` on a protected host ends `failed` with the message and never calls the Ansible runner; the CA enqueue returns None and joining a group enqueues nothing; both post-run hooks skip; changing the flag writes the audit row; unprotecting restores normal behaviour. Add a route-walking test that fails when a new `POST /api/.../sync` route does not call `refuse_if_protected`, in the style of `tests/test_permissions.py`.
 
 ## Acceptance criteria
 
@@ -68,6 +75,9 @@ Out of scope (see Assumptions; proposed as a follow-up item):
 - Adding a protected host to a group that has CA certificates enqueues no CA job.
 - Facts collection and drift checks still run on a protected host.
 - The flag change is in the audit log. The UI shows the badge and disables sync with the reason.
+- An operator can turn protection on and cannot turn it off; an admin can.
+- An action run on a protected host is refused (409 at the API, `failed` at the backstop) unless its manifest sets `allow_on_protected: true`; a group run skips the protected member and runs the rest.
+- On a protected host the assistant's SSH tool runs `systemctl status` and refuses `systemctl restart`, in every approval mode.
 
 ## Test plan
 
@@ -77,25 +87,24 @@ Out of scope (see Assumptions; proposed as a follow-up item):
 
 ## Docs and changelog
 
-- `docs/ui/hosts.md`: a "Protected hosts" section (what is refused, what still works, that actions are not blocked yet). `docs/ui/groups.md`: membership is allowed and inert. `docs/ui/drift-detection.md`: the "would differ" wording.
-- `CHANGELOG.md` `[Unreleased]`, Added: "Hosts can be marked protected: unbork still inventories and watches them, and refuses every configuration sync to them."
+- `docs/ui/hosts.md`: a "Protected hosts" section (what is refused, what still works, who can lift it). `docs/ui/groups.md`: membership is allowed and inert. `docs/ui/drift-detection.md`: the "would differ" wording.
+- `CHANGELOG.md` `[Unreleased]`, Added: "Hosts can be marked protected: unbork still inventories and watches them, refuses every configuration sync and every action that does not opt in, and lets the assistant only read on them. Only an admin can lift protection."
 
 ## Risks and rollback
 
 - A missed write path defeats the flag. The orchestrator backstop covers everything that goes through `run_host_sync`; the CA path and post-run register are the known exceptions and have their own checks and tests.
-- Operators may read "protected" as "nothing runs here". The docs and the toggle text state that actions and the assistant are not blocked by this item.
+- A pack that should run on protected hosts (a read-only report) needs `allow_on_protected`; until it adds the field it is refused there. The refusal message names the field.
 - Back out by reverting the commits and running the migration's `downgrade()`. Until then, clearing the flag restores normal behaviour.
 
 ## Assumptions
 
-- Assumption (not yet confirmed): this item stops at configuration writes, as its title says. The board sketch also wants actions refused unless the manifest opts in, and the AI SSH tool limited to reading. Both are left out to keep the item at M and to keep a manifest change out of it. Question for Dennis: add them as a follow-up item, or widen this one?
-- Assumption (not yet confirmed): the flag is changed with `config.edit`, the right `PUT /api/hosts/{id}` already asks for. The board note predates roles ("anyone can flip it"). Question for Dennis: should lifting protection need an admin?
+- Decided (D-28): actions are refused unless the manifest opts in, the assistant only reads, and lifting protection needs an admin. This item grew to L for it.
 - Assumption (not yet confirmed): the name stays `protected`, the board's working name.
 - Assumption (not yet confirmed): a refused job that reaches the orchestrator is `failed`, because `JobStatus` has no skipped value and adding one touches a Postgres enum.
 
 ## Definition of done
 
-- [ ] Migration, model, schema, API refusals, orchestrator backstop, CA and post-run checks, UI merged.
+- [ ] Migration, model, schema, API refusals, orchestrator backstop, CA and post-run checks, action-run refusal and manifest field, assistant read-only guard, UI merged.
 - [ ] Backend tests (API, orchestrator, group) and the named Playwright specs green; ruff, tsc and lint clean.
 - [ ] Docs and `CHANGELOG.md` updated.
 - [ ] `planning/roadmap.yaml` status set, one line added to `planning/PROGRESS.md`.

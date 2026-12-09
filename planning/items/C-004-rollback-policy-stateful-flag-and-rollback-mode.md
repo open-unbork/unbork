@@ -6,7 +6,7 @@
 | Source | roadmap, "Basic rollback safety: stateful hosts, rollback_mode, snapshot pre-check, log what was discarded" (phase 1) |
 | Tier / score | P0 / 9.0 |
 | Stage | 4 |
-| Effort | M |
+| Effort | L (D-27) |
 | Autonomy | B |
 | Depends on | none |
 
@@ -29,7 +29,7 @@ Out of scope:
 - The same two settings on host groups (see Assumptions).
 - The UI (C-007), the pre-check (C-005), the "what was discarded" record (C-006).
 - A maximum snapshot age (BUG-178), guest-agent consistency (BUG-179), the etcd member rule (BUG-177). C-007 records them in `BUGS.md`.
-- Quiesce hooks (C-014) and application rollback.
+- Application rollback (C-027).
 
 ## Context
 
@@ -61,6 +61,10 @@ Out of scope:
 11. `host_lock.py::check_host_busy`: add a source for `ActionHostRun.rollback_state == 'rolling_back'`, beside the `AIRollback` source, so nothing else starts on the host while it is being reverted.
 12. `ai/remediation.py`: `check_rollback` raises `RollbackRefused` for a `never` host. The automatic path records a `refused` rollback (the existing refusal helper near line 880) for any host whose mode is not `auto`. A person pressing the button on a `confirm` host is already a confirmation, so that path is unchanged.
 
+13. Quiesce, already on `dev` (C-014, D-53). Take over C-014's step 6: `effective_rollback_mode(host, *, quiesced=False)`. When the run quiesced the host successfully, a `confirm` that comes only from the `stateful` default becomes `auto` for this run; `never`, and a `confirm` the operator stored, are unchanged. Log the choice in the step log. Read how each executor records `quiesced` (`_RunCtx.quiesced` in `action_host.py`, `_HostCtx.quiesced` and `_QuiesceState` in `action_group.py`) before writing this.
+14. A quiesced host left `awaiting_confirmation` stays closed (D-54). Phase E/F skips the unquiesce for that host and logs `[quiesce] host stays closed until the rollback is confirmed or declined`. The run still ends; the abort path (`_unquiesce_after_abort` and its per-host counterpart) must not reopen it either. Record on the host run that an unquiesce is owed (a boolean, or a value in `rollback_state`'s neighbour, in the same migration).
+15. The confirmed rollback task (step 10) runs the action's unquiesce playbook after the revert, with `unbork_run_outcome=rolled_back` (or `failed` when the revert failed), the same way the executors run it. The decline route (step 9's `DELETE`) dispatches a task that runs the unquiesce with `unbork_run_outcome=failed`. Both need the playbook path and timeout the run used: read them from the stored action at confirm time, and fail loudly (host run note, no silent skip) if the action is gone from the registry.
+
 ## Acceptance criteria
 
 - A failed destructive run on a host with `stateful=true` and no explicit mode ends with the host run `failed`, `rollback_state=awaiting_confirmation`, the snapshot still present, and a `[rollback] not run` line in the output. `rollback_to_snapshot` was not called.
@@ -69,6 +73,8 @@ Out of scope:
 - In a group run with one `auto` and one `confirm` member that both fail, only the `auto` member is reverted.
 - The confirm endpoint reverts the host, refuses a second call, refuses a busy host, and is refused for a role without `actions.run`.
 - The reaper does not delete a snapshot that awaits confirmation.
+- A stateful host with no explicit mode whose quiesce succeeded is reverted automatically; with an explicit `confirm` it waits.
+- A quiesced host left awaiting confirmation is not unquiesced when the run ends; confirming reverts it and then runs the unquiesce with `rolled_back`; declining runs it with `failed`.
 - Changing either field writes one audit row with before and after values.
 - `tests/test_permissions.py` and `tests/test_permission_scopes.py` pass with the new routes.
 
@@ -76,7 +82,7 @@ Out of scope:
 
 - `cd backend && source .venv/bin/activate && pytest tests/test_rollback_policy.py tests/test_action_rollback_confirm.py -q` (new files), then `pytest tests/test_action_host.py tests/test_action_host_phases.py tests/test_action_group.py tests/test_action_group_paths.py tests/test_snapshot_cleanup.py tests/ai/test_remediation.py tests/test_permissions.py tests/test_task_routing.py -q`.
 - Full suite once before the stage review: `pytest tests/ -q`, `ruff check . && ruff format --check .`.
-- Real host: on local Docker on `lin-manager-2`, against a VM named "test" marked stateful, run the `example` action from `unbork-playbooks` so that verify fails. Check that the VM is not reverted, then confirm and check that it is. No other host.
+- Real host: on local Docker on `lin-manager-2`, against a VM named "test" marked stateful, run the `example` action from `unbork-playbooks` so that verify fails. Check that the VM is not reverted, then confirm and check that it is. Repeat with the `with-quiesce` example and `rollback_mode=confirm`: the host stays closed until confirmed. No other host.
 
 ## Docs and changelog
 
@@ -91,8 +97,8 @@ Out of scope:
 
 ## Assumptions
 
-- Assumption (not yet confirmed): the mode names are the board's `auto | confirm | never`. `stages/stage-4.md` says "manual"; this spec reads that as "any mode other than auto". Question for Dennis: keep three modes, or one `manual` mode?
-- Assumption (not yet confirmed): this item covers hosts only, as its title says. The board sketch also puts both fields on `HostGroup` with "strictest of the host's groups". `effective_rollback_mode` is the single place where group inheritance would be added. Question for Dennis: should groups be in this item?
+- Decided (D-27): three modes, `auto | confirm | never`, on hosts only. `effective_rollback_mode` is the single place where group inheritance would be added later.
+- Decided (D-54): a quiesced host awaiting confirmation stays closed until the rollback is confirmed or declined.
 - Assumption (not yet confirmed): confirming needs `actions.run` on the host, the same right that started the run.
 - The board's open question (may a pack mark its target stateful?) is not answered here: operator only.
 
