@@ -33,9 +33,10 @@ export function classifyResetError(status: number | null, detail: unknown): Auth
 }
 
 export function ResetPasswordForm() {
-  // A static export has no server to read the query string, so read it here.
+  // The token is in the fragment (#token=...), which the browser never sends
+  // to a server, so it stays out of every access log on the way.
   const [token] = useState<string | null>(() =>
-    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("token"),
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.hash.slice(1)).get("token"),
   )
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")

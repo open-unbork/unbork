@@ -65,7 +65,13 @@ async def _mail_settings() -> MailSettings | None:
 
 
 def reset_link(public_url: str, token: str) -> str:
-    return f"{public_url.rstrip('/')}/reset-password?token={quote(token, safe='')}"
+    """The page link, with the token in the fragment.
+
+    A browser never sends the fragment to a server, so the token stays out
+    of unbork's access log and any proxy's. In the query string, opening
+    the link wrote a working reset credential to every log on the way.
+    """
+    return f"{public_url.rstrip('/')}/reset-password#token={quote(token, safe='')}"
 
 
 def message(to: str, link: str) -> OutgoingEmail:

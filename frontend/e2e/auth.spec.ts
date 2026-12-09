@@ -115,7 +115,7 @@ test.describe("Password reset (C-023)", () => {
   })
 
   test("a bad token says the link is no longer valid", async ({ page }) => {
-    await page.goto("/reset-password?token=not-a-real-token")
+    await page.goto("/reset-password#token=not-a-real-token")
     await page.locator("#new-password").fill("A-new-password-1!")
     await page.locator("#confirm-password").fill("A-new-password-1!")
     await page.getByRole("button", { name: "Set new password" }).click()

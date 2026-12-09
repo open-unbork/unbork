@@ -70,7 +70,7 @@ async def _forgot(client, email: str) -> httpx.Response:
 
 def _token(email_message) -> str:
     link = next(line for line in email_message.body.splitlines() if line.startswith("https://"))
-    return parse_qs(urlparse(link).query)["token"][0]
+    return parse_qs(urlparse(link).fragment)["token"][0]
 
 
 async def _login(app, email: str, password: str) -> httpx.AsyncClient | None:
@@ -92,7 +92,8 @@ class TestForgot:
         assert len(outbox) == 1
         email = outbox[0]
         assert email.to == user.email
-        assert f"{PUBLIC_URL}/reset-password?token=" in email.body
+        # In the fragment, so no server or proxy log ever sees it.
+        assert f"{PUBLIC_URL}/reset-password#token=" in email.body
         assert "works once" in email.body
         assert "60 minutes" in email.body
 

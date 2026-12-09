@@ -115,9 +115,9 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   Beyond the spec: the token is built in the background task as well as
   the send, because the parent hashes the password hash on the request
   path and that costs a known address tens of milliseconds an unknown one
-  does not. The reset page sets `referrer: no-referrer` itself; the
-  backend's `strict-origin-when-cross-origin` already kept the query
-  string from other sites. A signed-in browser that opens a reset link is
+  does not. The token rides in the link's fragment, not its query
+  string (stage 4 review): the query string reached uvicorn's access log
+  and any proxy's. The reset page also sets `referrer: no-referrer`. A signed-in browser that opens a reset link is
   sent to the overview, as on the other sign-in pages. The three lists of
   public pages in the frontend are now one (`lib/auth-pages.ts`). The end
   to end check ran on a local stack with a mail catcher, not on

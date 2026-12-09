@@ -193,8 +193,10 @@ are set; the link is built from that setting, never from the request's
 `Host` header. The token is a JWT signed with `security.secret_key` for its
 own audience, valid for one hour, and bound to the current password hash,
 so it stops working once it has been used. A reset ends every session of
-the account. The token is not logged, audited or stored; the reset page
-sends no `Referrer`. The forgot route is throttled per address by the login
+the account. The token is not logged, audited or stored. The link carries
+it in the URL fragment (`/reset-password#token=…`), which browsers never
+send to a server, so it reaches no access log, yours or a proxy's; the
+reset page also sends no `Referrer`. The forgot route is throttled per address by the login
 limit below, the reset route by the general API limit. To turn the feature
 off, leave email unconfigured.
 
