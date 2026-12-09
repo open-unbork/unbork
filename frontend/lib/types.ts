@@ -153,6 +153,8 @@ export interface SnapshotCheck {
   provider: string | null
   free_bytes: number | null
   can_include_ram: boolean
+  /** actions.unsnapshottable_host: what a destructive run does when ok is false. */
+  policy: "refuse" | "warn"
 }
 
 export interface HostSummary extends Host {

@@ -45,11 +45,14 @@ The format follows [Keep a Changelog]; unbork follows
   (`run_gate.gate_timeout_seconds`), and again when an action run had to
   wait for its host. A held sync, run or schedule is not asked again, and
   costs no task, until its hold is due.
-- A destructive action with snapshots on is refused for a host that
-  cannot be snapshotted (no VM mapping, unsupported storage, too little
-  free space). Set `actions.unsnapshottable_host` to `warn` for the old
-  behaviour. `python -m app.actions.snapshot_readiness` lists the
-  enabled schedules this would stop; see the upgrade guide.
+- Confirming a kept rollback is refused on a protected host, since it
+  reverts the VM; declining still works.
+- Before a destructive action with snapshots on, unbork asks whether each
+  host can be snapshotted (no VM mapping, unsupported storage, too little
+  free space). By default (`actions.unsnapshottable_host` = `warn`) the
+  run log says why and the host runs as before; `refuse` fails it before
+  its playbook starts. `python -m app.actions.snapshot_readiness` lists
+  the enabled schedules `refuse` would stop; see the upgrade guide.
 - Snapshots, rollbacks and snapshot cleanup go through a provider
   interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
   is unchanged. Extension API 1.8 adds `register_snapshot_provider`.

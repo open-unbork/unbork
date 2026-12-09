@@ -430,7 +430,7 @@ run from the Enterprise repository's own stage file with the same number.
 | [2](stages/stage-2.md) | The rename, and a clean image | C-048, C-049, C-050, C-051, S-008, S-014, S-017, S-009, C-026, S-010, E-032 |
 | [3](stages/stage-3.md) | Release unbork 2.0.0 | S-007, C-052, C-001, E-020, C-002, C-003, E-026, E-027 |
 | [4](stages/stage-4.md) | Rollback you can trust | S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023 (order of D-55) |
-| [5](stages/stage-5.md) | Governance and the directory | S-006, E-029, E-002, E-003, E-004, E-023, E-030, E-031, E-024 |
+| [5](stages/stage-5.md) | Governance and the directory | S-006, C-067, C-068, C-069, E-029, E-002, E-003, E-004, E-023, E-030, E-031, E-024 |
 | [6](stages/stage-6.md) | Day-two operations | C-017, C-018, C-013, S-013, C-014, C-015, C-021 |
 | [7](stages/stage-7.md) | Integrations | C-030, S-004, C-060, S-005, C-046, S-018, E-005, E-006, E-007 |
 | [8](stages/stage-8.md) | A safer assistant | C-010, C-020, C-037, C-011, C-019, C-009 |

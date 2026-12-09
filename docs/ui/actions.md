@@ -630,7 +630,7 @@ lock to clear …` line. If the lock hasn't cleared after
 
 Before a destructive run with snapshots on starts (and before any
 quiesce), unbork asks the hypervisor whether each host can be snapshotted
-now. A host is refused, with nothing run on it, when:
+now. It cannot when:
 
 - it has no VM mapping (bare metal, or a VM unbork doesn't know);
 - its VM mapping points at a Proxmox node unbork no longer has;
@@ -642,8 +642,14 @@ now. A host is refused, with nothing run on it, when:
   Free space a VM's storage needs** (`workflow.snapshot_min_free_gb`,
   default 2 GB, `0` turns this check off).
 
-A storage type unbork doesn't know is not refused: the snapshot attempt
-decides. The run log and the host run's error say why:
+A storage type unbork doesn't know counts as possible: the snapshot
+attempt decides.
+
+By default (**Settings › Actions › What a destructive run does with a
+host that cannot be snapshotted**, `actions.unsnapshottable_host` =
+`warn`) such a host still runs, without a rollback point, and the run log
+says why. Set it to `refuse` to fail the host before anything runs on it;
+the run log and the host run's error then say why:
 
 ```
 [snapshot] not possible: host has no VM mapping
@@ -655,12 +661,10 @@ The **rollback point** panel on a host's Overview asks the same question
 before you run anything: press **check**
 (`GET /api/hosts/{id}/snapshot-check`).
 
-To run a destructive action on such a host on purpose, turn **Snapshot**
-off for that run or schedule: the run then has no rollback point, and its
-log says so. To go back to the behaviour before this check for every run
-(log the reasons, run anyway), set **Settings › Actions › What a
-destructive run does with a host that cannot be snapshotted**
-(`actions.unsnapshottable_host`) to `warn`.
+With `refuse`, a schedule or alert action can still run a destructive
+action on such a host on purpose: turn its **Snapshot** switch off. The
+run then has no rollback point, and its log says so. A run started from
+the **Run** dialog has no such switch yet.
 
 Non-destructive actions never trigger snapshot wrapping regardless of
 VM mapping.
@@ -736,6 +740,9 @@ for SSH and deletes the snapshot; nothing else runs on the host meanwhile.
 it. Both need `actions.run` on the host and write an audit entry
 (`action_rollback_confirmed`, `action_rollback_declined`). The hourly
 snapshot cleanup never deletes a snapshot that awaits confirmation.
+On a [protected host](hosts.md#protected-hosts) **Confirm** is refused
+(`409 host_protected`), since reverting the VM writes to it; lift the
+protection first, or decline.
 
 A run that [quiesced](#quiesce-hooks-for-stateful-applications) a stateful
 host wrote nothing a rollback could lose, so for that run the stateful

@@ -19,8 +19,17 @@ class SnapshotCapable:
 
 
 def warn_on_unsnapshottable():
-    """Patch ``actions.unsnapshottable_host`` to ``warn``: the behaviour from
-    before the pre-check, for tests whose subject is something else."""
+    """Patch ``actions.unsnapshottable_host`` to ``warn``, its default: the
+    behaviour from before the pre-check. Tests whose subject is something
+    else say so, so they do not depend on the default."""
     from unittest.mock import patch
 
     return patch("app.snapshots.precheck.unsnapshottable_policy", return_value="warn")
+
+
+def refuse_on_unsnapshottable():
+    """Patch ``actions.unsnapshottable_host`` to ``refuse``, for tests of
+    the refusal."""
+    from unittest.mock import patch
+
+    return patch("app.snapshots.precheck.unsnapshottable_policy", return_value="refuse")

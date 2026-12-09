@@ -383,9 +383,15 @@ export function RollbackPointPanel({ host }: { host: Host }) {
         )}
         {result && !result.ok && (
           <div className="flex flex-col gap-1" data-testid="snapshot-check-reasons">
-            <span className="inline-flex items-center gap-1.5 text-danger-ink">
-              <Dot tone="danger" /> not possible: a destructive run with snapshots on is refused here
-            </span>
+            {result.policy === "refuse" ? (
+              <span className="inline-flex items-center gap-1.5 text-danger-ink">
+                <Dot tone="danger" /> not possible: a destructive run with snapshots on is refused here
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-warn-ink">
+                <Dot tone="warn" /> not possible: a destructive run goes ahead here without a rollback point
+              </span>
+            )}
             <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-text-2">
               {result.reasons.map((r) => (
                 <li key={r}>{r}</li>

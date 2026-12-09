@@ -76,26 +76,29 @@ told and allowed to run.
 One exception: a fix that closes a security hole may refuse something
 that used to work, in any release. Its upgrade notes say so.
 
-### Upgrading past 2.0.0: destructive runs need a snapshot
+### Upgrading past 2.0.0: refusing hosts that cannot be snapshotted
 
-A destructive action with snapshots on is now refused for a host that
-cannot be snapshotted: no VM mapping, storage that cannot snapshot, less
-free space than `workflow.snapshot_min_free_gb`, or a Proxmox node that
-does not answer. Until now such a host logged `[snapshot] skipped` and
-ran without a rollback point. A schedule that runs a destructive action
-on bare-metal or unmapped hosts will start failing on those hosts.
+Before a destructive action with snapshots on, unbork now asks whether
+each host can be snapshotted: no VM mapping, storage that cannot
+snapshot, less free space than `workflow.snapshot_min_free_gb`, or a
+Proxmox node that does not answer. By default
+(`actions.unsnapshottable_host` = `warn`) nothing changes for such a
+host: the run log says why it was not snapshotted, and it runs without a
+rollback point, as before.
 
-List the schedules this would stop, with the hosts and reasons, before
-you upgrade (from the new version, against your database):
+Set `actions.unsnapshottable_host` to `refuse` to fail those hosts before
+their playbook starts. A schedule that runs a destructive action on
+bare-metal or unmapped hosts then starts failing on those hosts.
+
+List the schedules `refuse` would stop, with the hosts and reasons,
+before you change it:
 
 ```bash
 python -m app.actions.snapshot_readiness
 ```
 
 `GET /api/actions/snapshot-readiness` answers the same. For each one,
-map the hosts to their VMs, turn snapshots off for the schedule, or set
-`actions.unsnapshottable_host` to `warn` to keep the old behaviour
-everywhere.
+map the hosts to their VMs or turn snapshots off for the schedule.
 
 ### Upgrading to 2.0.0: the rename
 

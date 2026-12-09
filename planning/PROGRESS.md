@@ -150,3 +150,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 C-023 review d54fe6f. 18 backend tests, Playwright auth 12/12. End to end on a local stack with a mail catcher (request, link from the caught mail, reset, sign in, second use refused, audit row); not on lin-manager-2 (A-16).
 - 2026-12-09 Stage 4 review: pass (planning/reviews/stage-4.md). 31 findings: 18 fixed, 13 deferred (PR-35 to PR-38, BUG-180 to BUG-182, D-56), none rejected. Local suite 5,310 passed. Real-host checks not run (no lab access).
 - 2026-12-09 Stage 4 real-hypervisor checks on tester2 (VM 801) from lin-manager-2: C-044, S-003, C-005 pass. Token privilege hint fixed in ae52598.
+- 2026-12-09 Stage 4 answers (D-57): D-56 (b) built (confirm refused on protected hosts); unsnapshottable_host default warn; C-067 to C-069 added to stage 5.

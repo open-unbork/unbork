@@ -17,7 +17,7 @@ suite also caught 11 tests the stage itself broke (T-1).
 | C-3 | medium | security | `auth/password_reset.py` | Reset token in the query string reached the access log | fixed in `2ce24ff` (fragment) |
 | C-4 | low | correctness | `tasks/run_gate_points.py` | A retried CA deploy reached the gate as every module | fixed in `65a10f7` |
 | C-5 | low | correctness | `tasks/action_orchestrator.py` | A group run whose members all became protected ended `succeeded` | fixed in `b869f45` |
-| C-6 | low | security | `api/actions.py` | A confirmed rollback asks neither the run gate nor the protected flag | deferred, needs Dennis: D-56 |
+| C-6 | low | security | `api/actions.py` | A confirmed rollback asks neither the run gate nor the protected flag | fixed in part: refused on a protected host (D-56 (b)); the run gate is C-067 in stage 5 (D-57) |
 | C-7 | low | correctness | `api/discovery.py` | Discovery bulk-add writes no `host_created` row (C-065 asked to file it) | deferred, BUG-180 |
 | C-8 | low | correctness | `tasks/action_rollback.py` | No SSH key: `rollback_failed` recorded without trying the revert | deferred, BUG-182 |
 | T-1 | medium | correctness | `tests/test_group_module_sync.py` | 11 tests compared whole answers that C-016 extended with `skipped_protected` | fixed in `fa7b472` |
@@ -110,9 +110,16 @@ settings guide.
 
 ## Verdict
 
-**Pass**: no critical or high finding is open. One low finding (C-6)
-waits for Dennis as D-56. CI is green; the real-hypervisor checks above
-pass.
+**Pass**: no critical or high finding is open. CI is green; the
+real-hypervisor checks above pass.
+
+## After the review
+
+Dennis answered the open questions (D-57). A confirmed rollback is now
+refused on a protected host, in the API and again in the rollback task.
+`actions.unsnapshottable_host` defaults to `warn`, and the host's
+rollback point panel says which policy applies. PR-35 to PR-38 and
+D-56 (a) are scheduled in stage 5 as C-067 to C-069.
 
 ## Stage report
 

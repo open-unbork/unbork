@@ -11,7 +11,10 @@ Goal: an organisation can govern unbork from its directory and its change calend
 | # | ID | Item | Class | Effort | Depends on |
 |---|---|---|---|---|---|
 | 1 | [S-006](../items/S-006-frontend-extension-seam-navigation-entries-pages-host.md) | Frontend extension seam: navigation entries, pages, host and group panels | B | S | C-061 |
-| 2 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 5 | | | all of the above |
+| 2 | [C-067](../items/C-067-confirmed-rollbacks-ask-the-run-gate.md) | Confirmed rollbacks ask the run gate (D-56) | B | S | C-004, C-066 |
+| 3 | [C-068](../items/C-068-snapshot-checks-and-gate-retry-under-load.md) | Snapshot checks and the gate retry under load (PR-35, PR-36) | B | M | C-005, C-066 |
+| 4 | [C-069](../items/C-069-stage-4-tidy-up.md) | Stage 4 tidy-up: one rollback decision helper and small cleanups (PR-37, PR-38) | A | M | C-004, C-067 |
+| 5 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 5 | | | all of the above |
 
 Enterprise items in this stage, in the Enterprise repository (listed for transparency, with no dates or commitments): E-029 (internal Enterprise item); E-002 Send the audit log to a SIEM (syslog/CEF and HTTPS webhook); E-003 Maintenance and change-freeze windows: model, API and enforcement; E-004 Maintenance windows: calendar UI on Settings, host and group pages; E-023 LDAP sync: read servers and groups from the directory, with a preview; E-030 LDAP sync: apply on a schedule, flag servers that disappear; E-031 LDAP sync: settings and review UI; E-024 Refresh LDAP group memberships between sign-ins and bind them to synced groups.
 
@@ -27,6 +30,9 @@ Enterprise items in this stage, in the Enterprise repository (listed for transpa
 Behaviours to verify:
 
 - [ ] An extension can add a navigation entry, a page and a panel on host and group pages through `frontend/lib/extensions.ts`; with empty lists every page renders as before.
+- [ ] A gate that refuses `rollback` stops a confirmed rollback with its reason; with no gate nothing changes (C-067).
+- [ ] The group snapshot pre-check stays bounded with 200 members and a node that does not answer, and no held row is left without a hold after a slow gate (C-068).
+- [ ] The tidy-up changes no behaviour: the suite passes unchanged apart from the wording PR-38 names (C-069).
 
 ## Where to test
 

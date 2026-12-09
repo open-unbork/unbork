@@ -14,18 +14,6 @@ Dennis confirms or corrects it at the stage review. Stage numbers in the
 log below that differ from `roadmap.yaml` predate the final staging;
 `roadmap.yaml` wins.
 
-### D-56 Should a confirmed rollback ask the run gate and respect protection?
-Item: C-004 with C-016 and C-066 (stage 4 review). Confirming a kept
-rollback reverts the VM, a write to the host, but asks neither the run
-gate nor the protected flag. An Enterprise maintenance window that refuses
-every action run still lets an operator revert a VM, and a host marked
-protected after its failed run can still be reverted. Options: (a) ask the
-gate (a new `rollback` run kind, a `PLUGIN_API` minor) and refuse on
-protected hosts; (b) refuse on protected only; (c) keep it as an intended
-exception (it undoes a change rather than making one) and document it.
-The review's recommendation is (b) now and (a) with the next contract
-bump. Does not block.
-
 ### D-25 What the CLA check still needs from Dennis
 Item: S-011, its fork test only (near the end of the item). A second
 GitHub account that is not on the allowlist, to prove the check on a pull
@@ -83,10 +71,10 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   `/api/actions/runs/{id}/host-runs/{host_run_id}/rollback`, not the
   spec's `/hosts/{host_run_id}/rollback`: `/runs/{id}/hosts/{host_id}`
   already exists and means a host id.
-- A-10. (Stage 4, C-005) The snapshot pre-check refuses by default
-  (`actions.unsnapshottable_host=refuse`), as the stage file says, with
-  `warn` as the opt-out and a readiness command for the upgrade. Open
-  question for Dennis: should the first release carry `warn` instead?
+- A-10. (Stage 4, C-005) The snapshot pre-check refused by default
+  (`actions.unsnapshottable_host=refuse`), as the stage file said, with
+  `warn` as the opt-out and a readiness command for the upgrade. Dennis
+  chose `warn` as the default for the first release (D-57).
 - A-11. (Stage 4, C-005) The free-space floor is a fixed number of GB per
   storage (`workflow.snapshot_min_free_gb`, default 2), and the stateful
   flag does not change the pre-check: a stateful host with snapshots off
@@ -94,8 +82,7 @@ summary in the project's shared files (`kennel/kennel-status.md`).
 - A-12. (Stage 4, C-044) Memory snapshots are one instance setting, off
   by default, with no per-pack or per-schedule switch; when memory cannot
   be included the run takes a disk-only snapshot and says so; AI session
-  snapshots stay disk-only. Open question for Dennis: also per schedule
-  or per pack?
+  snapshots stay disk-only. Dennis: one setting is fine for now (D-57).
 - A-13. (Stage 4, C-007) The rollback modes read "Automatic", "Ask first"
   and "Never" in the UI, and the edit dialog's empty choice is "Default
   (X)" naming what the host gets. BUG-178 and BUG-179, found in the
@@ -139,6 +126,7 @@ summary in the project's shared files (`kennel/kennel-status.md`).
 
 | Date | Decision | By |
 |---|---|---|
+| 2026-12-09 | D-57: Stage 4 review answers. D-56: option (b) now, a confirmed rollback is refused on a protected host (built in stage 4); option (a), asking the run gate, is C-067 in stage 5, before maintenance windows. Revises D-26: `actions.unsnapshottable_host` defaults to `warn`, so an upgrade changes nothing for hosts that cannot be snapshotted until `refuse` is set (A-10). Confirmed as assumed: A-12 (memory snapshots are one instance setting, for now), A-13 (BUG-177 High, BUG-178 and BUG-179 Medium), A-14, A-16. PR-35 to PR-38 accepted and scheduled in stage 5 as C-068 and C-069. A per-host "bare metal, never snapshot" flag is left to a later stage. | Dennis, in the stage 4 thread |
 | 2026-12-08 | D-55: Stage 4 approved as proposed: S-003, C-065 (PR-28), C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066 (PR-22 to PR-25), C-023. S-003 goes first so the snapshot tests prove the refactor before the phases change. C-004 and C-016 are effort L (D-27, D-28). No separate SSH hardening action: that stays in the Enterprise item Hardening baselines. | Dennis (decision card) |
 | 2026-12-08 | D-54: A quiesced host whose rollback waits for confirmation stays closed until someone confirms or declines; the unquiesce then runs with `rolled_back` or `failed`. Writes made while it waits can never be lost to the rollback (C-004). | Dennis (decision card) |
 | 2026-11-22 | D-53: C-014 is built ahead of stage 6 and before C-004, which is not on `dev` yet. It records on the run whether the host was quiesced; the rule that a quiesced run relaxes the `stateful` default to automatic rollback lands with C-004. | Dennis (decision card) |

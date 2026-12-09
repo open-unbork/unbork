@@ -298,7 +298,7 @@ node, pass the capabilities into `create()` instead of asking twice, total
 memory per storage before allowing memory snapshots, and serve the
 readiness list from a short cache or a task. `_resolve_members` runs three
 times per destructive group run; resolve once with a joined query.
-Community, M. Status: open.
+Community, M. Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-068.
 
 ## PR-36 Make the run gate retry task safe under a slow gate
 Found in the stage 4 review (performance). `run_gate_retry` clears
@@ -312,7 +312,7 @@ reached in a `finally`, and ask concurrently under a semaphore. Also: the
 scheduler runs the protection check before the cheap gate-hold check on
 every tick, and the reset-password route hashes on the event loop (move
 both hashes to a thread, as `forgot_password` does). Community, S.
-Status: open.
+Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-068.
 
 ## PR-37 One place for the rollback decision and its record
 Found in the stage 4 review (readability). The per-host and group
@@ -328,7 +328,7 @@ dozen private helpers of `action_host` and hand-copies the attributes
 `_rollback_all` and `_rollback_member` default `action_run_id=0` (make it
 required); the snapshot provider protocol and the Proxmox implementation
 disagree on `name_prefix` and `lock_wait_seconds` defaults. Community, M.
-Status: open.
+Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-069.
 
 ## PR-38 Small tidy-ups from the stage 4 review
 - Dead code: `_mark_out_of_sync` (`workflows/steps/rollback.py`),
@@ -356,7 +356,7 @@ Status: open.
   so it can be unit-tested.
 - Pin `fastapi-users<16`: `UserManager.forgot_password` copies its token
   payload.
-Community, S. Status: open.
+Community, S. Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-069.
 
 ## Other work Dennis asked to add
 

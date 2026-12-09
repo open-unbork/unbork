@@ -18,7 +18,7 @@ from app.models.action_run import ActionHostRun, ActionRun
 from app.snapshots import precheck
 from app.snapshots.proxmox import PROXMOX, vm_ref
 from tests.conftest import create_group, create_host, create_ssh_key
-from tests.snapshot_capable import warn_on_unsnapshottable
+from tests.snapshot_capable import refuse_on_unsnapshottable, warn_on_unsnapshottable
 from tests.test_action_host import (
     _make_destructive_run,
     _make_simple_run,
@@ -31,6 +31,15 @@ from tests.test_action_host import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
+
+
+@pytest.fixture(autouse=True)
+def _refuse():
+    """These tests are about the refusal, so they set ``refuse``; the
+    tests of ``warn`` patch it again inside."""
+    with refuse_on_unsnapshottable():
+        yield
+
 
 GB = 1024**3
 
@@ -503,7 +512,11 @@ class TestTheRoutes:
             "provider": None,
             "free_bytes": None,
             "can_include_ram": False,
+            "policy": "refuse",
         }
+        with warn_on_unsnapshottable():
+            warned = await superuser_client.get(f"/api/hosts/{host.id}/snapshot-check")
+        assert warned.json()["policy"] == "warn"
 
     async def test_snapshot_check_404(self, superuser_client):
         resp = await superuser_client.get("/api/hosts/999999/snapshot-check")
@@ -547,3 +560,11 @@ class TestTheRoutes:
         ]
         assert listed == [("host", ["sched-bare"]), ("group", ["sched-member"])]
         assert body["schedules"][0]["hosts"][0]["reasons"] == ["host has no VM mapping"]
+
+
+def test_warn_is_the_default():
+    """Dennis chose warn for the first release (A-10): an upgrade changes
+    nothing for hosts that cannot be snapshotted until refuse is set."""
+    from app.settings_service import SETTING_DEFINITIONS
+
+    assert SETTING_DEFINITIONS["actions.unsnapshottable_host"]["default"] == "warn"

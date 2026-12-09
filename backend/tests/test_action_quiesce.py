@@ -26,7 +26,11 @@ from sqlalchemy import select
 
 from app.models.action_run import ActionHostRun, ActionRun
 from tests.conftest import create_group, create_host, create_ssh_key
-from tests.snapshot_capable import SnapshotCapable, warn_on_unsnapshottable
+from tests.snapshot_capable import (
+    SnapshotCapable,
+    refuse_on_unsnapshottable,
+    warn_on_unsnapshottable,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -587,7 +591,8 @@ async def test_a_refused_member_is_never_quiesced(db, timeline, fake_proxmox, re
     from app.tasks.action_group import _run_action_group_async
 
     run_id = await _group_run(db, unmapped=("g-h3",))
-    await _run_action_group_async(run_id)
+    with refuse_on_unsnapshottable():
+        await _run_action_group_async(run_id)
 
     assert set(timeline.calls("quiesce")[0][2]) == {"g-h1", "g-h2"}
     assert set(timeline.calls("playbook")[0][2]) == {"g-h1", "g-h2"}

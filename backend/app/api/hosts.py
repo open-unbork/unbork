@@ -574,6 +574,9 @@ class SnapshotCheckResponse(BaseModel):
     provider: str | None = None
     free_bytes: int | None = None
     can_include_ram: bool = False
+    #: ``actions.unsnapshottable_host``: what a destructive run does when
+    #: ``ok`` is false (``refuse`` the host, or ``warn`` and run it).
+    policy: str = "warn"
 
 
 #: Seconds the snapshot check waits for the hypervisor.
@@ -592,7 +595,10 @@ async def snapshot_check(
     makes live calls to the hypervisor, bounded to ten seconds; a timeout is
     reported as a reason.
     """
-    from app.snapshots.precheck import check_snapshot_possible  # noqa: PLC0415
+    from app.snapshots.precheck import (  # noqa: PLC0415
+        check_snapshot_possible,
+        unsnapshottable_policy,
+    )
 
     if (await db.execute(select(Host.id).where(Host.id == host_id))).scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="Host not found")
@@ -603,6 +609,7 @@ async def snapshot_check(
         provider=result.provider_kind,
         free_bytes=result.free_bytes,
         can_include_ram=result.can_include_ram,
+        policy=unsnapshottable_policy(),
     )
 
 

@@ -1,11 +1,11 @@
 """Which enabled schedules the snapshot pre-check would stop.
 
-Since C-005 a destructive action with snapshots on is refused for a host
-that cannot be snapshotted, unless ``actions.unsnapshottable_host`` is
-``warn``. A schedule that has been running such an action against a
-bare-metal or unmapped host starts failing on upgrade. This module lists
-those schedules, with the hosts and the reasons, so an operator can fix
-them first:
+With ``actions.unsnapshottable_host=refuse`` (C-005) a destructive action
+with snapshots on is refused for a host that cannot be snapshotted. The
+default, ``warn``, runs it anyway. A schedule that runs such an action
+against a bare-metal or unmapped host would start failing when the setting
+is changed to ``refuse``. This module lists those schedules, with the
+hosts and the reasons, so an operator can fix them first:
 
     python -m app.actions.snapshot_readiness
 
@@ -131,7 +131,7 @@ async def _main() -> int:
     policy = unsnapshottable_policy()
     print(
         "\nWith actions.unsnapshottable_host=refuse these runs fail on those hosts. Map the "
-        "hosts to their VMs, turn snapshots off for the schedule, or set the setting to warn."
+        "hosts to their VMs, turn snapshots off for the schedule, or keep the setting at warn."
         + (" (It is warn on this install now.)" if policy == "warn" else "")
     )
     return 1

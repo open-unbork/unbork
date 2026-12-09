@@ -28,7 +28,7 @@ from app.snapshots import (
     unregister_snapshot_provider,
 )
 from tests.conftest import create_group, create_host, create_ssh_key
-from tests.snapshot_capable import warn_on_unsnapshottable
+from tests.snapshot_capable import refuse_on_unsnapshottable, warn_on_unsnapshottable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -209,7 +209,8 @@ class TestTheHostExecutor:
         assert f"[cleanup] snapshot {name} deleted after rollback" in hr.output
 
     async def test_with_no_provider_the_run_is_refused(self, db):
-        _host, hr = await self._run(db, succeed=True)
+        with refuse_on_unsnapshottable():
+            _host, hr = await self._run(db, succeed=True)
         assert hr.status == "failed"
         assert "[snapshot] not possible: host has no VM mapping" in (hr.output or "")
         assert hr.snapshot_name is None

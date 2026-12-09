@@ -209,14 +209,15 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
     "actions.unsnapshottable_host": {
         "type": "string",
-        "default": "refuse",
+        "default": "warn",
         "choices": ["refuse", "warn"],
         "description": "What a destructive run does with a host that cannot be snapshotted",
         "help": (
-            "refuse: a destructive action with snapshots on fails for a host with no VM "
-            "mapping, storage that cannot snapshot, too little free space or a hypervisor "
-            "that does not answer, before its playbook starts. warn: the reasons are logged "
-            "and the run goes ahead without a rollback point, as before this setting existed. "
+            "warn (the default): a destructive action with snapshots on logs why a host "
+            "cannot be snapshotted (no VM mapping, storage that cannot snapshot, too little "
+            "free space or a hypervisor that does not answer) and runs it without a rollback "
+            "point. refuse: that host fails before its playbook starts, so nothing runs on a "
+            "host that could not be rolled back. "
             "To run one action without a snapshot on purpose, turn snapshots off for that run."
         ),
     },

@@ -5,8 +5,8 @@ for a host with no VM mapping and run anyway, with no rollback point; a
 mapped VM on storage that cannot snapshot failed only when the snapshot was
 attempted. :func:`check_snapshot_possible` asks first, through the host's
 provider (:meth:`SnapshotProvider.capabilities`), and the executors refuse
-the host when the answer is no, unless ``actions.unsnapshottable_host`` is
-``warn``.
+the host when the answer is no and ``actions.unsnapshottable_host`` is
+``refuse``. The default, ``warn``, logs the reasons and runs.
 
 Each failure is a sentence in :attr:`PrecheckResult.reasons`. An exception
 in a provider becomes a reason, never a crash, and the check is bounded by
@@ -101,13 +101,13 @@ def include_memory() -> bool:
 
 
 def unsnapshottable_policy() -> Literal["refuse", "warn"]:
-    """``actions.unsnapshottable_host``: refuse (the default) or warn."""
+    """``actions.unsnapshottable_host``: warn (the default) or refuse."""
     from app.settings_service import get_setting_cached_typed  # noqa: PLC0415
 
     try:
         value = str(get_setting_cached_typed("actions.unsnapshottable_host"))
     except Exception:
-        value = REFUSE
+        value = WARN
     return WARN if value == WARN else REFUSE
 
 
