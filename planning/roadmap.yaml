@@ -617,8 +617,8 @@ items:
     depends_on: []
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-012-notify-on-action-run-failure.md
     notes: "A scheduled patch run that fails silently defeats the product; the board names it a prerequisite for unattended work."
   - id: C-023
