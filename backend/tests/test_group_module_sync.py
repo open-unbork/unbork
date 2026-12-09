@@ -120,7 +120,10 @@ async def test_members_with_a_sync_in_flight_are_skipped(superuser_client, db, r
     with patch(f"{route.delay}.delay", side_effect=delay):
         resp = await superuser_client.post(route.path.format(gid=group.id))
 
-    assert (resp.status_code, resp.json()) == (201, {"triggered": 2, "skipped": 1})
+    assert (resp.status_code, resp.json()) == (
+        201,
+        {"triggered": 2, "skipped": 1, "skipped_protected": []},
+    )
     jobs = await _jobs(db, since=before)
     assert sorted(j.host_id for j in jobs) == sorted([free.id, other.id])
     assert {(j.group_id, j.module_type, j.status) for j in jobs} == {
@@ -139,7 +142,10 @@ async def test_resolver_skips_members_without_a_resolver_config(superuser_client
     with patch("app.tasks.resolver_sync.run_resolver_sync.delay", side_effect=delay):
         resp = await superuser_client.post(f"/api/resolver/groups/{group.id}/sync")
 
-    assert (resp.status_code, resp.json()) == (201, {"triggered": 0, "skipped": 3})
+    assert (resp.status_code, resp.json()) == (
+        201,
+        {"triggered": 0, "skipped": 3, "skipped_protected": []},
+    )
     assert calls == []
     assert await _jobs(db, since=before) == []
 
@@ -153,7 +159,10 @@ async def test_the_firewall_group_sync_audits_what_it_triggered(superuser_client
     with patch("app.tasks.sync.run_sync_playbook.delay", side_effect=delay):
         resp = await superuser_client.post(f"/api/sync/groups/{group.id}/sync")
 
-    assert (resp.status_code, resp.json()) == (201, {"triggered": 2, "skipped": 1})
+    assert (resp.status_code, resp.json()) == (
+        201,
+        {"triggered": 2, "skipped": 1, "skipped_protected": []},
+    )
     jobs = await _jobs(db, since=before)
     assert {(j.group_id, j.module_type, j.status) for j in jobs} == {
         (group.id, "firewall", "pending")
@@ -168,6 +177,7 @@ async def test_the_firewall_group_sync_audits_what_it_triggered(superuser_client
         "hosts": [j.host_id for j in jobs],
         "module_filter": ["firewall"],
         "trigger_kind": "per_group",
+        "skipped_protected": [],
     }
 
 
@@ -181,7 +191,10 @@ async def test_a_firewall_group_sync_that_triggers_nothing_is_not_audited(superu
     with patch("app.tasks.sync.run_sync_playbook.delay") as delay:
         resp = await superuser_client.post(f"/api/sync/groups/{group.id}/sync")
 
-    assert (resp.status_code, resp.json()) == (201, {"triggered": 0, "skipped": 1})
+    assert (resp.status_code, resp.json()) == (
+        201,
+        {"triggered": 0, "skipped": 1, "skipped_protected": []},
+    )
     delay.assert_not_called()
     assert (await db.execute(select(AuditLog).where(AuditLog.id > last_audit))).first() is None
 
@@ -226,6 +239,7 @@ async def test_the_bulk_group_sync_reports_skipped_members(superuser_client, db)
         "group_id": group.id,
         "triggered_job_ids": [j.id for j in jobs],
         "skipped_host_ids": [busy.id],
+        "skipped_protected": [],
         "module_filter": ["cron"],
     }
     assert [(j.module_type, j.module_filter) for j in jobs] == [("bulk", ["cron"])] * 2
@@ -258,7 +272,7 @@ async def test_the_package_uninstall_stages_a_sync_per_reachable_member(superuse
             f"/api/groups/{group.id}/packages/{rule.id}", params={"uninstall": "true"}
         )
 
-    assert (resp.status_code, resp.json()) == (200, {"sync_jobs": 1})
+    assert (resp.status_code, resp.json()) == (200, {"sync_jobs": 1, "skipped_protected": []})
     jobs = await _jobs(db, since=before)
     assert [(j.host_id, j.group_id, j.module_type, j.status) for j in jobs] == [
         (keyed.id, group.id, "package", "pending")
