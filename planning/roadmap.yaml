@@ -631,8 +631,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-023-password-reset-by-email.md
     notes: "Table stakes for local accounts now that roles shipped; account-recovery flow, so reviewed."
   - id: S-006
