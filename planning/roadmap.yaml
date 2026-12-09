@@ -99,8 +99,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-066-run-gate-follow-ups.md
     notes: "PR-22 to PR-25 (D-52), scheduled by D-55: must land before the first Enterprise gate (maintenance windows, E-003, stage 5)."
   - id: S-012
