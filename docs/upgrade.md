@@ -76,6 +76,27 @@ told and allowed to run.
 One exception: a fix that closes a security hole may refuse something
 that used to work, in any release. Its upgrade notes say so.
 
+### Upgrading past 2.0.0: destructive runs need a snapshot
+
+A destructive action with snapshots on is now refused for a host that
+cannot be snapshotted: no VM mapping, storage that cannot snapshot, less
+free space than `workflow.snapshot_min_free_gb`, or a Proxmox node that
+does not answer. Until now such a host logged `[snapshot] skipped` and
+ran without a rollback point. A schedule that runs a destructive action
+on bare-metal or unmapped hosts will start failing on those hosts.
+
+List the schedules this would stop, with the hosts and reasons, before
+you upgrade (from the new version, against your database):
+
+```bash
+python -m app.actions.snapshot_readiness
+```
+
+`GET /api/actions/snapshot-readiness` answers the same. For each one,
+map the hosts to their VMs, turn snapshots off for the schedule, or set
+`actions.unsnapshottable_host` to `warn` to keep the old behaviour
+everywhere.
+
 ### Upgrading to 2.0.0: the rename
 
 2.0.0 is the first release under the name unbork. Every name an operator

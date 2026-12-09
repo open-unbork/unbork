@@ -649,11 +649,40 @@ The assistant follows the same modes: it never rolls back a `never` host,
 and its automatic rollback after a fix made things worse only touches
 `auto` hosts.
 
-Destructive actions on hosts **without** a VM mapping still execute —
-you'll see a `[snapshot] skipped — host has no Proxmox VM mapping (no
-rollback available on failure)` line in the run log, and the playbook
-runs without the safety net. This is a deliberate choice: the action
-system works on bare metal too.
+#### Hosts that cannot be snapshotted
+
+Before a destructive run with snapshots on starts (and before any
+quiesce), unbork asks the hypervisor whether each host can be snapshotted
+now. A host is refused, with nothing run on it, when:
+
+- it has no VM mapping (bare metal, or a VM unbork doesn't know);
+- its VM mapping points at a Proxmox node unbork no longer has;
+- the Proxmox node does not answer;
+- the VM has no disks, or a disk is on storage that cannot snapshot it
+  (LVM, iSCSI, or a raw image on directory, NFS or CIFS storage; a
+  container on directory storage);
+- a disk's storage has less free space than **Settings › Workflows ›
+  Free space a VM's storage needs** (`workflow.snapshot_min_free_gb`,
+  default 2 GB, `0` turns this check off).
+
+A storage type unbork doesn't know is not refused: the snapshot attempt
+decides. The run log and the host run's error say why:
+
+```
+[snapshot] not possible: host has no VM mapping
+Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
+```
+
+In a group run only the refused members fail; the others run.
+`GET /api/hosts/{id}/snapshot-check` asks the same question before you
+run anything.
+
+To run a destructive action on such a host on purpose, turn **Snapshot**
+off for that run or schedule: the run then has no rollback point, and its
+log says so. To go back to the behaviour before this check for every run
+(log the reasons, run anyway), set **Settings › Actions › What a
+destructive run does with a host that cannot be snapshotted**
+(`actions.unsnapshottable_host`) to `warn`.
 
 Non-destructive actions never trigger snapshot wrapping regardless of
 VM mapping.

@@ -21,9 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import tempfile
-from pathlib import Path
 
 from app.db import with_task_engine
 from app.tasks import celery_app
@@ -70,11 +68,7 @@ async def _finish(host_run_id: int, *, revert: bool) -> dict:
     state = rp.ROLLBACK_FAILED if revert else rp.DECLINED
     owed_after: bool | None = None
     try:
-        key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
-        fd, ctx.ssh_key_path = tempfile.mkstemp(
-            dir=key_dir, prefix="unbork-rollback-", suffix=".key"
-        )
-        os.close(fd)
+        ctx.ssh_key_path = ah._key_tempfile("unbork-rollback-")
         loaded = await _load(ctx, host_run_id)
         if loaded is None:
             ah._log_step(ctx, "[rollback] ERROR: the host or its SSH key is gone")

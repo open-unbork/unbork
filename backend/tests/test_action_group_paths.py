@@ -20,6 +20,7 @@ from sqlalchemy import select
 from app.actions.registry import ACTION_REGISTRY
 from app.models.action_run import ActionHostRun, ActionRun
 from tests.conftest import create_group, create_host, create_ssh_key
+from tests.snapshot_capable import SnapshotCapable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -101,7 +102,7 @@ async def _seed_vm_mapping(db, host_id: int, node_id: int, vmid: int) -> None:
     await db.flush()
 
 
-class _FakeProxmoxClient:
+class _FakeProxmoxClient(SnapshotCapable):
     def __init__(self, fail_vmids=()):
         self.fail_vmids = set(fail_vmids)
         self.created: list[int] = []

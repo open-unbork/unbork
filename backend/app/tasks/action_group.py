@@ -719,6 +719,12 @@ async def _run_envelope(
             "host_status running",
         )
 
+    host_ctxs = await _precheck_phase(spec, host_ctxs, channel, redis_client)
+    if not host_ctxs:
+        # Every member was refused: the playbook never starts.
+        await _aggregate_and_finalise(action_run_id, channel, redis_client)
+        return
+
     host_ctxs = await _quiesce_phase(
         spec, host_ctxs, private_data_dir, channel, redis_client, quiesce
     )
@@ -986,6 +992,66 @@ def _run_group_side_playbook(
         members, getattr(runner, "events", None) or [], status, rc
     )
     return runner, output, outcomes
+
+
+async def _precheck_phase(
+    spec: _GroupRunSpec,
+    host_ctxs: list[_HostCtx],
+    channel: str,
+    redis_client: Any,
+) -> list[_HostCtx]:
+    """Refuse the members that cannot be snapshotted (C-005). Returns the rest.
+
+    Only for a destructive run with snapshots on that is not a dry run,
+    before the quiesce, so a refused member is never closed or touched. The
+    members are checked in parallel. A refused member is marked failed with
+    the reason and dropped from the inventory, as a snapshot failure is. With
+    ``actions.unsnapshottable_host=warn`` the reasons are logged and every
+    member stays, as before the check.
+    """
+    from app.actions.validation import DRY_RUN_PARAM  # noqa: PLC0415
+    from app.snapshots import precheck  # noqa: PLC0415
+
+    if not (spec.destructive and spec.snapshot_enabled) or spec.parameters.get(
+        DRY_RUN_PARAM, False
+    ):
+        return host_ctxs
+
+    resolved = await _resolve_members(host_ctxs)
+
+    async def _check(ctx: _HostCtx) -> precheck.PrecheckResult:
+        found = resolved.get(ctx.host_id)
+        if isinstance(found, str):
+            return precheck.PrecheckResult(ok=False, reasons=(found,))
+        if found is None:
+            return await precheck.check_vm(None, None)
+        return await precheck.check_vm(*found)
+
+    results = await asyncio.gather(*(_check(c) for c in host_ctxs))
+    warn = precheck.unsnapshottable_policy() == precheck.WARN
+    refused: list[_HostCtx] = []
+    for ctx, result in zip(host_ctxs, results, strict=True):
+        if result.ok:
+            continue
+        if warn:
+            ctx.step_log.append(
+                f"[snapshot] not possible: {result.describe()} "
+                "(actions.unsnapshottable_host=warn: running without a rollback point)"
+            )
+            continue
+        ctx.step_log.append(f"[snapshot] not possible: {result.describe()}")
+        ctx.snapshot_error = precheck.refusal(ctx.hostname, result)
+        refused.append(ctx)
+    if not refused:
+        return host_ctxs
+    _publish_global(
+        redis_client,
+        channel,
+        f"[group] {len(refused)} member(s) refused: no snapshot is possible\n",
+    )
+    await _fail_members(refused, channel, redis_client)
+    refused_ids = {c.host_run_id for c in refused}
+    return [c for c in host_ctxs if c.host_run_id not in refused_ids]
 
 
 async def _quiesce_phase(

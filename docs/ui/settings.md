@@ -83,6 +83,7 @@ Two of them cover what comes *in* to unbork:
 
 | Setting | Key | Default | Range | Description |
 |---------|-----|---------|-------|-------------|
+| Hosts that cannot be snapshotted | `actions.unsnapshottable_host` | `refuse` | `refuse` / `warn` | What a destructive run with snapshots on does with a host that cannot be snapshotted (no VM mapping, storage that cannot snapshot, too little free space, a hypervisor that does not answer). `refuse` fails that host before its playbook starts; `warn` logs the reasons and runs it without a rollback point, as before this setting existed. See [Hosts that cannot be snapshotted](actions.md#hosts-that-cannot-be-snapshotted). |
 | Preflight reachability check | `actions.preflight_enabled` | `1` (on) | `0` / `1` | When enabled, every per-host action run first performs a bounded SSH liveness probe. A genuinely unreachable host fails in ~25 s with a clear `host unreachable (preflight)` error instead of tying up a worker for the full playbook timeout. Set to `0` to disable if the probe is too aggressive for flaky hosts. |
 
 ### Scheduling
@@ -96,6 +97,7 @@ Two of them cover what comes *in* to unbork:
 | Setting | Key | Default | Range | Description |
 |---------|-----|---------|-------|-------------|
 | Snapshot Max Age | `workflow.snapshot_max_age_hours` | `24` | 1 – 168 hours | A pre-run snapshot that is still on its VM after its action run (a failed host whose snapshot was kept, or a delete that failed) is removed by the hourly cleanup once it is this many hours old. A successful run deletes its own snapshot straight away. |
+| Snapshot Free Space | `workflow.snapshot_min_free_gb` | `2` | 0 – 10240 GB | Before a destructive run with snapshots on, each VM disk's storage must have at least this much free space, or the host is refused before anything runs on it (see [Hosts that cannot be snapshotted](actions.md#hosts-that-cannot-be-snapshotted)). Thin storage gives no estimate of a snapshot's size, so this is a floor, not a guarantee. `0` turns the space check off. |
 | Locked VM Wait | `workflow.snapshot_lock_wait_minutes` | `30` | 0 – 240 minutes | How long the pre-run snapshot of a destructive action keeps retrying (every 30 seconds) while Proxmox reports the VM as locked, usually by a running backup. Each wait is logged in the run output; if the lock is still held after this long, that host fails before anything runs on it. `0` fails on the first lock. The wait is added to the action's time budget. |
 
 ### Alert intake

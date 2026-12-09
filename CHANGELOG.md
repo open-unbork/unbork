@@ -21,6 +21,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- A destructive action with snapshots on is refused for a host that
+  cannot be snapshotted (no VM mapping, unsupported storage, too little
+  free space). Set `actions.unsnapshottable_host` to `warn` for the old
+  behaviour. `python -m app.actions.snapshot_readiness` lists the
+  enabled schedules this would stop; see the upgrade guide.
 - Snapshots, rollbacks and snapshot cleanup go through a provider
   interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
   is unchanged. Extension API 1.8 adds `register_snapshot_provider`.

@@ -543,6 +543,46 @@ async def get_host_dependents_endpoint(
     }
 
 
+class SnapshotCheckResponse(BaseModel):
+    """Whether a destructive run could snapshot this host now."""
+
+    ok: bool
+    reasons: list[str]
+    provider: str | None = None
+    free_bytes: int | None = None
+    can_include_ram: bool = False
+
+
+#: Seconds the snapshot check waits for the hypervisor.
+SNAPSHOT_CHECK_TIMEOUT = 10.0
+
+
+@router.get("/{host_id}/snapshot-check", response_model=SnapshotCheckResponse)
+async def snapshot_check(
+    host_id: int,
+    _: User = Depends(require("hosts.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ask the host's snapshot provider whether it can snapshot the host now.
+
+    The same check a destructive run makes before it starts (C-005). It
+    makes live calls to the hypervisor, bounded to ten seconds; a timeout is
+    reported as a reason.
+    """
+    from app.snapshots.precheck import check_snapshot_possible  # noqa: PLC0415
+
+    if (await db.execute(select(Host.id).where(Host.id == host_id))).scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Host not found")
+    result = await check_snapshot_possible(db, host_id, timeout=SNAPSHOT_CHECK_TIMEOUT)
+    return SnapshotCheckResponse(
+        ok=result.ok,
+        reasons=list(result.reasons),
+        provider=result.provider_kind,
+        free_bytes=result.free_bytes,
+        can_include_ram=result.can_include_ram,
+    )
+
+
 @router.delete("/{host_id}", status_code=204)
 async def delete_host(
     host_id: int,

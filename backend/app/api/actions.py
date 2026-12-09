@@ -22,6 +22,7 @@ from app.auth.permissions import (
     require_on,
     row_scope,
     visible_filter,
+    visible_host_ids,
 )
 from app.db import get_db
 from app.grafana.models import GrafanaInstance
@@ -102,6 +103,27 @@ async def list_actions(
 ):
     """Return all registered actions from the catalog."""
     return [_definition_to_out(defn) for defn in ACTION_REGISTRY.values()]
+
+
+@router.get("/snapshot-readiness")
+async def snapshot_readiness(
+    user: User = Depends(require("actions.run", scope=anywhere)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Enabled schedules the snapshot pre-check would refuse, by host (C-005).
+
+    Each enabled schedule of a destructive action with snapshots on, and
+    those of its target hosts that cannot be snapshotted now, with the
+    reasons. Only hosts the user may see are checked. ``python -m
+    app.actions.snapshot_readiness`` prints the same list.
+    """
+    from dataclasses import asdict  # noqa: PLC0415
+
+    from app.actions.snapshot_readiness import blocked_schedules  # noqa: PLC0415
+    from app.snapshots.precheck import unsnapshottable_policy  # noqa: PLC0415
+
+    found = await blocked_schedules(db, host_ids=await visible_host_ids(user))
+    return {"policy": unsnapshottable_policy(), "schedules": [asdict(f) for f in found]}
 
 
 @router.post("/refresh")

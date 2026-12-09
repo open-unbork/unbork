@@ -30,6 +30,7 @@ from app.actions.registry import ACTION_REGISTRY
 from app.models.action_run import ActionHostRun, ActionRun
 from app.tasks.action_orchestrator import _run_action_async
 from tests.conftest import create_group, create_host, create_ssh_key
+from tests.snapshot_capable import SnapshotCapable, warn_on_unsnapshottable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -148,6 +149,7 @@ async def test_orchestrator_routes_group_target_with_supports_host_false(db, fak
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("unsnapshottable_warn")
 async def test_group_task_creates_one_host_run_per_member(db, fake_redis):
     """The group task creates exactly N ActionHostRun rows (N = group
     members), each anchored to the real host — no driver anchor."""
@@ -222,6 +224,7 @@ async def test_group_task_creates_one_host_run_per_member(db, fake_redis):
         assert hr.status == "succeeded"
 
 
+@pytest.mark.usefixtures("unsnapshottable_warn")
 async def test_group_task_routes_per_host_failures_from_events(db, fake_redis):
     """Per-host failure events from ansible-runner are routed back to
     the matching ActionHostRun row, leaving a partial run."""
@@ -387,7 +390,7 @@ def _runner_mixed(succeeded: list[str], failed: list[str]):
     return runner
 
 
-class _FakeProxmoxClient:
+class _FakeProxmoxClient(SnapshotCapable):
     """Stand-in for ProxmoxClient used to assert snapshot/rollback/cleanup
     calls without going over the network."""
 
@@ -415,6 +418,14 @@ class _FakeProxmoxClient:
 
     async def wait_for_task(self, *args, **kwargs):  # noqa: ARG002
         return None
+
+
+@pytest.fixture
+def unsnapshottable_warn():
+    """The behaviour from before the snapshot pre-check: these tests' members
+    have no VM mapping, and their subject is not the refusal."""
+    with warn_on_unsnapshottable():
+        yield
 
 
 @pytest.fixture
@@ -525,6 +536,7 @@ async def test_snapshot_taken_per_member_with_vm_mapping(
     assert run_after.status == "succeeded"
 
 
+@pytest.mark.usefixtures("unsnapshottable_warn")
 async def test_hosts_without_vm_mapping_skip_snapshot_silently(
     db, fake_redis, fake_proxmox, fake_verify_pass
 ):
@@ -769,6 +781,7 @@ async def test_all_succeed_aggregates_to_succeeded_and_deletes_snapshots(
     assert run_after.status == "succeeded"
 
 
+@pytest.mark.usefixtures("unsnapshottable_warn")
 async def test_aggregate_partial_when_mix_of_success_and_failure(db, fake_redis, fake_proxmox):
     """Mixed per-host outcomes must aggregate to ``partial`` at the
     ActionRun level (matches per-host fan-out behaviour)."""

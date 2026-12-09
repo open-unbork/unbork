@@ -166,6 +166,33 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
             "against the run's time budget, which grows by the same amount."
         ),
     },
+    "workflow.snapshot_min_free_gb": {
+        "type": "int",
+        "default": 2,
+        "min": 0,
+        "max": 10240,
+        "description": "Free space a VM's storage needs before a destructive run snapshots it",
+        "help": (
+            "Before a destructive action with snapshots on, unbork asks the hypervisor whether "
+            "each VM can be snapshotted. A disk storage with less free space than this many GB "
+            "refuses the host, with the reason in the run, before anything runs on it. Thin "
+            "storage gives no estimate of a snapshot's size, so this is a floor, not a "
+            "guarantee. 0 turns the space check off."
+        ),
+    },
+    "actions.unsnapshottable_host": {
+        "type": "string",
+        "default": "refuse",
+        "choices": ["refuse", "warn"],
+        "description": "What a destructive run does with a host that cannot be snapshotted",
+        "help": (
+            "refuse: a destructive action with snapshots on fails for a host with no VM "
+            "mapping, storage that cannot snapshot, too little free space or a hypervisor "
+            "that does not answer, before its playbook starts. warn: the reasons are logged "
+            "and the run goes ahead without a rollback point, as before this setting existed. "
+            "To run one action without a snapshot on purpose, turn snapshots off for that run."
+        ),
+    },
     TIMEZONE_SETTING: {
         "type": "string",
         "default": "UTC",

@@ -278,6 +278,9 @@ class _Envelope:
     provider: Any = None
     vm: Any = None
     include_ram: bool = False
+    #: Why the host's machine could not be resolved (a mapping whose
+    #: hypervisor is no longer configured), for the pre-check to report.
+    resolve_error: str | None = None
 
     @property
     def can_snapshot(self) -> bool:
@@ -673,14 +676,18 @@ async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
       failure instead of reverted).
     """
     from app.db import task_session
-    from app.snapshots import provider_for
+    from app.snapshots import SnapshotError, provider_for
 
     env = _Envelope()
     if not (spec.destructive and spec.snapshot_enabled):
         return env
 
-    async with task_session() as db:
-        found = await provider_for(db, spec.host_id)
+    try:
+        async with task_session() as db:
+            found = await provider_for(db, spec.host_id)
+    except SnapshotError as exc:
+        env.resolve_error = str(exc)
+        return env
     if found is None:
         return env
     env.provider, env.vm = found
@@ -706,6 +713,14 @@ def _write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
         if not private_key_text.endswith("\n"):
             fh.write("\n")
     os.chmod(ssh_key_path, 0o600)
+
+
+def _key_tempfile(prefix: str) -> str:
+    """An empty file for a private key, on tmpfs when there is one."""
+    key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
+    fd, path = tempfile.mkstemp(dir=key_dir, prefix=prefix, suffix=".key")
+    os.close(fd)
+    return path
 
 
 async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool:
@@ -736,6 +751,44 @@ async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool
         return False
     _log_step(ctx, "[preflight] host reachable")
     return True
+
+
+async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
+    """Refuse a destructive run on a host that cannot be snapshotted (C-005).
+
+    Asked only when the run will snapshot (destructive, snapshots on, not a
+    dry run), after preflight and before the quiesce and Phase A, so a
+    refusal costs nothing. With ``actions.unsnapshottable_host=warn`` the
+    reasons are logged and the run goes on as it did before the check.
+    Returns False when the run was refused and has ended.
+    """
+    from app.snapshots import precheck  # noqa: PLC0415
+
+    if env.resolve_error is not None:
+        result = precheck.PrecheckResult(ok=False, reasons=(env.resolve_error,))
+    elif env.can_snapshot:
+        result = await precheck.check_vm(*env.provider_and_vm(spec.host_id))
+    else:
+        result = await precheck.check_vm(None, None)
+    if result.ok:
+        return True
+    if precheck.unsnapshottable_policy() == precheck.WARN:
+        _log_step(
+            ctx,
+            f"[snapshot] not possible: {result.describe()} "
+            "(actions.unsnapshottable_host=warn: running without a rollback point)",
+        )
+        if env.can_snapshot and env.resolve_error is None:
+            # A mapped VM the check refused: the attempt in Phase A decides,
+            # as it did before the check.
+            return True
+        env.provider = env.vm = env.client = None
+        return True
+    _log_step(ctx, f"[snapshot] not possible: {result.describe()}")
+    await _finish_early(
+        ctx, "failed", error=precheck.refusal(spec.host_hostname, result), include_output=True
+    )
+    return False
 
 
 async def _build_inventory(
@@ -818,9 +871,9 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
                 "[snapshot] skipped — snapshot_enabled=false (no rollback available on failure)",
             )
         elif spec.destructive:
-            # Destructive action but no Proxmox VM mapping — snapshot-wrap is
-            # skipped. Surface this in the log so users know no rollback is
-            # possible for this run.
+            # Only reached with actions.unsnapshottable_host=warn: the
+            # pre-check refuses this host otherwise. Surface it in the log so
+            # users know no rollback is possible for this run.
             _log_step(
                 ctx,
                 "[snapshot] skipped — host has no Proxmox VM mapping "
@@ -1755,9 +1808,7 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         # FileNotFoundError before the try was entered: private_data_dir
         # leaked, the ActionHostRun stayed "queued" forever, and dispatch-next
         # never fired — wedging that host's queue.
-        key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
-        fd, ssh_key_path = tempfile.mkstemp(dir=key_dir, prefix="unbork-action-", suffix=".key")
-        os.close(fd)
+        ssh_key_path = _key_tempfile("unbork-action-")
         ctx.ssh_key_path = ssh_key_path
 
         if await _cancelled_before_start(ctx):
@@ -1784,6 +1835,14 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         timeout = effective_playbook_timeout(spec.playbook_timeout)
 
         _publish_status(ctx, "running", host_id=spec.host_id)
+
+        if (
+            spec.destructive
+            and spec.snapshot_enabled
+            and not dry_run
+            and not await _snapshot_precheck_ok(ctx, spec, env)
+        ):
+            return
 
         if _should_quiesce(spec, env, dry_run=dry_run):
             quiesce_error = _phase_q_quiesce(

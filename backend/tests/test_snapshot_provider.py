@@ -28,6 +28,7 @@ from app.snapshots import (
     unregister_snapshot_provider,
 )
 from tests.conftest import create_group, create_host, create_ssh_key
+from tests.snapshot_capable import warn_on_unsnapshottable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -207,8 +208,15 @@ class TestTheHostExecutor:
         assert f"[snapshot] created {name} on fake/" in hr.output
         assert f"[cleanup] snapshot {name} deleted after rollback" in hr.output
 
-    async def test_with_no_provider_the_old_line_is_logged(self, db):
+    async def test_with_no_provider_the_run_is_refused(self, db):
         _host, hr = await self._run(db, succeed=True)
+        assert hr.status == "failed"
+        assert "[snapshot] not possible: host has no VM mapping" in (hr.output or "")
+        assert hr.snapshot_name is None
+
+    async def test_with_no_provider_and_warn_the_old_line_is_logged(self, db):
+        with warn_on_unsnapshottable():
+            _host, hr = await self._run(db, succeed=True)
         assert "no Proxmox VM mapping" in (hr.output or "")
         assert hr.snapshot_name is None
 
