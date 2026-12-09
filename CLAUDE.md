@@ -411,7 +411,8 @@ core would meet a revision it cannot locate and refuse to start.
 
 The contract (`PLUGIN_API`, whose comment lists each version) is the
 permission hooks above, three directory sign-in hooks and the hooks listed
-after them, none of which Community uses itself:
+after them. Community uses only one itself: it registers its Proxmox
+snapshot provider through `register_snapshot_provider` (1.8).
 
 - `app/auth/external.py`: `register_login_provider_source()` puts buttons
   on the login page through the public `GET /api/auth/providers`

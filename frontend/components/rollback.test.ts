@@ -3,7 +3,7 @@ import { formatDuration } from "./rollback"
 import { hostRunTone, hostRunWord } from "@/lib/host-overview"
 
 describe("formatDuration", () => {
-  it("reads like the run log", () => {
+  it("gives hours and minutes", () => {
     expect(formatDuration(0)).toBe("0s")
     expect(formatDuration(59)).toBe("59s")
     expect(formatDuration(872)).toBe("14m32s")

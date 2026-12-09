@@ -33,7 +33,7 @@ Format each entry as:
       Low). If reproduced from a specific scenario, note it. Group
       related bugs under the same severity heading.
 
-ID counter as of last housekeeping pass: `BUG-179`, `SEC-51`,
+ID counter as of last housekeeping pass: `BUG-182`, `SEC-51`,
 `TYPE-03`, `DEAD-01`. Pick the next number in the relevant series
 when filing a new entry. (`BUG-127` to `BUG-133` are taken on the
 PR #270 branch, not yet on `dev`. `BUG-168` to `BUG-171` were filed
@@ -122,6 +122,42 @@ what stage 4 of the roadmap changed. None is fixed here.
       the problem for a running VM, and the run log says so; the
       guest-agent check is still missing. Severity Medium (not stated on
       the board).
+
+---
+
+## Open — 2026-12-09 found in the stage 4 review
+
+Filed by the stage 4 review (`planning/reviews/stage-4.md`). Traced by
+reading; none is reproduced.
+
+### Medium
+
+- [ ] **BUG-181** `backend/app/tasks/action_rollback.py:39` — a declined
+      rollback's unquiesce runs without claiming the host
+
+      `run_declined_rollback` runs the action's unquiesce playbook as soon
+      as a person declines, without taking the host through the per-host
+      queue, so it can overlap a sync or action already running there.
+      Medium. Fix direction: claim the host like any op (or queue the
+      unquiesce as a pending op) before running the playbook.
+
+### Low
+
+- [ ] **BUG-180** `backend/app/api/discovery.py:202` — hosts added by
+      discovery bulk-add write no `host_created` audit row
+
+      C-065 audits host create, edit and delete everywhere else and left
+      discovery out of scope, asking for the gap to be filed. Low. Fix
+      direction: one `log_action("host_created", ...)` per added host.
+
+- [ ] **BUG-182** `backend/app/tasks/action_rollback.py:_finish` — a
+      confirmed rollback records `rollback_failed` without trying when the
+      host's SSH key is gone
+
+      `_load` returns `None` without a key, so the revert, which goes
+      through the snapshot provider and needs no SSH, is never attempted,
+      and the operator is told it failed. Low. Fix direction: revert
+      without the key and skip only the SSH wait and the unquiesce.
 
 ---
 

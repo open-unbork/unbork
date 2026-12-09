@@ -9,13 +9,14 @@ import type { AuthErrorInfo } from "@/lib/auth-errors"
 import { API_BASE } from "@/lib/api"
 
 export const LINK_INVALID = "This link is no longer valid. Ask for a new one."
+const LINK_INVALID_TITLE = "Link expired or used"
 
 /** What the reset endpoint's 400 means. fastapi-users answers a bad or
  *  used token with the bare code, and a refused password with
  *  `{code, reason}` where `reason` is the password policy's own sentence. */
 export function classifyResetError(status: number | null, detail: unknown): AuthErrorInfo {
   if (status === 400 && detail === "RESET_PASSWORD_BAD_TOKEN") {
-    return { kind: "reset", title: "Link expired or used", body: LINK_INVALID, fieldLevel: false }
+    return { kind: "reset", title: LINK_INVALID_TITLE, body: LINK_INVALID, fieldLevel: false }
   }
   const reason = (detail as { reason?: unknown } | null)?.reason
   if (status === 400 && typeof reason === "string") {
@@ -23,6 +24,14 @@ export function classifyResetError(status: number | null, detail: unknown): Auth
   }
   if (status === 429) {
     return { kind: "reset", title: "Too many attempts", body: "Wait a minute and try again.", fieldLevel: false }
+  }
+  if (status !== null) {
+    return {
+      kind: "server",
+      title: "Could not reset the password",
+      body: `The server answered ${status}. Try again in a moment.`,
+      fieldLevel: false,
+    }
   }
   return {
     kind: "network",
@@ -147,7 +156,7 @@ export function ResetPasswordForm() {
           </button>
         </form>
 
-        {error?.body === LINK_INVALID && (
+        {error?.title === LINK_INVALID_TITLE && (
           <Link href="/forgot-password" className="text-center text-[12px] text-text-2">
             Ask for a new link
           </Link>

@@ -1088,9 +1088,16 @@ async def roll_back_automatically(
     host = await db.get(Host, event.host_id)
     mode = effective_rollback_mode(host) if host is not None else RollbackMode.auto
     if mode is not RollbackMode.auto:
+        # Only confirm can be rolled back from the session page; never is
+        # refused there too, so it is pointed at the hypervisor instead.
+        how = (
+            "Roll it back from the session page if you want to."
+            if mode is RollbackMode.confirm
+            else "Restore its snapshot in the hypervisor by hand if you need to."
+        )
         return await refused(
             f"{host.hostname} has rollback_mode={mode.value}, so it is not rolled back "
-            f"automatically. Roll it back from the session page if you want to."
+            f"automatically. {how}"
         )
 
     try:

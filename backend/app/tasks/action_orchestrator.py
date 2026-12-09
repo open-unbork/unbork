@@ -454,7 +454,13 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
             # protected since, the per-host claim fails it.
             host_run_ids = await _skip_protected_members(db, host_run_ids)
             if not host_run_ids:
-                run.status = "succeeded"
+                # Every member became protected after the API let the run
+                # in. The API answers this case 409; ending "succeeded"
+                # here said the action ran when nothing did.
+                from app.sync.protection import ALL_MEMBERS_PROTECTED_DETAIL
+
+                run.status = "failed"
+                run.error_message = ALL_MEMBERS_PROTECTED_DETAIL
                 run.finished_at = datetime.now(UTC)
                 run.orchestrator_id = None
                 run.heartbeat_at = None

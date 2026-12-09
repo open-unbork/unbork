@@ -705,10 +705,10 @@ A snapshot that holds memory is logged as
 
 #### Rollback mode: hosts that hold data
 
-Step 5 throws away everything written on the host since the snapshot. On a
+Step 6 throws away everything written on the host since the snapshot. On a
 host that holds data (a database, a mail store, a file share) that may be
 worse than the failed upgrade. Each host therefore has a **rollback mode**,
-set on its Overview tab (see [Hosts](hosts.md#rollback-policy)):
+set in the host's edit dialog and shown on its Overview tab (see [Hosts](hosts.md#rollback-policy)):
 
 | Mode | A failed destructive run… |
 |------|---------------------------|

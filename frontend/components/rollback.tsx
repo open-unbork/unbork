@@ -2,12 +2,12 @@
 
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { Banner, Confirm, Tag } from "@/components/ld"
 import { apiFetch, ApiError } from "@/lib/api"
 import { useCan } from "@/lib/auth"
 import { shortAgo } from "@/lib/fleet"
+import { showError, showSuccess } from "@/lib/toast"
 import { formatTimestamp } from "@/lib/utils"
 import type { ActionHostRun, Host, RollbackMode } from "@/lib/types"
 
@@ -77,12 +77,12 @@ export function HostRollbackState({ runId, hr, multiHost }: { runId: number; hr:
   const decide = useMutation({
     mutationFn: (confirm: boolean) => apiFetch(path, { method: confirm ? "POST" : "DELETE" }),
     onSuccess: (_data, confirm) => {
-      toast.success(confirm ? `Rolling ${name} back. It restarts, which takes a few minutes.` : `${name} keeps its current state; the snapshot stays.`)
+      showSuccess(confirm ? `Rolling ${name} back. It restarts, which takes a few minutes.` : `${name} keeps its current state; the snapshot stays.`)
     },
     onError: (err: unknown) => {
       // A refusal says exactly why (another operation holds the host, the
-      // state moved on), so it is passed on verbatim.
-      toast.error(err instanceof ApiError || err instanceof Error ? err.message : "Could not do that")
+      // state moved on), so it is passed on verbatim, and stays until read.
+      showError(err instanceof ApiError || err instanceof Error ? err.message : "Could not do that")
     },
     onSettled: () => {
       setAsking(false)
@@ -140,7 +140,7 @@ export function HostRollbackState({ runId, hr, multiHost }: { runId: number; hr:
     case "kept":
       return (
         <Banner>
-          {prefix}Not rolled back (rollback mode Never). Snapshot <span className="mono">{hr.snapshot_name}</span> is kept: restore it in the hypervisor by hand if you need to.
+          {prefix}Not rolled back. Snapshot <span className="mono">{hr.snapshot_name}</span> is kept: restore it in the hypervisor by hand if you need to.
         </Banner>
       )
     case "declined":

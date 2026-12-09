@@ -213,3 +213,22 @@ async def test_group_dispatch_of_an_empty_group_sizes_limits_for_one_member(db, 
         )
     ]
     assert (await _reload(db, run_id)).status == "queued"
+
+
+async def test_a_group_of_only_protected_members_fails_with_the_reason(db, sent):
+    """Stage 4 review: every member protected after the API let the run in.
+    The API answers that case 409; the run must not end "succeeded"."""
+    from app.sync.protection import ALL_MEMBERS_PROTECTED_DETAIL
+
+    group = await create_group(db)
+    host = await create_host(db, group_ids=[group.id])
+    host.protected = True
+    await db.commit()
+    run_id = await _run_row(db, group_id=group.id, target_kind="group", target_label="g")
+
+    await _run_action_async(run_id)
+
+    run = await _reload(db, run_id)
+    assert (run.status, run.error_message) == ("failed", ALL_MEMBERS_PROTECTED_DETAIL)
+    assert [hr.status for hr in await _host_rows(db, run_id)] == ["skipped"]
+    assert sent == []

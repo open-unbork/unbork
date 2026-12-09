@@ -1637,8 +1637,12 @@ async def _resolve_members(host_ctxs: list[_HostCtx]) -> dict[int, tuple[Any, An
         for ctx in host_ctxs:
             try:
                 found = await provider_for(db, ctx.host_id)
-            except SnapshotError:
-                resolved[ctx.host_id] = "VM mapping references missing Proxmox node"
+            except SnapshotError as exc:
+                # The provider's own reason, as the per-host path keeps it:
+                # an extension's provider says something other than Proxmox.
+                resolved[ctx.host_id] = (
+                    str(exc) or "the snapshot provider could not resolve the host"
+                )
                 continue
             if found is not None:
                 resolved[ctx.host_id] = found
