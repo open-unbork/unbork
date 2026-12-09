@@ -282,7 +282,13 @@ export default function ProxmoxSettingsPage() {
           }}
           footer={
             <>
-              <span className="tt mr-auto">an API token with VM.Snapshot and VM.Audit is enough</span>
+              {/* The full list and why each is needed: docs/ui/settings.md, "API token privileges". */}
+              <span className="tt mr-auto">
+                token needs PVEVMAdmin + PVEDatastoreUser, or{" "}
+                <a className="underline hover:text-text-2" href="https://open-unbork.github.io/unbork/ui/settings/#api-token-privileges" target="_blank" rel="noreferrer">
+                  these privileges
+                </a>
+              </span>
               <button type="button" className="btn" onClick={closeDialog}>
                 Cancel
               </button>

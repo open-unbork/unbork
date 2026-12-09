@@ -304,6 +304,31 @@ Two actions sit in the head:
   sessions' `unbork-ai-` snapshots are left to their own retention
   setting by both.
 
+### API token privileges
+
+The token a node is added with needs these Proxmox privileges, on `/` or
+on every VM and storage unbork works with:
+
+| Privilege | What unbork does with it |
+|---|---|
+| `VM.Audit` | Reads a VM's configuration and status. |
+| `VM.GuestAgent.Audit` | Asks the guest agent for a VM's addresses, which is how **Discover VM mappings** finds the VM behind a host. |
+| `VM.Snapshot` | Takes and deletes the snapshot before a destructive action or an assistant change. |
+| `VM.Snapshot.Rollback` | Rolls a VM back to that snapshot. |
+| `VM.PowerMgmt` | Starts a VM that a rollback left stopped. |
+| `Datastore.Audit` | Reads the storage behind a VM's disks: whether it can snapshot, and how much space is free. |
+
+The built-in roles `PVEVMAdmin` and `PVEDatastoreUser` cover them all:
+
+```bash
+pveum acl modify / --tokens 'root@pam!unbork' --roles PVEVMAdmin,PVEDatastoreUser
+```
+
+Without `Datastore.Audit` Proxmox lists no storage, so the check before a
+destructive run cannot judge whether the storage can snapshot or has
+enough room. It lets the run go on and says so in the run log:
+`[snapshot] note: storage … not checked`.
+
 ### TLS verification
 
 Each node has two TLS settings that together decide how unbork validates

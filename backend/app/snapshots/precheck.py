@@ -60,6 +60,24 @@ class PrecheckResult:
         """The reasons as one clause: ``a; b``."""
         return "; ".join(self.reasons) or "no reason given"
 
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What the check could not judge, for the run log of an allowed run.
+
+        A storage the provider did not describe is let through, so a token
+        that cannot see storage (Proxmox without ``Datastore.Audit``) used
+        to skip the storage and free-space checks without a word.
+        """
+        details = self.capabilities.details if self.capabilities else None
+        unknown = (details or {}).get("unknown_storage") or ()
+        if not unknown:
+            return ()
+        return (
+            f"storage {', '.join(unknown)} not checked: unbork cannot tell whether it "
+            "can snapshot or how much space is free there (a Proxmox API token "
+            "without Datastore.Audit sees no storage)",
+        )
+
 
 def min_free_bytes() -> int:
     """``workflow.snapshot_min_free_gb`` in bytes; 0 turns the space check off."""

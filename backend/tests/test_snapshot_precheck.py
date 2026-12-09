@@ -139,6 +139,23 @@ class TestTheProxmoxCheck:
         assert result.ok
         assert result.capabilities.details["unknown_storage"] == ["fancy (newfs)"]
 
+    async def test_a_token_that_sees_no_storage_is_let_through_with_a_note(self):
+        """Proxmox answers an empty storage list to a token without
+        Datastore.Audit. The run goes on, but the log must say the storage
+        and free-space checks were not made (stage 4 review, on a real node)."""
+        result = await _check(_Pve(config={"scsi0": "zfs-vm:vm-801-disk-0"}, storage=[]))
+        assert result.ok
+        (note,) = result.notes
+        assert note.startswith("storage zfs-vm (type not reported) not checked")
+        assert "Datastore.Audit" in note
+
+    async def test_a_known_storage_has_no_note(self):
+        result = await _check(
+            _Pve(storage=[{"storage": "local-lvm", "type": "lvmthin", "avail": 50 * GB}])
+        )
+        assert result.ok
+        assert result.notes == ()
+
     async def test_free_space_under_the_floor(self):
         result = await _check(
             _Pve(storage=[{"storage": "local-lvm", "type": "lvmthin", "avail": GB}])

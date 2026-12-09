@@ -790,6 +790,8 @@ async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) ->
     else:
         result = await precheck.check_vm(None, None)
     if result.ok:
+        for note in result.notes:
+            _log_step(ctx, f"[snapshot] note: {note}")
         return True
     if precheck.unsnapshottable_policy() == precheck.WARN:
         _log_step(

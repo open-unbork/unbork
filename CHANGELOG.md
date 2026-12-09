@@ -56,6 +56,12 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Fixed
 
+- The Add Proxmox node dialog said a token with VM.Snapshot and VM.Audit
+  was enough. Finding a VM, rolling back and reading storage need more;
+  the dialog now names the roles, and the settings guide lists every
+  privilege and why. A token that cannot see a VM's storage no longer
+  skips the storage and free-space checks in silence: the run log says
+  `[snapshot] note: storage … not checked`.
 - A Proxmox task that finishes with warnings (`WARNINGS: 1`, such as a
   `qmstart` warning about an EFI disk without the 2023 Microsoft
   certificates) counts as done. A rollback that restored and started the VM

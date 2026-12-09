@@ -1055,6 +1055,7 @@ async def _precheck_phase(
     refused: list[_HostCtx] = []
     for ctx, result in zip(host_ctxs, results, strict=True):
         if result.ok:
+            ctx.step_log.extend(f"[snapshot] note: {note}" for note in result.notes)
             continue
         if warn:
             ctx.step_log.append(
