@@ -533,10 +533,10 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/S-003-snapshot-provider-interface-with-proxmox-as-the.md
-    notes: "Snapshot calls are spread over three executors today; C-005 and every other snapshot source want one interface. Behaviour must not change."
+    notes: "Snapshot calls are spread over three executors today; C-005 and every other snapshot source want one interface. Behaviour must not change. Stage 4: built; snapshot_cleanup.py keeps its _request call (its unchanged test fakes only _request)."
   - id: C-005
     title: "Check that a snapshot is possible before a destructive run"
     edition: community
