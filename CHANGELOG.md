@@ -12,6 +12,12 @@ The format follows [Keep a Changelog]; unbork follows
 
 - Creating, editing and deleting a host is recorded in the audit log
   (`host_created`, `host_updated`, `host_deleted`).
+- Hosts can be marked stateful and given a rollback mode (auto, confirm,
+  never). A failed destructive run no longer reverts a stateful host on its
+  own: it keeps the snapshot and waits for someone to confirm or decline
+  the rollback on the run page. A run that quiesced the host still rolls
+  back automatically; a quiesced host awaiting confirmation stays closed
+  until then.
 
 ### Changed
 

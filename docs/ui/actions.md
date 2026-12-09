@@ -610,6 +610,45 @@ lock to clear …` line. If the lock hasn't cleared after
 **Settings › Workflows › Minutes to wait for a locked VM** (default 30,
 `0` turns the wait off), that host fails before anything runs on it.
 
+#### Rollback mode: hosts that hold data
+
+Step 5 throws away everything written on the host since the snapshot. On a
+host that holds data (a database, a mail store, a file share) that may be
+worse than the failed upgrade. Each host therefore has a **rollback mode**,
+set on its Overview tab (see [Hosts](hosts.md#rollback-policy)):
+
+| Mode | A failed destructive run… |
+|------|---------------------------|
+| `auto` | rolls the VM back, as described above. The default for a host not marked stateful. |
+| `confirm` | keeps the snapshot and waits. The host run ends `failed` with **awaiting confirmation**; a person confirms or declines the rollback on the run page. The default for a host marked **stateful**. |
+| `never` | keeps the snapshot and never rolls back. Restore it in Proxmox by hand if you need to. |
+
+A host that is not rolled back says so in its run log:
+
+```
+[rollback] not run: db-1 has rollback_mode=confirm (stateful); snapshot unbork-42-1765280000 kept
+[rollback] Rollback of db-1 waits for confirmation: confirm or decline it on the run page. Snapshot unbork-42-1765280000 is kept until then.
+```
+
+**Confirm** (`POST /api/actions/runs/{id}/host-runs/{host_run_id}/rollback`)
+claims the host like any other operation, rolls it back, starts it, waits
+for SSH and deletes the snapshot; nothing else runs on the host meanwhile.
+**Decline** (`DELETE` on the same path) leaves the host as the run left
+it. Both need `actions.run` on the host and write an audit entry
+(`action_rollback_confirmed`, `action_rollback_declined`). The hourly
+snapshot cleanup never deletes a snapshot that awaits confirmation.
+
+A run that [quiesced](#quiesce-hooks-for-stateful-applications) a stateful
+host wrote nothing a rollback could lose, so for that run the stateful
+default becomes `auto` and the host rolls back on its own. A mode you set
+explicitly is kept: a quiesced host whose mode is `confirm` stays **closed**
+until the rollback is confirmed or declined, and is reopened then (the
+unquiesce playbook gets `unbork_run_outcome` `rolled_back` or `failed`).
+
+The assistant follows the same modes: it never rolls back a `never` host,
+and its automatic rollback after a fix made things worse only touches
+`auto` hosts.
+
 Destructive actions on hosts **without** a VM mapping still execute —
 you'll see a `[snapshot] skipped — host has no Proxmox VM mapping (no
 rollback available on failure)` line in the run log, and the playbook

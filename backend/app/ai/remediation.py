@@ -621,6 +621,7 @@ async def host_busy(db: AsyncSession, host_id: int) -> str | None:
         "action_host": "action run",
         "action_group": "group action run",
         "ai_rollback": "rollback",
+        "action_rollback": "rollback of action host run",
     }.get(blocker.kind, blocker.kind)
     return f"unbork's {what} {blocker.id} is working on this host"
 
@@ -701,8 +702,15 @@ async def check_rollback(
     worker's own ``running`` row. Reads the database only (and, with
     ``ask``, the host): Proxmox is asked when the rollback is carried out.
     """
+    from app.actions.rollback_policy import effective_rollback_mode
     from app.ai.unbork_host import unbork_runs_on
+    from app.models.host import RollbackMode
 
+    if effective_rollback_mode(host) is RollbackMode.never:
+        raise RollbackRefused(
+            f"{host.hostname} has rollback_mode=never: unbork does not roll it back. "
+            f"Restore the snapshot in the hypervisor by hand if you need to."
+        )
     if session.status not in TERMINAL_SESSION_STATUSES:
         raise RollbackRefused(
             "The session is still running. Cancel it first: a rollback underneath it would "
@@ -1073,6 +1081,17 @@ async def roll_back_automatically(
     if busy:
         minutes = BUSY_WAIT_SECONDS // 60
         return await refused(f"{busy}, and still was after {minutes} minutes.")
+
+    from app.actions.rollback_policy import effective_rollback_mode
+    from app.models.host import Host, RollbackMode
+
+    host = await db.get(Host, event.host_id)
+    mode = effective_rollback_mode(host) if host is not None else RollbackMode.auto
+    if mode is not RollbackMode.auto:
+        return await refused(
+            f"{host.hostname} has rollback_mode={mode.value}, so it is not rolled back "
+            f"automatically. Roll it back from the session page if you want to."
+        )
 
     try:
         rollback, plan = await prepare_rollback(

@@ -150,11 +150,23 @@ AUDITED_FIELDS = (
     "drift_check_enabled",
     "mimir_instance_id",
     "loki_instance_id",
+    "stateful",
+    "rollback_mode",
 )
 
 #: Fields whose change is audited under an action of its own rather than
 #: ``host_updated`` (C-004, C-016). One edit writes one row per action.
-DEDICATED_AUDIT_ACTIONS: dict[str, str] = {}
+DEDICATED_AUDIT_ACTIONS: dict[str, str] = {
+    "stateful": "host_rollback_policy_changed",
+    "rollback_mode": "host_rollback_policy_changed",
+}
+
+
+def _stored_rollback_mode(value) -> str | None:
+    """``"default"`` (or None) is stored as NULL; a mode as its name."""
+    if value is None or value == "default":
+        return None
+    return getattr(value, "value", value)
 
 
 def _audit_value(value):
@@ -266,6 +278,8 @@ async def create_host(
         unbork_source_ip=source_ip,
         ssh_host_key_entry=captured_host_key_entry,
         drift_check_enabled=body.drift_check_enabled,
+        stateful=body.stateful,
+        rollback_mode=_stored_rollback_mode(body.rollback_mode),
     )
     db.add(host)
     await db.flush()  # get host.id
@@ -438,6 +452,8 @@ async def update_host(
 
     update_data = body.model_dump(exclude_none=True)
     group_ids = update_data.pop("group_ids", None)
+    if "rollback_mode" in update_data:
+        update_data["rollback_mode"] = _stored_rollback_mode(update_data["rollback_mode"])
 
     # Where and how unbork reaches the host is not the host's own
     # business: a right scoped to this host must not let its holder point

@@ -140,6 +140,11 @@ class _HostCtx:
         "provider",
         "vm",
         "include_ram",
+        "stateful",
+        "rollback_mode",
+        "rollback_state",
+        "rollback_note",
+        "unquiesce_owed",
         "verify_passed",
         "verify_error",
         "step_log",
@@ -170,6 +175,14 @@ class _HostCtx:
         self.provider: Any = None
         self.vm: Any = None
         self.include_ram: bool = False
+        # Rollback policy (C-004): the host's two columns, what became of
+        # the snapshot, the sentence for the error message, and whether
+        # the member was left closed awaiting confirmation (D-54).
+        self.stateful: bool = False
+        self.rollback_mode: str | None = None
+        self.rollback_state: str | None = None
+        self.rollback_note: str | None = None
+        self.unquiesce_owed: bool = False
         # Verify defaults to "passed" so hosts we don't verify (failed
         # playbook, no snapshot, verify disabled) don't get downgraded.
         self.verify_passed: bool = True
@@ -652,6 +665,8 @@ async def _prepare_member(
     # which leaves the accept-new fallback in place.
     ctx.known_hosts_path = write_known_hosts(host.ssh_host_key_entry, key_path)
     ctx.hostname = host.hostname
+    ctx.stateful = bool(host.stateful)
+    ctx.rollback_mode = host.rollback_mode
 
     # Mark this host's row as running now (matches per-host path's
     # behaviour where the row flips to running before ansible runs).
@@ -768,6 +783,15 @@ async def _run_envelope(
     # ------------------------------------------------------------------ #
     if spec.auto_rollback and spec.destructive:
         await _rollback_all(host_ctxs, outcomes.succeeded)
+    elif spec.destructive:
+        _keep_failed_snapshots(host_ctxs, outcomes.succeeded)
+
+    # A quiesced member whose rollback waits for confirmation stays closed
+    # until someone confirms or declines (D-54).
+    for c in [c for c in quiesce.pending if _stays_closed(c)]:
+        quiesce.pending.remove(c)
+        c.unquiesce_owed = True
+        c.step_log.append("[quiesce] host stays closed until the rollback is confirmed or declined")
 
     # ------------------------------------------------------------------ #
     # Unquiesce: reopen every quiesced member, before cleanup so a member  #
@@ -1347,6 +1371,14 @@ async def _persist_member_outcomes(
                         if hr.error_message
                         else ctx.unquiesce_error
                     )
+                if ctx.rollback_note:
+                    hr.error_message = (
+                        f"{hr.error_message}. {ctx.rollback_note}"
+                        if hr.error_message
+                        else ctx.rollback_note
+                    )
+            hr.rollback_state = ctx.rollback_state
+            hr.unquiesce_owed = ctx.unquiesce_owed
             hr.exit_code = playbook.rc
             hr.finished_at = datetime.now(UTC)
             hr.output = _member_output(ctx, playbook.output)
@@ -1855,6 +1887,7 @@ async def _rollback_all(
         and ctx.has_provider
         and (not per_host_playbook_success.get(ctx.host_run_id, False) or not ctx.verify_passed)
     ]
+    needs_rollback = [c for c in needs_rollback if _rollback_allowed(c)]
     if not needs_rollback:
         return
 
@@ -1867,6 +1900,45 @@ async def _rollback_all(
     # group dispatch are the exception, not the rule.
     for ctx in needs_rollback:
         await _rollback_member(ctx, hosts_by_id)
+
+
+def _rollback_allowed(ctx: _HostCtx) -> bool:
+    """Whether the member's rollback mode lets this run revert it (C-004).
+
+    Logs and records why not when it does not.
+    """
+    from app.actions import rollback_policy as rp  # noqa: PLC0415
+
+    policy = rp.rollback_policy(ctx.stateful, ctx.rollback_mode, quiesced=ctx.quiesced)
+    if policy.source == "quiesced":
+        ctx.step_log.append(
+            f"[rollback] {ctx.hostname} is stateful; the run quiesced it, so nothing "
+            "written in the window is lost: rolling back automatically"
+        )
+    if policy.automatic:
+        return True
+    first, advice = rp.not_run_lines(ctx.hostname, policy, ctx.snapshot_name)
+    ctx.step_log.append(first)
+    ctx.step_log.append(advice)
+    ctx.rollback_state = rp.AWAITING_CONFIRMATION if policy.mode.value == "confirm" else rp.KEPT
+    ctx.rollback_note = advice.removeprefix("[rollback] ")
+    return False
+
+
+def _keep_failed_snapshots(host_ctxs: list[_HostCtx], succeeded: dict[int, bool]) -> None:
+    """``auto_rollback=false``: a failed member's snapshot is kept."""
+    from app.actions.rollback_policy import KEPT  # noqa: PLC0415
+
+    for c in host_ctxs:
+        failed = not succeeded.get(c.host_run_id, False) or not c.verify_passed
+        if failed and c.snapshot_name is not None and not _was_snapshot_failed(c):
+            c.rollback_state = KEPT
+
+
+def _stays_closed(ctx: _HostCtx) -> bool:
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION  # noqa: PLC0415
+
+    return ctx.quiesced and ctx.rollback_state == AWAITING_CONFIRMATION
 
 
 async def _load_hosts_by_id(host_ids: list[int]) -> dict[int, Any]:
@@ -1916,6 +1988,9 @@ async def _rollback_member(ctx: _HostCtx, hosts_by_id: dict[int, Any]) -> None:
         # The snapshot stays until after the unquiesce: _cleanup_all
         # deletes it, or keeps it for a member that stays closed.
         ctx.rolled_back = bool(rb.get("success"))
+        from app.actions.rollback_policy import ROLLBACK_FAILED, ROLLED_BACK  # noqa: PLC0415
+
+        ctx.rollback_state = ROLLED_BACK if ctx.rolled_back else ROLLBACK_FAILED
     except Exception as exc:
         logger.exception(
             "action_group: rollback failed for host %d: %s",
@@ -1923,6 +1998,7 @@ async def _rollback_member(ctx: _HostCtx, hosts_by_id: dict[int, Any]) -> None:
             exc,
         )
         ctx.step_log.append(f"[rollback] ERROR: {exc}")
+        ctx.rollback_state = "rollback_failed"
 
 
 async def _delete_snapshot_after_rollback(ctx: _HostCtx) -> None:

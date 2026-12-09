@@ -349,6 +349,7 @@ async def busy_refusal(
         "action_host": f"action run {blocker.id}",
         "action_group": f"group action run {blocker.id}",
         "ai_rollback": f"rollback {blocker.id}",
+        "action_rollback": f"rollback of action host run {blocker.id}",
     }.get(blocker.kind, f"{blocker.kind} {blocker.id}")
     if blocker.action_key:
         what += f" ({blocker.action_key})"

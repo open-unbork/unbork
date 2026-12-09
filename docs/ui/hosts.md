@@ -241,6 +241,22 @@ actions on this host run without snapshot protection. To map every host in
 one pass, use **Discover VM mappings** on the
 [Hypervisors](settings.md#proxmox-settings) page.
 
+### Rollback policy
+
+Two settings say what a failed [destructive action](actions.md#rollback-mode-hosts-that-hold-data)
+may do to this host:
+
+- **Stateful**: the host holds data a rollback would lose. A stateful host
+  is not rolled back automatically unless the run quiesced it.
+- **Rollback mode**: `auto` (roll back on failure), `confirm` (keep the
+  snapshot and wait for a person), `never` (keep it), or *default*, which is
+  `confirm` for a stateful host and `auto` for any other.
+
+The API fields are `stateful` and `rollback_mode` (`"default"` clears a
+stored mode) on `PUT /api/hosts/{id}`; responses also carry
+`effective_rollback_mode`. Changing either writes a
+`host_rollback_policy_changed` audit entry.
+
 ---
 
 ## Discovery

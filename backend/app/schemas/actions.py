@@ -105,6 +105,10 @@ class ActionHostRunOut(BaseModel):
     #: Populated when ``status='pending'`` — human-readable string naming
     #: the in-flight op holding the host. NULL otherwise.
     pending_reason: str | None = None
+    #: What became of the snapshot after a failed run (C-004), and whether
+    #: a quiesced host was left closed awaiting confirmation.
+    rollback_state: str | None = None
+    unquiesce_owed: bool = False
 
     model_config = {"from_attributes": True}
 

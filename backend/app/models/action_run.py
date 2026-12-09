@@ -201,6 +201,15 @@ class ActionHostRun(Base):
     # Proxmox snapshot captured before a destructive action ran. Non-null
     # means a snapshot exists (deleted on success, kept on failure/rollback).
     snapshot_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: What became of the snapshot after a failed run (C-004): one of
+    #: ``ROLLBACK_STATES``; NULL when nothing was decided (no snapshot, or
+    #: the run succeeded).
+    rollback_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    #: The host was quiesced and left closed while its rollback waits for
+    #: confirmation (D-54); confirming or declining reopens it.
+    unquiesce_owed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Mirrors :attr:`ActionRun.pending_reason` so per-host rows in a group
     # dispatch surface the same diagnostic in the UI's host grid (each row
     # gets the same string — the defer is run-level, not host-level).

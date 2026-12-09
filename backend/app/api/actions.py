@@ -858,6 +858,109 @@ async def cancel_run(
 
 
 # ---------------------------------------------------------------------------
+# POST / DELETE /actions/runs/{id}/host-runs/{host_run_id}/rollback (C-004)
+# ---------------------------------------------------------------------------
+
+
+async def _awaiting_host_run(db: AsyncSession, run_id: int, host_run_id: int) -> ActionHostRun:
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+
+    hr = await db.get(ActionHostRun, host_run_id)
+    if hr is None or hr.action_run_id != run_id:
+        raise HTTPException(status_code=404, detail="Host run not found")
+    if hr.rollback_state != AWAITING_CONFIRMATION:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This host run is not awaiting a rollback (state: {hr.rollback_state}).",
+        )
+    if hr.host_id is None:
+        raise HTTPException(status_code=409, detail="The host has been deleted.")
+    return hr
+
+
+@router.post("/runs/{id}/host-runs/{host_run_id}/rollback", status_code=202)
+async def confirm_rollback(
+    id: int,
+    host_run_id: int,
+    user: User = Depends(require("actions.run", scope=row_scope(ActionHostRun, "host_run_id"))),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revert a host whose rollback mode kept the snapshot for confirmation.
+
+    Claims the host the way any op does: under its advisory lock, only
+    when nothing else runs on it. ``rolling_back`` holds it until the
+    rollback task ends.
+    """
+    from app.actions.rollback_policy import ROLLING_BACK
+    from app.audit.logger import log_action
+    from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
+
+    hr = await _awaiting_host_run(db, id, host_run_id)
+    await acquire_host_lock(db, hr.host_id)
+    blocker = await check_host_busy(db, hr.host_id)
+    if blocker is not None:
+        raise HTTPException(status_code=409, detail=await format_pending_reason(db, blocker))
+    hr.rollback_state = ROLLING_BACK
+    await log_action(
+        db,
+        action="action_rollback_confirmed",
+        entity_type="action_run",
+        entity_id=id,
+        user_id=user.id,
+        after_state={
+            "host_run_id": hr.id,
+            "host_id": hr.host_id,
+            "hostname": hr.hostname,
+            "snapshot_name": hr.snapshot_name,
+        },
+    )
+    await db.commit()
+
+    from app.tasks import celery_app
+
+    celery_app.send_task("app.tasks.action_rollback.run_confirmed_rollback", args=[hr.id])
+    return {"ok": True, "rollback_state": ROLLING_BACK}
+
+
+@router.delete("/runs/{id}/host-runs/{host_run_id}/rollback")
+async def decline_rollback(
+    id: int,
+    host_run_id: int,
+    user: User = Depends(require("actions.run", scope=row_scope(ActionHostRun, "host_run_id"))),
+    db: AsyncSession = Depends(get_db),
+):
+    """Keep the host as the failed run left it. The snapshot stays for the reaper.
+
+    A host the run left quiesced is reopened (``unbork_run_outcome=failed``).
+    """
+    from app.actions.rollback_policy import DECLINED
+    from app.audit.logger import log_action
+
+    hr = await _awaiting_host_run(db, id, host_run_id)
+    hr.rollback_state = DECLINED
+    owed = bool(hr.unquiesce_owed)
+    await log_action(
+        db,
+        action="action_rollback_declined",
+        entity_type="action_run",
+        entity_id=id,
+        user_id=user.id,
+        after_state={
+            "host_run_id": hr.id,
+            "host_id": hr.host_id,
+            "hostname": hr.hostname,
+            "snapshot_name": hr.snapshot_name,
+        },
+    )
+    await db.commit()
+    if owed:
+        from app.tasks import celery_app
+
+        celery_app.send_task("app.tasks.action_rollback.run_declined_rollback", args=[hr.id])
+    return {"ok": True, "rollback_state": DECLINED}
+
+
+# ---------------------------------------------------------------------------
 # GET /actions/runs/{id}/stream — SSE stream
 # ---------------------------------------------------------------------------
 
