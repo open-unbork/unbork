@@ -90,3 +90,46 @@ This session cannot reach `lin-manager`, `lin-manager-2` or any lab host
 **Pass**: no critical or high finding is open. One low finding (C-6)
 waits for Dennis as D-56. Pending: CI on the pull request and the real-host
 checks above.
+
+## Stage report
+
+### Items
+
+| Item | Class | Status |
+|---|---|---|
+| S-003 Snapshot provider interface | B | review |
+| C-065 Audit host create, edit and delete | A | done |
+| C-004 Rollback policy: stateful flag and rollback_mode | B | review |
+| C-005 Check that a snapshot is possible first | B | review |
+| C-044 Keep the VM's memory in the snapshot | B | review |
+| C-006 Log what a rollback discarded | A | done |
+| C-012 Notify on action-run failure | A | done |
+| C-007 Rollback safety in the UI and docs | B | review |
+| C-016 Protected hosts | B | review |
+| C-066 Run gate follow-ups | B | review |
+| C-023 Password reset by email | B | review |
+
+Nothing is blocked. Migrations 0063 to 0067 are additive and were run up,
+down and up again on the local stack.
+
+### Exit criteria
+
+| Criterion | Result |
+|---|---|
+| Backend tests, ruff, bandit | met; one known local failure (run as root) |
+| Frontend tsc, lint (no new warnings), unit tests | met: clean, 10 warnings as before, Vitest 36 |
+| docs and CHANGELOG for every user-visible change; fixed BUGS deleted | met |
+| roadmap.yaml and PROGRESS.md up to date | met |
+| Review done, no critical or high open | met |
+| Stateful host not auto-rolled back unless mode allows; says why | tests |
+| Quiesced stateful host: auto rollback, closed while awaiting (D-53, D-54) | tests |
+| Host create, edit, delete each audited, no secrets | tests (discovery bulk-add is BUG-180) |
+| Unsnapshottable destructive run refused before the playbook | tests with a fake provider; not on a real node |
+| Memory snapshot: rolled-back VM running with processes intact on "test" | **not verified**: no lab access |
+| Every executor Proxmox call through the provider; snapshot tests unchanged | tests (`test_snapshot_provider.py` guards it) |
+| Run and audit log say what a rollback discarded | tests |
+| Protected host: sync refused at API, orchestrator, group | tests |
+| Action on protected host refused unless allow_on_protected; assistant read-only | tests |
+| Run gate outside the lock; held rows free until due; asked again after a wait | tests (pg_locks check, 300 held rows) |
+| Failed scheduled action emails subscribers, naming awaiting hosts | tests |
+| Password reset email with a working, single-use, expiring link | local stack with a mail catcher |
