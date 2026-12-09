@@ -126,6 +126,10 @@ Work branch: `claude/project-thread-noz19h` (the session's assigned branch, in p
 - 2026-11-26 C-002 review 15dd8eb. VERSION 2.0.0, changelog closed. The dev→main PR opens after this branch merges into dev; Dennis merges it.
 - 2026-11-26 Stage 3 review: pass pending CI (planning/reviews/stage-3.md). 22 findings: 19 fixed, 1 deferred, 2 rejected. Four local packaging targets pass in about 100 s in parallel.
 
+## 2026-11-26 Stage 3 released
+
+- #313 merged into dev (`766dcc1`), #314 into main (`a984548`). Release v2.0.0 published: `.deb`, `.rpm`, tarball, images `unbork/unbork:2.0.0`, `2.0`, `2`, `latest`. Docs site deployed; `check-readme-links.mjs --live` passes all 14 links (C-003). S-007, C-052, C-001, C-002 and C-003 done. Stage 3 done.
+
 ## 2026-12-08 Stage 4 planned
 
 Branch `claude/project-thread-qtuq6p`, from `dev` at `766dcc1`. Nothing of stage 4 was on `dev`. Dennis approved the stage (D-55) and the quiesce rule (D-54). S-003 moved first; C-065 (PR-28) and C-066 (PR-22 to PR-25) added; C-004, C-005, C-012 and C-016 specs updated for D-26, D-27, D-28, D-53 and D-54. C-015 set to review (built in the private pack). Stage 3 statuses are left to #315.
