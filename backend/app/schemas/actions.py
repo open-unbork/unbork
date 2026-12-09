@@ -109,6 +109,11 @@ class ActionHostRunOut(BaseModel):
     #: a quiesced host was left closed awaiting confirmation.
     rollback_state: str | None = None
     unquiesce_owed: bool = False
+    #: What a rollback discarded (C-006): when it ran, when its snapshot was
+    #: taken, and the seconds between. NULL when the host was not rolled back.
+    rolled_back_at: datetime | None = None
+    snapshot_taken_at: datetime | None = None
+    rollback_discarded_seconds: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -176,6 +181,10 @@ class HostRunEntry(BaseModel):
     reason: str | None = None
     #: The run failed here and unbork restored the pre-run snapshot.
     rolled_back: bool = False
+    #: What that rollback discarded (C-006); NULL when there was none.
+    rolled_back_at: datetime | None = None
+    snapshot_taken_at: datetime | None = None
+    rollback_discarded_seconds: int | None = None
 
 
 class ActionRunOut(BaseModel):

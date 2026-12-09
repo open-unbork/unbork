@@ -205,13 +205,16 @@ async def test_confirming_reverts_then_reopens_with_rolled_back(
 
     resp, send = await _confirm(superuser_client, run_id, hr_id)
     assert resp.status_code == 202, resp.text
-    send.assert_called_once_with("app.tasks.action_rollback.run_confirmed_rollback", args=[hr_id])
+    send.assert_called_once()
+    name, user_id = send.call_args.args[0], send.call_args.kwargs["args"][1]
+    assert name == "app.tasks.action_rollback.run_confirmed_rollback"
+    assert send.call_args.kwargs["args"][0] == hr_id
     assert (await _row(db, hr_id)).rollback_state == "rolling_back"
 
     again, _ = await _confirm(superuser_client, run_id, hr_id)
     assert again.status_code == 409, "a second confirm is refused"
 
-    await _finish(hr_id, revert=True)
+    await _finish(hr_id, revert=True, user_id=user_id)
 
     assert timeline.names()[-3:] == ["rollback", "unquiesce", "snapshot_deleted"]
     assert timeline.calls("unquiesce")[-1][1]["unbork_run_outcome"] == "rolled_back"
@@ -224,6 +227,12 @@ async def test_confirming_reverts_then_reopens_with_rolled_back(
         await db.execute(select(AuditLog).where(AuditLog.action == "action_rollback_confirmed"))
     ).scalar_one()
     assert audit.after_state["host_run_id"] == hr_id
+    record = (
+        await db.execute(select(AuditLog).where(AuditLog.action == "action_rollback"))
+    ).scalar_one()
+    assert record.user_id == user_id == audit.user_id
+    assert record.after_state["trigger"] == "confirmed"
+    assert record.after_state["succeeded"] is True
 
 
 async def test_declining_reopens_with_failed_and_keeps_the_snapshot(

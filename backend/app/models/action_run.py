@@ -205,6 +205,14 @@ class ActionHostRun(Base):
     #: ``ROLLBACK_STATES``; NULL when nothing was decided (no snapshot, or
     #: the run succeeded).
     rollback_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    #: When the host was rolled back, when the snapshot it went back to was
+    #: taken, and the seconds of writes in between (C-006). NULL when the
+    #: host run was not rolled back.
+    rolled_back_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    snapshot_taken_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    rollback_discarded_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: The host was quiesced and left closed while its rollback waits for
     #: confirmation (D-54); confirming or declining reopens it.
     unquiesce_owed: Mapped[bool] = mapped_column(

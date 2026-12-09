@@ -367,6 +367,7 @@ class _GroupRunSpec:
     quiesce_playbook_path: Any = None
     unquiesce_playbook_path: Any = None
     quiesce_timeout: int = 300
+    triggered_by_user_id: int | None = None
 
 
 @dataclass
@@ -585,6 +586,7 @@ async def _load_group_run(
             snapshot_enabled=bool(run.snapshot_enabled),
             verify_enabled=bool(run.verify_enabled),
             auto_rollback=bool(run.auto_rollback),
+            triggered_by_user_id=run.triggered_by_user_id,
             quiesce_playbook_path=action.quiesce_playbook_path,
             unquiesce_playbook_path=action.unquiesce_playbook_path,
             quiesce_timeout=action.quiesce_timeout_seconds,
@@ -788,7 +790,7 @@ async def _run_envelope(
     # Phase E: per-host rollback (failed playbook OR failed verify)      #
     # ------------------------------------------------------------------ #
     if spec.auto_rollback and spec.destructive:
-        await _rollback_all(host_ctxs, outcomes.succeeded)
+        await _rollback_all(host_ctxs, outcomes.succeeded, action_run_id=action_run_id, spec=spec)
     elif spec.destructive:
         _keep_failed_snapshots(host_ctxs, outcomes.succeeded)
 
@@ -1936,6 +1938,9 @@ async def _verify_member_with_builtin_checks(
 async def _rollback_all(
     host_ctxs: list[_HostCtx],
     per_host_playbook_success: dict[int, bool],
+    *,
+    action_run_id: int = 0,
+    spec: _GroupRunSpec | None = None,
 ) -> None:
     """Roll back the snapshot for every host whose action OR verify failed.
 
@@ -1970,7 +1975,7 @@ async def _rollback_all(
     # dominates the wall-clock cost; rollbacks for failed hosts in a
     # group dispatch are the exception, not the rule.
     for ctx in needs_rollback:
-        await _rollback_member(ctx, hosts_by_id)
+        await _rollback_member(ctx, hosts_by_id, action_run_id=action_run_id, spec=spec)
 
 
 def _rollback_allowed(ctx: _HostCtx) -> bool:
@@ -2032,17 +2037,28 @@ async def _load_hosts_by_id(host_ids: list[int]) -> dict[int, Any]:
     return hosts_by_id
 
 
-async def _rollback_member(ctx: _HostCtx, hosts_by_id: dict[int, Any]) -> None:
-    """Restore one member's snapshot; _cleanup_all deletes it afterwards."""
+async def _rollback_member(
+    ctx: _HostCtx,
+    hosts_by_id: dict[int, Any],
+    *,
+    action_run_id: int = 0,
+    spec: _GroupRunSpec | None = None,
+) -> None:
+    """Restore one member's snapshot; _cleanup_all deletes it afterwards.
+
+    Then says what the rollback discarded, in the member's log and the
+    audit log (C-006).
+    """
     from app.db import task_session  # noqa: PLC0415
     from app.snapshots.recover import rollback_and_recover  # noqa: PLC0415
 
     ctx.step_log.append(f"[rollback] restoring {ctx.snapshot_name}")
+    started = datetime.now(UTC)
+    error: str | None = None
     try:
         host = hosts_by_id.get(ctx.host_id)
         if host is None:
-            ctx.step_log.append("[rollback] ERROR: host row missing")
-            return
+            raise RuntimeError("host row missing")
         async with task_session() as db:
             # rollback_to_snapshot writes to the session via ``flush``;
             # we commit here for the persistent side-effect (host
@@ -2062,6 +2078,7 @@ async def _rollback_member(ctx: _HostCtx, hosts_by_id: dict[int, Any]) -> None:
         from app.actions.rollback_policy import ROLLBACK_FAILED, ROLLED_BACK  # noqa: PLC0415
 
         ctx.rollback_state = ROLLED_BACK if ctx.rolled_back else ROLLBACK_FAILED
+        error = rb.get("error") or None
     except Exception as exc:
         logger.exception(
             "action_group: rollback failed for host %d: %s",
@@ -2070,6 +2087,47 @@ async def _rollback_member(ctx: _HostCtx, hosts_by_id: dict[int, Any]) -> None:
         )
         ctx.step_log.append(f"[rollback] ERROR: {exc}")
         ctx.rollback_state = "rollback_failed"
+        error = str(exc)
+    await _record_member_rollback(ctx, started, error, action_run_id=action_run_id, spec=spec)
+
+
+async def _record_member_rollback(
+    ctx: _HostCtx,
+    started: datetime,
+    error: str | None,
+    *,
+    action_run_id: int,
+    spec: _GroupRunSpec | None,
+) -> None:
+    """The discarded-window lines and the ``action_rollback`` audit row for one member."""
+    from app.actions import rollback_record  # noqa: PLC0415
+    from app.db import task_session  # noqa: PLC0415
+
+    record = rollback_record.build_record(
+        host_id=ctx.host_id,
+        hostname=ctx.hostname,
+        snapshot_name=ctx.snapshot_name or "",
+        handle=ctx.snapshot_handle() if ctx.has_provider else None,
+        rolled_back_at=started,
+        memory_restored=ctx.include_ram,
+        trigger=rollback_record.AUTOMATIC,
+        succeeded=bool(ctx.rolled_back),
+        error=error,
+    )
+    ctx.step_log.extend(rollback_record.summary_lines(record))
+    try:
+        async with task_session() as db:
+            await rollback_record.record_rollback(
+                db,
+                record,
+                action_run_id=action_run_id,
+                host_run_id=ctx.host_run_id,
+                action_key=spec.action_key if spec is not None else "",
+                user_id=spec.triggered_by_user_id if spec is not None else None,
+            )
+            await db.commit()
+    except Exception:
+        logger.exception("action_group: could not record the rollback of host %d", ctx.host_id)
 
 
 async def _delete_snapshot_after_rollback(ctx: _HostCtx) -> None:

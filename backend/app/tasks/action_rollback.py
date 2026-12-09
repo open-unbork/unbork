@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 
 
 @celery_app.task(name="app.tasks.action_rollback.run_confirmed_rollback", queue="actions")
-def run_confirmed_rollback(host_run_id: int) -> dict:
-    """Revert a host run's kept snapshot that a person confirmed."""
-    return asyncio.run(with_task_engine(_finish(host_run_id, revert=True)))
+def run_confirmed_rollback(host_run_id: int, user_id: int | None = None) -> dict:
+    """Revert a host run's kept snapshot that *user_id* confirmed."""
+    return asyncio.run(with_task_engine(_finish(host_run_id, revert=True, user_id=user_id)))
 
 
 @celery_app.task(name="app.tasks.action_rollback.run_declined_rollback", queue="actions")
@@ -41,7 +41,7 @@ def run_declined_rollback(host_run_id: int) -> dict:
     return asyncio.run(with_task_engine(_finish(host_run_id, revert=False)))
 
 
-async def _finish(host_run_id: int, *, revert: bool) -> dict:
+async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None) -> dict:
     """Carry out a confirmed or declined rollback. Never raises."""
     import redis as redis_lib
     from sqlalchemy import select
@@ -78,7 +78,7 @@ async def _finish(host_run_id: int, *, revert: bool) -> dict:
             env = ah._Envelope(snapshot_name=snapshot_name)
             rolled_back = False
             if revert:
-                rolled_back = await _revert(ctx, spec, env)
+                rolled_back = await _revert(ctx, spec, env, user_id=user_id)
                 state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
             else:
                 ah._log_step(ctx, f"[rollback] declined; snapshot {snapshot_name} kept")
@@ -175,8 +175,12 @@ class _GoneAction:
         self.post_run_register = {}
 
 
-async def _revert(ctx, spec, env) -> bool:
-    """Restore the snapshot through the host's provider."""
+async def _revert(ctx, spec, env, *, user_id: int | None = None) -> bool:
+    """Restore the snapshot through the host's provider.
+
+    Recorded as a ``confirmed`` rollback by *user_id* (C-006). Whether the
+    snapshot holds memory is read from the provider's list.
+    """
     from app.db import task_session
     from app.snapshots import SnapshotError, provider_for
     from app.tasks import action_host as ah
@@ -195,9 +199,15 @@ async def _revert(ctx, spec, env) -> bool:
         )
         return False
     env.provider, env.vm = found
+    try:
+        env.include_ram = any(
+            s.name == env.snapshot_name and s.include_ram for s in await env.provider.list(env.vm)
+        )
+    except Exception:
+        env.include_ram = False
     _log = f"[rollback] confirmed: restoring {spec.host_hostname} to {env.snapshot_name}"
     ah._log_step(ctx, _log)
-    return await ah._rollback(ctx, spec, env)
+    return await ah._rollback(ctx, spec, env, trigger="confirmed", user_id=user_id)
 
 
 async def _reopen(ctx, spec, *, outcome: str) -> bool:

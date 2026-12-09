@@ -1435,30 +1435,48 @@ async def _phase_ef_rollback_or_cleanup(
     await _phase_f_cleanup(ctx, spec, env, success=success, rolled_back=rolled_back)
 
 
-async def _rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
-    """Revert the VM to the run's snapshot. Returns whether it succeeded."""
+async def _rollback(
+    ctx: _RunCtx,
+    spec: _RunSpec,
+    env: _Envelope,
+    *,
+    trigger: str = "automatic",
+    user_id: int | None = None,
+) -> bool:
+    """Revert the VM to the run's snapshot. Returns whether it succeeded.
+
+    Either way, says what the rollback discarded in the output and the
+    audit log (C-006). *trigger* is ``automatic`` (the run's own Phase E)
+    or ``confirmed`` (a person confirmed it, with *user_id*); an automatic
+    rollback is recorded against the user who started the run.
+    """
     from sqlalchemy import select
 
+    from app.actions import rollback_record
     from app.db import task_session
     from app.models.host import Host
     from app.snapshots.recover import rollback_and_recover  # noqa: PLC0415
 
     _log_step(ctx, f"[rollback] restoring {env.snapshot_name}")
+    handle = env.handle(spec.host_id)
+    started = datetime.now(UTC)
+    succeeded = False
+    error: str | None = None
     try:
         provider, _vm = env.provider_and_vm(spec.host_id)
         async with task_session() as db:
             host = (await db.execute(select(Host).where(Host.id == spec.host_id))).scalar_one()
             rb = await rollback_and_recover(
                 provider,
-                env.handle(spec.host_id),
+                handle,
                 host=host,
                 ssh_key_path=ctx.ssh_key_path,
                 db=db,
             )
             await db.commit()
         _log_step(ctx, f"[rollback] success={rb.get('success')} {rb.get('error', '')}".strip())
-        # The snapshot is deleted by _phase_f_cleanup, after the unquiesce.
-        return bool(rb.get("success"))
+        succeeded = bool(rb.get("success"))
+        error = rb.get("error") or None
     except Exception as exc:
         logger.exception(
             "action_host: rollback failed for action_run %d host %d: %s",
@@ -1467,7 +1485,37 @@ async def _rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
             exc,
         )
         _log_step(ctx, f"[rollback] ERROR: {exc}")
-        return False
+        error = str(exc)
+    record = rollback_record.build_record(
+        host_id=spec.host_id,
+        hostname=spec.host_hostname,
+        snapshot_name=env.snapshot_name or "",
+        handle=handle,
+        rolled_back_at=started,
+        memory_restored=env.include_ram,
+        trigger="confirmed" if trigger == "confirmed" else "automatic",
+        succeeded=succeeded,
+        error=error,
+    )
+    for line in rollback_record.summary_lines(record):
+        _log_step(ctx, line)
+    try:
+        async with task_session() as db:
+            await rollback_record.record_rollback(
+                db,
+                record,
+                action_run_id=ctx.action_run_id,
+                host_run_id=ctx.host_run_id,
+                action_key=spec.action_key,
+                user_id=user_id if trigger == "confirmed" else spec.triggered_by_user_id,
+            )
+            await db.commit()
+    except Exception:
+        logger.exception(
+            "action_host: could not record the rollback of host run %d", ctx.host_run_id
+        )
+    # The snapshot is deleted by _phase_f_cleanup, after the unquiesce.
+    return succeeded
 
 
 async def _delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:

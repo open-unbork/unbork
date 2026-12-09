@@ -610,6 +610,23 @@ lock to clear …` line. If the lock hasn't cleared after
 **Settings › Workflows › Minutes to wait for a locked VM** (default 30,
 `0` turns the wait off), that host fails before anything runs on it.
 
+#### What a rollback discarded
+
+A rollback takes the host back to the moment its snapshot was taken, so
+everything written to it since then is gone, not only the failed run's
+changes. unbork does not know what those writes were, only how long the
+window was, and says that after every rollback:
+
+```
+[rollback] db-1 is back at 2026-12-09 10:00:00 UTC. Everything written to it in the 14m32s since then was discarded, including this run's changes.
+[rollback] the machine was started fresh from the snapshot's disks.
+```
+
+The same goes into one `action_rollback` audit entry per host (see
+[Operations](operations.md)), and the run's host rows carry
+`rolled_back_at`, `snapshot_taken_at` and `rollback_discarded_seconds`.
+A rollback that failed says it discarded nothing.
+
 #### Keeping the VM's memory in the snapshot
 
 By default the snapshot holds the VM's disks only, so a rollback brings

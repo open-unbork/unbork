@@ -129,6 +129,14 @@ will start) and whose user is whoever started it
 the action, the target and the names of the parameters, never their
 values. Cancelling a run writes `action_run.cancelled`.
 
+A host that a run rolled back gets one `action_rollback` entry against
+the run: the snapshot restored, when it was taken, when the rollback ran,
+the seconds of writes discarded in between, whether memory was restored,
+`trigger` (`automatic`, or `confirmed` with the confirming user) and
+whether it succeeded. Changing a host's stateful flag or rollback mode
+writes `host_rollback_policy_changed`; confirming or declining a kept
+rollback writes `action_rollback_confirmed` / `action_rollback_declined`.
+
 Sync events come in pairs: `sync_triggered` (at API entry — records the
 operator's intent and the requested `module_filter`) and `sync_completed` or
 `sync_failed` (when the orchestrator finishes — a `{module: outcome}` payload

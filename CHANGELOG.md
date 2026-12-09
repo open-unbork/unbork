@@ -22,6 +22,9 @@ The format follows [Keep a Changelog]; unbork follows
   (`workflow.snapshot_include_memory`), so a rollback returns a running
   machine with its processes intact. A rollback now starts the VM only
   when Proxmox has not resumed it already.
+- A rollback now records what it discarded: the run output and the audit
+  log (`action_rollback`) state the snapshot's time and how much write
+  time on the host was thrown away.
 
 ### Changed
 

@@ -516,6 +516,9 @@ async def list_host_runs(
             # Only a failed row needs its log read, and then only a window.
             case((failed, func.substring(ActionHostRun.output, FAILURE_WINDOW_SQL)), else_=None),
             case((failed, func.strpos(ActionHostRun.output, _ROLLED_BACK) > 0), else_=False),
+            ActionHostRun.rolled_back_at,
+            ActionHostRun.snapshot_taken_at,
+            ActionHostRun.rollback_discarded_seconds,
         )
         .join(ActionRun, ActionRun.id == ActionHostRun.action_run_id)
         .where(ActionHostRun.host_id == host_id)
@@ -550,7 +553,10 @@ async def list_host_runs(
             exit_code=rc,
             error_message=err,
             reason=failure_reason(window),
-            rolled_back=bool(rolled),
+            rolled_back=bool(rolled) or rolled_at is not None,
+            rolled_back_at=rolled_at,
+            snapshot_taken_at=taken_at,
+            rollback_discarded_seconds=discarded,
         )
         for (
             hr_id,
@@ -570,6 +576,9 @@ async def list_host_runs(
             err,
             window,
             rolled,
+            rolled_at,
+            taken_at,
+            discarded,
         ) in rows
     ]
 
@@ -940,7 +949,7 @@ async def confirm_rollback(
 
     from app.tasks import celery_app
 
-    celery_app.send_task("app.tasks.action_rollback.run_confirmed_rollback", args=[hr.id])
+    celery_app.send_task("app.tasks.action_rollback.run_confirmed_rollback", args=[hr.id, user.id])
     return {"ok": True, "rollback_state": ROLLING_BACK}
 
 
