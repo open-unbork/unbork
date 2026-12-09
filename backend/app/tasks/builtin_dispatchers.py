@@ -640,7 +640,9 @@ async def _sync_async(action_run_id: int, host_run_id: int) -> None:
             return
         else:
             succeeded = False
-            error = f"sync did not complete successfully (status={status!r})"
+            error = payload.get("error") or (
+                f"sync did not complete successfully (status={status!r})"
+            )
 
         # Reflect job status back for observability (best-effort).
         async with task_session() as db:

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.host import HostGroupMembership
 from app.models.sync_job import SyncJob
 from app.models.user import User
+from app.sync.protection import split_protected
 
 
 async def group_member_ids(db: AsyncSession, group_id: int) -> list[int]:
@@ -59,16 +60,19 @@ async def sync_group_members(
     task: Any,
     *,
     has_config: Callable[[int, AsyncSession], Awaitable[object]] | None = None,
-) -> dict[str, int]:
+) -> dict[str, object]:
     """Stage and dispatch a *module_type* sync for each of the group's hosts.
 
     A host is skipped when *has_config* (given) finds no effective config
     for it, or when it already has a sync of this module in flight. *task*
     is the module's Celery task; it is dispatched only after the commit.
+    Protected members get no job and are listed under ``skipped_protected``.
     """
     # BUG-37: dispatch after commit, not before — see app/api/sync.py.
+    # A protected host is a member but unbork does not write to it (C-016).
+    writable, shielded = await split_protected(db, host_ids)
     pending: list[tuple[int, int]] = []
-    for hid in host_ids:
+    for hid in writable:
         if has_config is not None and not await has_config(hid, db):
             continue
         if await has_sync_in_flight(db, hid, module_type):
@@ -88,4 +92,8 @@ async def sync_group_members(
     await db.commit()
     for job_id, hid in pending:
         task.delay(job_id=job_id, host_id=hid)
-    return {"triggered": len(pending), "skipped": len(host_ids) - len(pending)}
+    return {
+        "triggered": len(pending),
+        "skipped": len(writable) - len(pending),
+        "skipped_protected": shielded,
+    }

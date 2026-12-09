@@ -85,6 +85,9 @@ class Host(Base):
     stateful: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     #: ``auto``, ``confirm`` or ``never``; NULL means the default.
     rollback_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    #: unbork never writes desired configuration here (C-016). Read through
+    #: ``app.sync.protection``.
+    protected: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_drift_check_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

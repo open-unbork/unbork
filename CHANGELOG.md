@@ -10,6 +10,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- Hosts can be marked protected: unbork still inventories and watches
+  them, refuses every configuration sync and every action that does not
+  opt in, and lets the assistant only read on them. Only an admin can lift
+  protection. Pack manifests gain `allow_on_protected`.
 - Creating, editing and deleting a host is recorded in the audit log
   (`host_created`, `host_updated`, `host_deleted`).
 - Hosts can be marked stateful and given a rollback mode (auto, confirm,

@@ -11,7 +11,7 @@ import { showError, showSuccess } from "@/lib/toast"
 import { useViewportWidth } from "@/hooks/use-viewport"
 import type { HostGroup, HostSummary, ProxmoxNode, VMMapping } from "@/lib/types"
 import { BulkBar, Confirm, Filter, PageHead, Status, Table, Tag, type Col, type Sort } from "@/components/ld"
-import { StatefulTag } from "@/components/rollback"
+import { ProtectedTag, StatefulTag } from "@/components/rollback"
 
 type Filters = {
   status: string
@@ -105,7 +105,7 @@ export default function HostsPage() {
   }, [all, q, f, sort, groupMap, vmByHost])
 
   const allCols: Col<HostSummary>[] = [
-    { k: "hostname", label: "host", w: "minmax(130px,1.3fr)", cell: (h) => <span className="inline-flex min-w-0 items-center gap-1.5"><span className="mono trunc font-medium text-text">{h.hostname}</span><StatefulTag host={h} /></span> },
+    { k: "hostname", label: "host", w: "minmax(130px,1.3fr)", cell: (h) => <span className="inline-flex min-w-0 items-center gap-1.5"><span className="mono trunc font-medium text-text">{h.hostname}</span><StatefulTag host={h} /><ProtectedTag host={h} /></span> },
     { k: "ip", label: "address", w: "118px", cell: (h) => <span className="mono text-[11.5px]">{h.ip_address}</span> },
     { k: "status", label: "status", w: "110px", cell: (h) => <Status s={h.sync_status} /> },
     {

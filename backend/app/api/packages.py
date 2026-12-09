@@ -33,6 +33,7 @@ from app.packages.schemas import (
     PackageRuleResponse,
     PackageRuleUpdate,
 )
+from app.sync.protection import split_protected
 
 router = APIRouter(tags=["packages"])
 
@@ -158,9 +159,11 @@ async def delete_group_package(
     await db.flush()
 
     host_ids = await group_member_ids(db, group_id)
+    # A protected member keeps the package until someone removes it by hand.
+    writable, shielded = await split_protected(db, host_ids)
 
     sync_jobs = 0
-    for hid in host_ids:
+    for hid in writable:
         # Skip hosts that already have a pending/running package sync
         if await has_sync_in_flight(db, hid, "package"):
             continue
@@ -190,7 +193,7 @@ async def delete_group_package(
         sync_jobs += 1
 
     await db.commit()
-    return {"sync_jobs": sync_jobs}
+    return {"sync_jobs": sync_jobs, "skipped_protected": shielded}
 
 
 # ---------------------------------------------------------------------------

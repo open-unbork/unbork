@@ -153,6 +153,7 @@ AUDITED_FIELDS = (
     "loki_instance_id",
     "stateful",
     "rollback_mode",
+    "protected",
 )
 
 #: Fields whose change is audited under an action of its own rather than
@@ -160,7 +161,12 @@ AUDITED_FIELDS = (
 DEDICATED_AUDIT_ACTIONS: dict[str, str] = {
     "stateful": "host_rollback_policy_changed",
     "rollback_mode": "host_rollback_policy_changed",
+    "protected": "host_protection_changed",
 }
+
+#: Lifting protection is a global check on a permission only an admin holds
+#: (D-28). Setting it needs only ``config.edit`` on the host.
+LIFT_PROTECTION_PERMISSION = "settings.manage"
 
 
 def _stored_rollback_mode(value) -> str | None:
@@ -281,6 +287,7 @@ async def create_host(
         drift_check_enabled=body.drift_check_enabled,
         stateful=body.stateful,
         rollback_mode=_stored_rollback_mode(body.rollback_mode),
+        protected=body.protected,
     )
     db.add(host)
     await db.flush()  # get host.id
@@ -390,6 +397,7 @@ async def list_hosts_summary(
                     "ssh_key_id": h.ssh_key_id,
                     "group_ids": groups_by_host.get(hid, []),
                     "stateful": bool(h.stateful),
+                    "protected": bool(h.protected),
                     "rollback_mode": h.rollback_mode,
                     "effective_rollback_mode": rollback_policy(
                         h.stateful, h.rollback_mode
@@ -480,6 +488,15 @@ async def update_host(
                     "Missing permission: config.edit globally, to change "
                     + ", ".join(changed_connection)
                 ),
+            ) from exc
+
+    if update_data.get("protected") is False and host.protected:
+        try:
+            await require_on(user, LIFT_PROTECTION_PERMISSION)
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=403,
+                detail="Only an admin can lift a host's protection.",
             ) from exc
 
     before = await audit_state(db, host)

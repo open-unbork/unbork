@@ -258,6 +258,9 @@ class _RunSpec:
     #: ``app.actions.rollback_policy``.
     host_stateful: bool = False
     host_rollback_mode: str | None = None
+    #: The host is protected (C-016); only an ``allow_on_protected`` action
+    #: gets this far, and its post-run hooks are skipped.
+    host_protected: bool = False
 
 
 @dataclass
@@ -569,6 +572,7 @@ def _spec_from(
         master_key=master_key,
         host_stateful=bool(host.stateful),
         host_rollback_mode=host.rollback_mode,
+        host_protected=bool(host.protected),
     )
 
 
@@ -640,6 +644,18 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
         if action is None:
             hr.status = "failed"
             hr.error_message = f"Action '{run.action_key}' not found in registry"
+            hr.finished_at = datetime.now(UTC)
+            await db.commit()
+            _publish_status(ctx, "failed")
+            return None
+
+        if host.protected and not action.allow_on_protected:
+            # C-016 backstop: the API refused this host, so it was
+            # protected after the run was queued.
+            from app.sync.protection import ACTION_REFUSED_DETAIL  # noqa: PLC0415
+
+            hr.status = "failed"
+            hr.error_message = ACTION_REFUSED_DETAIL
             hr.finished_at = datetime.now(UTC)
             await db.commit()
             _publish_status(ctx, "failed")
@@ -1558,6 +1574,13 @@ async def _phase_g_persist(
     from app.db import task_session
     from app.models.action_run import ActionHostRun
 
+    if (
+        success
+        and not dry_run
+        and spec.host_protected
+        and (spec.post_run_sync or spec.post_run_register)
+    ):
+        _log_step(ctx, "[post-run] skipped: host is protected")
     final_output = "\n".join(ctx.step_log)
     async with task_session() as db:
         hr = (

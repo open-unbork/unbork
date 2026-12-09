@@ -44,6 +44,7 @@ from app.schemas.actions import (
     RunInvestigationOut,
     RunInvestigationRef,
 )
+from app.sync.protection import action_target_refusal, protected_http_error
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ def _definition_to_out(defn) -> ActionDefinitionOut:
         version=defn.version,
         estimated_duration=defn.estimated_duration,
         destructive=defn.destructive,
+        allow_on_protected=defn.allow_on_protected,
         supports_group=defn.supports_group,
         supports_host=defn.supports_host,
         supports_fleet=defn.supports_fleet,
@@ -173,13 +175,27 @@ async def create_run(
     )
     stored_parameters = await _stored_parameters(db, body, action)
     await _require_target(db, body)
+    skipped_protected = await _refuse_protected_target(db, body, action)
     await _refuse_duplicate_run(db, body)
     run_id = await _insert_run(db, body, action, stored_parameters, user)
     _dispatch_run(run_id)
 
     # Reload to return fresh state (host_runs will be empty at this point)
     run = await db.get(ActionRun, run_id)
-    return ActionRunOut.model_validate(run)
+    out = ActionRunOut.model_validate(run)
+    out.skipped_protected = skipped_protected
+    return out
+
+
+async def _refuse_protected_target(db: AsyncSession, body: RunCreateBody, action) -> list[int]:
+    """C-016: 409 when the action may not run on the target; else the
+    protected group members the run leaves out (the orchestrator skips them)."""
+    refusal, skipped = await action_target_refusal(
+        db, action, host_id=body.host_id, group_id=body.group_id
+    )
+    if refusal is not None:
+        raise protected_http_error(refusal)
+    return skipped
 
 
 def _runnable_action(body: RunCreateBody):

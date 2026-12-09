@@ -119,7 +119,10 @@ async def _run_ssh_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
     # Gate 2: what does this command actually do?
     verdict = classify_command(command)
 
-    # Gate 3: is that permitted here?
+    # Gate 3: is that permitted here? A protected host (C-016) only reads,
+    # whatever the session's autonomy or an operator's approval.
+    if (refusal := await _protected_refusal(ctx, host_id, verdict)) is not None:
+        return refusal
     if (refusal := _autonomy_refusal(ctx, host_id, verdict)) is not None:
         return refusal
 
@@ -153,6 +156,39 @@ def _scope_refusal(ctx: ToolContext, host_id: int) -> ToolResult | None:
             summary="no target hosts",
         )
     return None
+
+
+#: What the model is told when it tries to change a protected host.
+PROTECTED_REFUSAL = (
+    "Host {host} is protected: unbork, and so this assistant, only reads on "
+    "it. The command was classified {classification} and was not run. Only "
+    "read-only commands run on a protected host, in every approval mode. "
+    "Describe the change for the operator instead."
+)
+
+
+async def _protected_refusal(ctx: ToolContext, host_id: int, verdict: Verdict) -> ToolResult | None:
+    """Refuse anything but a read-only command on a protected host."""
+    if verdict.classification == "read_only":
+        return None
+    row = (
+        await ctx.db.execute(select(Host.hostname, Host.protected).where(Host.id == host_id))
+    ).one_or_none()
+    if row is None or not row.protected:
+        return None
+    logger.info(
+        "ai session %s: refused %s command on protected host %s",
+        ctx.session_id,
+        verdict.classification,
+        host_id,
+    )
+    return ToolResult(
+        PROTECTED_REFUSAL.format(host=row.hostname, classification=verdict.classification),
+        ok=False,
+        target_host_id=host_id,
+        classification=verdict.classification,
+        summary="host is protected",
+    )
 
 
 def _autonomy_refusal(ctx: ToolContext, host_id: int, verdict: Verdict) -> ToolResult | None:

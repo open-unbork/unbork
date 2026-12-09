@@ -193,12 +193,14 @@ function ConfigLine({ host, modules, onConfig }: { host: Host; modules: ModuleCu
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1.5 text-warn">
-          <Dot tone="warn" /> {drifted.map((m) => label(m.module_type)).join(", ")} drifted
+          <Dot tone="warn" /> {drifted.map((m) => label(m.module_type)).join(", ")} {host.protected ? "would differ (protected)" : "drifted"}
         </span>
         {ago}
-        <Link href={`/plans?hosts=${host.id}${sync.length ? `&modules=${sync.join(",")}` : ""}`} className={link}>
-          plan sync →
-        </Link>
+        {!host.protected && (
+          <Link href={`/plans?hosts=${host.id}${sync.length ? `&modules=${sync.join(",")}` : ""}`} className={link}>
+            plan sync →
+          </Link>
+        )}
         <InvestigateButton icon ghost label="Explain drift with AI" subject={{ kind: "drift", host_id: host.id }} about={`the drift on ${host.hostname}`} sends={`what unbork's last checks found on ${host.hostname} and what a sync would change`} />
       </span>
     )

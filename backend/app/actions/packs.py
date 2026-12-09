@@ -234,6 +234,7 @@ def _manifest_to_definition(
         version=manifest.version,
         estimated_duration=manifest.estimated_duration,
         destructive=manifest.destructive,
+        allow_on_protected=manifest.allow_on_protected,
         supports_group=manifest.supports_group,
         supports_host=manifest.supports_host,
         supports_fleet=manifest.supports_fleet,

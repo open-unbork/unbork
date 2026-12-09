@@ -55,6 +55,7 @@ async def _check_due_async() -> dict:
         "skipped_orphan": 0,
         "skipped_owner": 0,
         "skipped_gate": 0,
+        "skipped_protected": 0,
         "deferred_gate": 0,
     }
 
@@ -145,12 +146,47 @@ async def _tick_schedule(db, sa_id: int, now: datetime, tz) -> str | None:  # no
         )
         return "skipped_orphan"
 
+    if await _refused_protected(db, sa, action, now):
+        return "skipped_protected"
+
     gated = await _gate_schedule(db, sa, now)
     if gated is not None:
         return gated
 
     await _dispatch_scheduled_run(db, sa, action, now)
     return "dispatched"
+
+
+async def _refused_protected(db, sa, action, now: datetime) -> bool:  # noqa: ANN001
+    """Skip a fire whose target is protected for this action (C-016).
+
+    Like an owner block, the fire counts as handled and is audited. A group
+    with some writable members is not skipped here: the run leaves the
+    protected ones out.
+    """
+    from app.audit.logger import log_action
+    from app.sync.protection import action_target_refusal
+
+    refusal, _ = await action_target_refusal(
+        db,
+        action,
+        host_id=sa.target_id if sa.target_kind == "host" else None,
+        group_id=sa.target_id if sa.target_kind == "group" else None,
+    )
+    if refusal is None:
+        return False
+    sa.last_dispatched_at = now
+    await log_action(
+        db,
+        action="scheduled_action.protected_skipped",
+        entity_type="scheduled_action",
+        entity_id=sa.id,
+        user_id=None,
+        after_state={"reason": refusal},
+    )
+    await db.commit()
+    logger.warning("scheduled_action %d skipped: %s", sa.id, refusal)
+    return True
 
 
 async def _gate_schedule(db, sa, now: datetime) -> str | None:  # noqa: ANN001

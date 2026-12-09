@@ -112,6 +112,11 @@ export async function apiFetch<T>(
             e.loc && e.loc.length > 1 ? `${e.loc.slice(1).join(".")}: ${e.msg}` : e.msg
           )
           .join(", ")
+      } else if (typeof body.detail === "object" && body.detail !== null) {
+        // Structured refusals ({code, message}, e.g. host_protected) carry
+        // their sentence in ``message``; older ones in ``detail``.
+        const d = body.detail as { message?: unknown; detail?: unknown }
+        detail = typeof d.message === "string" ? d.message : typeof d.detail === "string" ? d.detail : detail
       } else if (body.detail) {
         detail = body.detail
       }

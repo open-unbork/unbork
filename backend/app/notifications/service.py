@@ -627,8 +627,7 @@ async def notify_action_run_failed(db: AsyncSession, run: Any) -> int:
         f"Action:    {one_line(run.action_key, 64)}",
         f"Target:    {target}",
         f"Started:   {started_by}",
-        f"Status:    {run.status}"
-        + (f", {len(failed)} of {total} hosts failed" if total else ""),
+        f"Status:    {run.status}" + (f", {len(failed)} of {total} hosts failed" if total else ""),
         f"Began:     {_when(run.started_at)}",
         f"Ended:     {_when(run.finished_at)}",
     ]

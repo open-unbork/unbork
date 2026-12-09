@@ -136,6 +136,9 @@ the seconds of writes discarded in between, whether memory was restored,
 whether it succeeded. Changing a host's stateful flag or rollback mode
 writes `host_rollback_policy_changed`; confirming or declining a kept
 rollback writes `action_rollback_confirmed` / `action_rollback_declined`.
+Protecting a host or lifting its protection writes
+`host_protection_changed`; a sync refused because the host is protected
+ends with a `sync_completed` entry whose outcome is `refused_protected`.
 
 Sync events come in pairs: `sync_triggered` (at API entry — records the
 operator's intent and the requested `module_filter`) and `sync_completed` or

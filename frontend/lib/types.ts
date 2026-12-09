@@ -131,6 +131,8 @@ export interface Host {
    *  resolves (confirm when stateful, else auto). */
   rollback_mode: RollbackMode | null
   effective_rollback_mode: RollbackMode
+  /** unbork never writes configuration here (C-016). */
+  protected: boolean
 }
 
 export type RollbackMode = "auto" | "confirm" | "never"
@@ -859,6 +861,8 @@ export interface ActionDefinition {
   version: string
   estimated_duration: string
   destructive: boolean
+  /** May run on a protected host (C-016). */
+  allow_on_protected?: boolean
   supports_group: boolean
   supports_host: boolean
   /** Whether the action makes sense across the entire fleet. Drives the
@@ -932,6 +936,9 @@ export interface ActionHostRun {
 
 export interface ActionRun {
   id: number
+  /** Only on the response that creates a group run: protected members it
+   *  leaves out because the action does not opt in (C-016). */
+  skipped_protected?: number[]
   action_key: string
   action_version: string
   host_id: number | null

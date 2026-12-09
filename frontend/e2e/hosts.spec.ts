@@ -141,6 +141,35 @@ test.describe("Hosts page", () => {
     await expect(page.getByTestId("rollback-point")).toContainText("Automatic (default)")
   })
 
+  test("protect a host, see it marked, then lift it", async ({ request, page }) => {
+    const hostRes = await request.post(`${API_BASE}/api/hosts`, {
+      data: { hostname: `e2e-protected-${Date.now()}`, ip_address: "10.0.0.9", ssh_port: 22, group_ids: [] },
+    })
+    const host = await hostRes.json()
+
+    await page.goto(`/hosts/${host.id}`)
+    await page.getByRole("button", { name: "edit", exact: true }).click()
+    await page.getByRole("dialog").locator("#edit-protected").check()
+    await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).click()
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page.getByText("protected", { exact: true }).first()).toBeVisible()
+    await expect(page.getByText(/unbork does not write configuration to this host/)).toBeVisible()
+
+    const refused = await request.post(`${API_BASE}/api/sync/hosts/${host.id}/bulk`, { data: { module_filter: null } })
+    expect(refused.status()).toBe(409)
+
+    await page.goto("/hosts")
+    const row = page.getByText(host.hostname).locator("..")
+    await expect(row.getByText("protected", { exact: true })).toBeVisible()
+
+    await page.goto(`/hosts/${host.id}`)
+    await page.getByRole("button", { name: "edit", exact: true }).click()
+    await page.getByRole("dialog").locator("#edit-protected").uncheck()
+    await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).click()
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page.getByText(/unbork does not write configuration to this host/)).toHaveCount(0)
+  })
+
   test("the snapshot check names why an unmapped host cannot be snapshotted", async ({ request, page }) => {
     const hostRes = await request.post(`${API_BASE}/api/hosts`, {
       data: { hostname: `e2e-snapcheck-${Date.now()}`, ip_address: "10.0.0.8", ssh_port: 22, group_ids: [] },

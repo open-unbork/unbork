@@ -522,6 +522,10 @@ supports_host: true          # can target a single host?
 supports_fleet: false        # can target every host in the inventory?
                              # Conservative default; flip to true only for
                              # truly fleet-wide work (drift checks, etc.).
+allow_on_protected: false    # may it run on a protected host? Leave false
+                             # unless the action only reads (a report).
+                             # A group run skips protected members unless
+                             # this is true. See hosts.md, "Protected hosts".
 playbook_timeout_seconds: 1800  # optional; floor for the main playbook's
                              # wall-clock budget. Effective timeout is
                              # max(this, the global ansible.playbook_timeout

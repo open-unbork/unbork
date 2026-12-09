@@ -21,6 +21,7 @@ import tempfile
 from datetime import UTC, datetime
 
 from app.db import with_task_engine
+from app.sync.protection import HostProtected
 from app.tasks import celery_app
 
 
@@ -105,6 +106,9 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
         async def _prepare():
             async with task_session() as db:
                 host = (await db.execute(select(Host).where(Host.id == host_id))).scalar_one()
+                # C-016 backstop: protected after the deploy was queued.
+                if host.protected:
+                    raise HostProtected(host_id)
 
                 ssh_key = (
                     await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
@@ -210,6 +214,8 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
         except Exception:
             pass
 
+        if isinstance(e, HostProtected):
+            return {"job_id": job_id, "status": "failed", "refused": "host_protected"}
         raise
 
     finally:

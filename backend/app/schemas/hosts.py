@@ -73,6 +73,8 @@ class HostCreate(BaseModel):
     #: the default: ``confirm`` when stateful, else ``auto``.
     stateful: bool = False
     rollback_mode: RollbackMode | Literal["default"] | None = None
+    #: Never write configuration to this host (C-016).
+    protected: bool = False
 
     @field_validator("hostname")
     @classmethod
@@ -102,6 +104,8 @@ class HostUpdate(BaseModel):
     stateful: bool | None = None
     #: ``"default"`` clears a stored mode (None means "leave it").
     rollback_mode: RollbackMode | Literal["default"] | None = None
+    #: Turning it off needs an admin (D-28).
+    protected: bool | None = None
 
     @field_validator("hostname")
     @classmethod
@@ -150,6 +154,7 @@ class HostResponse(BaseModel):
     group_ids: list[int] = []
     stateful: bool = False
     rollback_mode: str | None = None
+    protected: bool = False
     created_at: datetime
     updated_at: datetime
 

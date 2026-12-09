@@ -600,6 +600,18 @@ async def run_now(
             detail=f"Action {sa.action_key!r} is no longer registered",
         )
 
+    # C-016: the same refusal as POST /api/actions/runs.
+    from app.sync.protection import action_target_refusal, protected_http_error  # noqa: PLC0415
+
+    refusal, _ = await action_target_refusal(
+        db,
+        action,
+        host_id=sa.target_id if sa.target_kind == "host" else None,
+        group_id=sa.target_id if sa.target_kind == "group" else None,
+    )
+    if refusal is not None:
+        raise protected_http_error(refusal)
+
     # Per-target advisory lock to make the in-flight check + insert
     # race-free across concurrent requests. The lock is transactional
     # — released on commit or rollback.

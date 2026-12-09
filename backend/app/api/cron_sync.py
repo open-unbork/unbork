@@ -19,6 +19,7 @@ from app.models.host_module_status import HostModuleStatus
 from app.models.ssh_key import SSHKey
 from app.models.sync_job import SyncJob
 from app.models.user import User
+from app.sync.protection import refuse_protected_host
 
 router = APIRouter(prefix="/cron", tags=["cron-sync"])
 
@@ -86,6 +87,7 @@ async def trigger_cron_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     host_result = await db.execute(select(Host).where(Host.id == host_id))
     host = host_result.scalar_one_or_none()

@@ -33,6 +33,10 @@ export function EditHostDialog({
   // The rollback policy is this host's own config: config.edit here.
   const canEditPolicy = useCan("config.edit")
   const defaultMode: RollbackMode = stateful ? "confirm" : "auto"
+  const [isProtected, setIsProtected] = useState(!!host.protected)
+  // Setting protection needs config.edit here; lifting it needs an admin.
+  const canLift = useCan("settings.manage")
+  const protectionLocked = !canEditPolicy || (!!host.protected && !canLift)
   // Where unbork connects to (name, address, port, user, key) takes
   // config.edit everywhere, not just on this host; the API refuses it.
   const { user } = useAuth()
@@ -54,6 +58,7 @@ export function EditHostDialog({
       ssh_key_id: sshKeyId,
       group_ids: groupIds,
       ...(canEditPolicy ? { stateful, rollback_mode: rollbackMode } : {}),
+      ...(isProtected !== !!host.protected ? { protected: isProtected } : {}),
     })
   }
 
@@ -113,6 +118,19 @@ export function EditHostDialog({
         <span className="text-[11px] text-text-3">
           {ROLLBACK_MODE_LABEL[rollbackMode === "default" ? defaultMode : rollbackMode]}:{" "}
           {ROLLBACK_MODE_HINT[rollbackMode === "default" ? defaultMode : rollbackMode]}.
+        </span>
+      </fieldset>
+
+      <fieldset className="m-0 flex flex-col gap-1 border-0 p-0" data-testid="edit-protection">
+        <span className="tt">protection</span>
+        <label className="flex items-center gap-2 text-[12px]">
+          <input id="edit-protected" type="checkbox" disabled={protectionLocked} checked={isProtected} onChange={(e) => setIsProtected(e.target.checked)} />
+          Protected (unbork never writes configuration here)
+        </label>
+        <span className="text-[11px] text-text-3">
+          {host.protected && !canLift
+            ? "Only an admin can lift protection."
+            : "Syncs, CA deploys and actions that do not opt in are refused; collection, drift checks and metrics keep running."}
         </span>
       </fieldset>
 

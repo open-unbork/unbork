@@ -88,6 +88,17 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   and "Never" in the UI, and the edit dialog's empty choice is "Default
   (X)" naming what the host gets. BUG-178 and BUG-179, found in the
   PR #282 review, are filed as Medium; BUG-177 as High.
+- A-14. (Stage 4, C-016) Lifting protection asks for `settings.manage`
+  globally: none of the three admin-only permissions is about hosts, and
+  the spec's fallback is `settings.manage`. The name stays `protected`. A
+  refused job that reaches the worker ends `failed` (no new `JobStatus`).
+  `_builtin.drift_check` and `_builtin.collect_state` may run on a
+  protected host; `_builtin.sync` and the AI task built-ins may not. A
+  group run marks protected members `skipped`; a group of only protected
+  hosts is refused with 409, and its schedule is skipped and audited. The
+  sync preview still opens on a protected host, with Apply turned off, so
+  the "would differ" view has a home. Structured `{code, message}` API
+  errors now show their message in the UI instead of "[object Object]".
 
 ## Log
 

@@ -24,6 +24,8 @@ class ActionDefinitionOut(BaseModel):
     version: str
     estimated_duration: str
     destructive: bool
+    #: May run on a protected host (C-016).
+    allow_on_protected: bool = False
     supports_group: bool
     supports_host: bool
     #: Whether this action makes sense across the entire fleet. Drives
@@ -235,5 +237,9 @@ class ActionRunOut(BaseModel):
     first_failure: RunHostFailure | None = None
     #: Filled in by the run detail endpoint, newest first.
     investigations: list[RunInvestigationRef] = []
+    #: Group members a new run leaves out because they are protected and the
+    #: action does not declare ``allow_on_protected`` (C-016). Only in the
+    #: response that creates the run.
+    skipped_protected: list[int] = []
 
     model_config = {"from_attributes": True}

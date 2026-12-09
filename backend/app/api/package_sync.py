@@ -19,6 +19,7 @@ from app.models.user import User
 from app.packages.collector import collect_package_states
 from app.packages.diff import compute_diff
 from app.packages.merge import get_effective_packages
+from app.sync.protection import refuse_protected_host
 
 router = APIRouter(prefix="/packages", tags=["package-sync"])
 
@@ -102,6 +103,7 @@ async def trigger_package_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     host_result = await db.execute(select(Host).where(Host.id == host_id))
     host = host_result.scalar_one_or_none()

@@ -596,7 +596,14 @@ async def _load_group_run(
         # add to inventory list. Hosts without an SSH key get a skipped row.
         host_ctxs: list[_HostCtx] = []
         for host in hosts:
-            ctx = await _prepare_member(db, action_run_id, host, master_key, ssh_key_paths)
+            ctx = await _prepare_member(
+                db,
+                action_run_id,
+                host,
+                master_key,
+                ssh_key_paths,
+                allow_on_protected=action.allow_on_protected,
+            )
             if ctx is not None:
                 host_ctxs.append(ctx)
 
@@ -622,11 +629,14 @@ async def _prepare_member(
     host: Any,
     master_key: bytes,
     ssh_key_paths: list[str],
+    *,
+    allow_on_protected: bool = False,
 ) -> _HostCtx | None:
     """Create one member's ``ActionHostRun`` row and its connection context.
 
-    A host with no SSH key gets a ``skipped`` row and no context. Any other
-    host gets its key written to tmpfs and its row flipped to ``running``.
+    A host with no SSH key, or a protected host the action may not run on
+    (C-016), gets a ``skipped`` row and no context. Any other host gets its
+    key written to tmpfs and its row flipped to ``running``.
     """
     from sqlalchemy import select
 
@@ -643,6 +653,14 @@ async def _prepare_member(
     )
     db.add(hr)
     await db.flush()
+
+    if host.protected and not allow_on_protected:
+        from app.sync.protection import ACTION_REFUSED_DETAIL  # noqa: PLC0415
+
+        hr.status = "skipped"
+        hr.error_message = ACTION_REFUSED_DETAIL
+        hr.finished_at = datetime.now(UTC)
+        return None
 
     if host.ssh_key_id is None:
         hr.status = "skipped"

@@ -191,6 +191,12 @@ async def snapshot_before_change(
     """
     if not await snapshots_enabled(db, skip=skip):
         return None
+    # A protected host only reads (C-016): the change will be refused, so
+    # there is nothing to take a rollback point for.
+    from app.sync.protection import is_protected  # noqa: PLC0415
+
+    if await is_protected(db, host_id):
+        return None
 
     target = await resolve_target(db, host_id)
     if target is None:

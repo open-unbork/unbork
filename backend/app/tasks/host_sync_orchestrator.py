@@ -438,6 +438,16 @@ async def _prepare_run(
         raise LookupError(f"SyncJob {job_id} not found")
     triggered_by_user_id = job.triggered_by_user_id
 
+    # C-016 backstop: whatever queued this job (GitOps, ``_builtin.sync``,
+    # a re-dispatch, or a flag set after the request), a protected host
+    # gets nothing written. The job ends here, before any module status
+    # is touched or a workspace key is written.
+    from app.sync.protection import HostProtected  # noqa: PLC0415
+
+    if await db.scalar(select(Host.protected).where(Host.id == host_id)):
+        await _refuse_protected(db, job, host_id, module_filter)
+        raise HostProtected(host_id)
+
     job.status = "running"
     job.started_at = datetime.now(UTC)
 
@@ -494,6 +504,34 @@ async def _prepare_run(
 
     await db.commit()
     return modules_to_orchestrate, seeded_modules, triggered_by_user_id
+
+
+async def _refuse_protected(
+    db: AsyncSession, job, host_id: int, module_filter: list[str] | None
+) -> None:
+    """End ``job`` failed for a protected host, with its audit row. Commits."""
+    from app.audit.logger import log_action  # noqa: PLC0415
+    from app.sync.protection import PROTECTED_DETAIL  # noqa: PLC0415
+
+    now = datetime.now(UTC)
+    job.status = "failed"
+    job.started_at = job.started_at or now
+    job.completed_at = now
+    job.error_message = PROTECTED_DETAIL
+    await log_action(
+        db,
+        action="sync_completed",
+        entity_type="host",
+        entity_id=host_id,
+        user_id=job.triggered_by_user_id,
+        before_state=None,
+        after_state={
+            "sync_job_id": job.id,
+            "outcome": "refused_protected",
+            "module_filter": module_filter,
+        },
+    )
+    await db.commit()
 
 
 async def _finalise_run(
@@ -673,6 +711,8 @@ async def _async_run(
     seeded_modules: list[str] = []
     triggered_by_user_id: int | None = None
 
+    from app.sync.protection import HostProtected  # noqa: PLC0415
+
     try:
         async with task_session() as db:
             claimed = await _claim_or_defer(
@@ -682,6 +722,17 @@ async def _async_run(
                 modules_to_orchestrate, seeded_modules, triggered_by_user_id = await _prepare_run(
                     db, job_id, host_id, module_filter
                 )
+    except HostProtected as exc:
+        # The job is already closed and audited; hand the host on.
+        logger.info("host_sync refused: job_id=%s host_id=%s is protected", job_id, host_id)
+        await release_host_queue(host_id, after=f"job_id={job_id}", exclude_sync_job_id=job_id)
+        return {
+            "job_id": job_id,
+            "status": "failed",
+            "module_outcomes": {},
+            "refused": "host_protected",
+            "error": exc.message,
+        }
     except Exception as exc:
         await _compensate_failed_prepare(
             job_id,

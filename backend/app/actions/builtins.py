@@ -74,6 +74,8 @@ DRIFT_CHECK = ActionDefinition(
     version="1.0.0",
     estimated_duration="< 1 min/host",
     destructive=False,
+    # Only reads, so it runs on a protected host too (C-016).
+    allow_on_protected=True,
     supports_group=True,
     supports_host=True,
     supports_fleet=True,
@@ -108,6 +110,8 @@ COLLECT_STATE = ActionDefinition(
     version="1.1.0",
     estimated_duration="< 1 min/host",
     destructive=False,
+    # Only reads, so it runs on a protected host too (C-016).
+    allow_on_protected=True,
     supports_group=True,
     supports_host=True,
     supports_fleet=True,

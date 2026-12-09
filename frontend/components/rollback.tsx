@@ -48,6 +48,20 @@ export function StatefulTag({ host }: { host: Pick<Host, "stateful" | "effective
   )
 }
 
+/** What a protected host means, in one line (C-016). */
+export const PROTECTED_HINT =
+  "Protected: unbork does not write configuration to this host. Collection, drift checks and metrics still run."
+
+/** A small "protected" chip. */
+export function ProtectedTag({ host }: { host: Pick<Host, "protected"> }) {
+  if (!host.protected) return null
+  return (
+    <Tag tone="danger" title={PROTECTED_HINT}>
+      protected
+    </Tag>
+  )
+}
+
 /**
  * What became of one host's snapshot after a failed destructive run: a
  * rollback waiting for a person (with the buttons, for someone who may run

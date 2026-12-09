@@ -65,6 +65,7 @@ export function RunActionButton({
         open={open}
         onClose={() => setOpen(false)}
         hostOsCodename={scope === "host" ? host?.os_codename : undefined}
+        hostProtected={scope === "host" ? !!host?.protected : undefined}
       />
     </>
   )

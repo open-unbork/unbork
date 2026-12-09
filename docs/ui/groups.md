@@ -79,6 +79,8 @@ With the Config tab open, **Plan sync** plans just that module.
 
 The hosts that inherit this group — status, IP, their other groups (strongest first) and how many overrides of their own they carry. **+ add hosts** opens an inline picker (filter, tick a host to add it, or **add N** for everything that matches); **remove** drops a host from the group. Both change desired state only; the host re-merges on its next plan.
 
+A [protected host](hosts.md#protected-hosts) can be a member like any other, and its desired state is merged as usual, but nothing is written to it: a group sync, a GitOps push or a CA certificate deploy leaves it out, and a group action run skips it unless the action declares `allow_on_protected`.
+
 ### Activity
 
 **Runs** — every action run against the group, newest first; a row opens the run. **Schedules** — the group's [scheduled actions](scheduled-actions.md).

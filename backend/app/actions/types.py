@@ -42,6 +42,8 @@ class ActionDefinition:
     version: str
     estimated_duration: str
     destructive: bool = False
+    #: May run on a protected host (C-016). ``ActionManifest.allow_on_protected``.
+    allow_on_protected: bool = False
     supports_group: bool = True
     supports_host: bool = True
     #: Whether this action makes sense across the entire fleet. Conservative

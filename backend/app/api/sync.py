@@ -31,6 +31,7 @@ from app.sync.diff import (
     read_firewall_state,
 )
 from app.sync.plan import ModuleDiff, prepare_host_plan
+from app.sync.protection import refuse_protected_host, split_protected
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -309,6 +310,7 @@ async def trigger_host_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     """Trigger sync for a single host."""
     # Check host exists
@@ -410,8 +412,9 @@ async def trigger_group_sync(
     # job.id available to Python but does not make the row visible to the
     # Celery worker's connection. Build the dispatch list in the loop, commit
     # all rows together, then dispatch.
+    writable, shielded = await split_protected(db, host_ids)
     pending: list[tuple[int, int]] = []
-    for hid in host_ids:
+    for hid in writable:
         if await has_sync_in_flight(db, hid, "firewall"):
             continue
         job = SyncJob(
@@ -436,6 +439,7 @@ async def trigger_group_sync(
             after_state={
                 "sync_job_ids": [jid for jid, _ in pending],
                 "hosts": [hid for _, hid in pending],
+                "skipped_protected": shielded,
                 "module_filter": ["firewall"],
                 "trigger_kind": "per_group",
             },
@@ -444,7 +448,11 @@ async def trigger_group_sync(
 
     for job_id, hid in pending:
         run_sync_playbook.delay(job_id=job_id, host_id=hid)
-    return {"triggered": len(pending), "skipped": len(host_ids) - len(pending)}
+    return {
+        "triggered": len(pending),
+        "skipped": len(writable) - len(pending),
+        "skipped_protected": shielded,
+    }
 
 
 class BulkSyncRequest(BaseModel):
@@ -479,6 +487,7 @@ async def trigger_bulk_sync(
     response: Response,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     """Trigger a coalesced multi-module sync for one host.
 
@@ -615,6 +624,8 @@ class GroupBulkSyncResponse(BaseModel):
     group_id: int
     triggered_job_ids: list[int]
     skipped_host_ids: list[int]
+    #: Members left out because they are protected (C-016).
+    skipped_protected: list[int] = []
     module_filter: list[str] | None
 
 
@@ -667,7 +678,8 @@ async def trigger_group_bulk_sync(
     # skipped — explicitly check first, insert second.
     triggered: list[tuple[int, int]] = []  # (job_id, host_id)
     skipped_host_ids: list[int] = []
-    for hid in host_ids:
+    writable, shielded = await split_protected(db, host_ids)
+    for hid in writable:
         if await has_sync_in_flight(db, hid, "bulk"):
             skipped_host_ids.append(hid)
             continue
@@ -698,6 +710,7 @@ async def trigger_group_bulk_sync(
                 "sync_job_ids": [jid for jid, _ in triggered],
                 "hosts": [hid for _, hid in triggered],
                 "skipped_hosts": skipped_host_ids,
+                "skipped_protected": shielded,
                 "module_filter": module_filter,
                 "trigger_kind": "group_bulk",
             },
@@ -714,6 +727,7 @@ async def trigger_group_bulk_sync(
         group_id=group_id,
         triggered_job_ids=[jid for jid, _ in triggered],
         skipped_host_ids=skipped_host_ids,
+        skipped_protected=shielded,
         module_filter=module_filter,
     )
 

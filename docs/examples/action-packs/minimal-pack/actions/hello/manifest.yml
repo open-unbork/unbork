@@ -10,6 +10,8 @@ version: "1.0"
 estimated_duration: "10 seconds"
 # Safe: nothing is modified, no snapshot needed.
 destructive: false
+# It only reads, so it may run on a protected host too.
+allow_on_protected: true
 # Runs equally on a single host or every member of a group.
 supports_group: true
 supports_host: true

@@ -448,6 +448,18 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
             return None
 
         host_run_ids = await _create_host_runs(db, action_run_id, host_ids)
+        if run.host_id is None and not action.allow_on_protected:
+            # A group or fleet run leaves protected members out (C-016). A
+            # host-targeted run was refused at the API; if its host was
+            # protected since, the per-host claim fails it.
+            host_run_ids = await _skip_protected_members(db, host_run_ids)
+            if not host_run_ids:
+                run.status = "succeeded"
+                run.finished_at = datetime.now(UTC)
+                run.orchestrator_id = None
+                run.heartbeat_at = None
+                await db.commit()
+                return None
 
         parallelism: int = run.parallelism
         await db.commit()
@@ -552,6 +564,32 @@ async def _create_host_runs(db, action_run_id: int, host_ids: list[int]) -> list
         await db.flush()
         host_run_ids.append(host_run.id)
     return host_run_ids
+
+
+async def _skip_protected_members(db, host_run_ids: list[int]) -> list[int]:
+    """Mark the rows of protected hosts ``skipped``; return the others' ids."""
+    from sqlalchemy import select
+
+    from app.models.action_run import ActionHostRun
+    from app.models.host import Host
+    from app.sync.protection import ACTION_REFUSED_DETAIL
+
+    rows = (
+        await db.execute(
+            select(ActionHostRun, Host.protected)
+            .join(Host, Host.id == ActionHostRun.host_id)
+            .where(ActionHostRun.id.in_(host_run_ids))
+        )
+    ).all()
+    protected = {hr.id for hr, is_protected in rows if is_protected}
+    now = datetime.now(UTC)
+    for hr, _ in rows:
+        if hr.id in protected:
+            hr.status = "skipped"
+            hr.error_message = ACTION_REFUSED_DETAIL
+            hr.finished_at = now
+    await db.flush()
+    return [i for i in host_run_ids if i not in protected]
 
 
 async def _resume_run_async(action_run_id: int, orchestrator_id: str) -> None:
