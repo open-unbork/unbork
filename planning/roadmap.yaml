@@ -26,8 +26,8 @@ stages:
     items: [S-007, C-052, C-001, C-002, C-003]
   - stage: 4
     goal: "Rollback you can trust"
-    base_commit: null
-    status: todo
+    base_commit: b387d77
+    status: in_progress
     items: [S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023]
   - stage: 5
     goal: "Governance and the directory"
