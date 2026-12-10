@@ -665,7 +665,7 @@ most eight at a time.
 
 The 90 seconds are for the whole group, not per member. With `refuse`,
 a very large group on a slow but working node can run out of time: at
-about three seconds per Proxmox call, roughly 200 members can be checked
+about three seconds per Proxmox call, roughly a hundred members can be checked
 in 90 seconds, and the rest are refused although nothing is wrong with
 them. With `warn` they run as usual and the log says they were not
 checked. For groups that size, keep `warn`, or split the group.
