@@ -622,6 +622,7 @@ async def test_a_gate_that_refuses_a_rollback_stops_the_confirm(db, superuser_cl
 
     register_run_gate(gate)
     run, hr, host = await _awaiting(db, "gated-confirm")
+    run_id = run.id
 
     resp, send = await _confirm(superuser_client, run.id, hr.id)
     assert resp.status_code == 409
@@ -636,9 +637,14 @@ async def test_a_gate_that_refuses_a_rollback_stops_the_confirm(db, superuser_cl
         hr.id,
     )
     assert req.action_key == "linux-upgrade"
+    hr_id = hr.id
+    audit = await _gate_audit(db, run_id)
+    assert [(a.action, a.after_state["reason"]) for a in audit] == [
+        ("action_rollback.gate_refuse", "change freeze until Monday")
+    ]
 
     declined = await superuser_client.delete(
-        f"/api/actions/runs/{run.id}/host-runs/{hr.id}/rollback"
+        f"/api/actions/runs/{run_id}/host-runs/{hr_id}/rollback"
     )
     assert declined.status_code == 200, "declining writes nothing and is never asked"
     assert len(asked) == 1
@@ -656,6 +662,7 @@ async def test_a_gate_that_defers_a_rollback_holds_nothing(db, superuser_client,
 
     register_run_gate(gate)
     run, hr, _host = await _awaiting(db, "deferred-confirm")
+    run_id = run.id
 
     resp, send = await _confirm(superuser_client, run.id, hr.id)
     assert resp.status_code == 409
@@ -666,6 +673,28 @@ async def test_a_gate_that_defers_a_rollback_holds_nothing(db, superuser_client,
     row = await _row(db, hr.id)
     assert row.rollback_state == "awaiting_confirmation"
     assert row.rollback_started_at is None
+    (audit,) = await _gate_audit(db, run_id)
+    assert audit.action == "action_rollback.gate_defer"
+    assert audit.after_state["retry_at"] == when.isoformat()
+
+
+async def _gate_audit(db, run_id):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+
+    db.expire_all()
+    return (
+        (
+            await db.execute(
+                select(AuditLog).where(
+                    AuditLog.entity_id == run_id, AuditLog.action.like("action_rollback.gate_%")
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
 
 
 async def test_a_gate_that_allows_a_rollback_changes_nothing(db, superuser_client, gates):

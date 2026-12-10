@@ -1006,6 +1006,24 @@ async def confirm_rollback(
             action_host_run_id=hr.id,
         ),
     )
+    if not verdict.allowed:
+        # Recorded like a refused sync or schedule fire: who tried to revert
+        # which VM, and why the gate said no.
+        await log_action(
+            db,
+            action=f"action_rollback.gate_{verdict.outcome}",
+            entity_type="action_run",
+            entity_id=id,
+            user_id=user.id,
+            after_state={
+                "host_run_id": hr.id,
+                "host_id": hr.host_id,
+                "hostname": hr.hostname,
+                "reason": verdict.reason,
+                "retry_at": verdict.retry_at.isoformat() if verdict.retry_at else None,
+            },
+        )
+        await db.commit()
     if verdict.outcome == "refuse":
         raise HTTPException(status_code=409, detail=f"Refused: {verdict.reason}")
     if verdict.outcome == "defer":

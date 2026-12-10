@@ -754,9 +754,11 @@ On a [protected host](hosts.md#protected-hosts) **Confirm** is refused
 (`409 host_protected`), since reverting the VM writes to it; lift the
 protection first, or decline. An installed extension's run gate (such as
 Enterprise maintenance windows) is asked about **Confirm** too: when it
-refuses or defers, the answer is a 409 with its reason ("Refused: ..." or
-"Deferred: ..., confirm again after ..."), the host stays awaiting
-confirmation, and nothing is queued: confirm again later. **Decline**
+refuses or defers, the answer is a 409 with its reason
+(`Refused: <reason>` or `Deferred: <reason> (confirm again after <time>)`),
+an audit entry records it (`action_rollback.gate_refuse` or
+`action_rollback.gate_defer`), the host stays awaiting confirmation, and
+nothing is queued: confirm again later. **Decline**
 writes nothing to the host and is never asked about.
 
 A run that [quiesced](#quiesce-hooks-for-stateful-applications) a stateful
