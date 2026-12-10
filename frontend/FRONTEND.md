@@ -606,7 +606,7 @@ every page renders exactly as without them.
 | `settingsSections` | a tab on Settings after Community's own, and in the palette | `can` |
 | `userPanels` | inside the Users page's edit dialog, under the role picker | `can` |
 | `navItems` | an entry at the end of its zone's pane (and in the palette) | `canAnywhere` |
-| `pages` | a full page at `/ext?page=<key>`, under its zone in the rail, and in the palette | `canAnywhere` |
+| `pages` | a full page at `/ext?page=<key>` that lights its zone in the rail (a pane entry needs a `navItems` entry too), and in the palette | `canAnywhere` |
 | `hostPanels` | a section at the foot of a host's Overview tab | `useCan` (this host) |
 | `groupPanels` | a section at the foot of a group's Overview tab | `useCan` (this group) |
 

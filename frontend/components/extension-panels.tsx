@@ -3,6 +3,7 @@
 import { Component, type ComponentType, type ErrorInfo, type ReactNode } from "react"
 import { useCanCheck } from "@/lib/auth"
 import { groupPanels, hostPanels } from "@/lib/extension-lists"
+import type { GroupPanelExtension, HostPanelExtension } from "@/lib/extension-types"
 import type { Host, HostGroup } from "@/lib/types"
 import { Banner, Panel } from "@/components/ld"
 
@@ -24,7 +25,9 @@ function ExtensionPanels<P extends object>({
   list,
   props,
 }: {
-  list: { key: string; label: string; permission?: string; Component: ComponentType<P> }[]
+  list: readonly (Omit<HostPanelExtension | GroupPanelExtension, "Component"> & {
+    Component: ComponentType<P>
+  })[]
   props: P
 }) {
   const allowed = useCanCheck()

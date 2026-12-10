@@ -1,6 +1,5 @@
 "use client"
 
-import { HostExtensionPanels } from "@/components/extension-panels"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -13,6 +12,7 @@ import { hostSchedules, useHostAlerts, useHostFeed, useHostRuns } from "@/lib/ho
 import { Dot, Facts, Panel, Status, Tag } from "@/components/ld"
 import { HostMetricsSection } from "@/components/host-metrics-section"
 import { InvestigateButton } from "@/components/investigate-button"
+import { HostExtensionPanels } from "@/components/extension-panels"
 import { FirewallBackendTag } from "./config/shared"
 import { FailedRunBanner, ScheduledRunsPanel } from "./overview-runs"
 import { ConfigLayersPanel, HostActivityPanel, HostAlertsPanel, RollbackPointPanel } from "./overview-side"

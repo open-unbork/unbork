@@ -164,10 +164,9 @@ DEDICATED_AUDIT_ACTIONS: dict[str, str] = {
     "protected": "host_protection_changed",
 }
 
-#: Lifting protection is a global check on a permission only an admin holds
-#: (D-28). Setting it needs only ``config.edit`` on the host.
-#: Who may lift a host's protection. The edit dialog hides the control
-#: from anyone else: keep ``canLift`` in
+#: Who may lift a host's protection: a global check on a permission only an
+#: admin holds (D-28); setting it needs only ``config.edit`` on the host.
+#: The edit dialog hides the control from anyone else: keep ``canLift`` in
 #: ``frontend/app/(dashboard)/hosts/[id]/_dialogs/edit-host.tsx`` in step.
 LIFT_PROTECTION_PERMISSION = "settings.manage"
 

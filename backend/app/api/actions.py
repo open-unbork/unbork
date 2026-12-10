@@ -928,10 +928,10 @@ async def _take_rollback_decision(db: AsyncSession, hr: ActionHostRun, new_state
     """
     from sqlalchemy import update
 
-    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION, ROLLING_BACK
 
     values: dict = {"rollback_state": new_state}
-    if new_state == "rolling_back":
+    if new_state == ROLLING_BACK:
         values["rollback_started_at"] = datetime.now(UTC)
     moved = (
         await db.execute(

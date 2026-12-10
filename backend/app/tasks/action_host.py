@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from app.crypto.key_files import key_tempfile
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -204,6 +205,9 @@ class _RunCtx:
     #: What became of the snapshot (``app.actions.rollback_policy``), and
     #: whether a quiesced host was left closed awaiting confirmation.
     rollback_state: str | None = None
+    #: The rollback decision's note for the run's error, when it kept the
+    #: snapshot instead of reverting (``rollback_policy.decide``).
+    rollback_note: str | None = None
     unquiesce_owed: bool = False
 
 
@@ -747,13 +751,6 @@ def _write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
         if not private_key_text.endswith("\n"):
             fh.write("\n")
     os.chmod(ssh_key_path, 0o600)
-
-
-def _key_tempfile(prefix: str) -> str:
-    """An empty file for a private key, on tmpfs when there is one."""
-    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
-
-    return key_tempfile(prefix)
 
 
 async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool:
@@ -1396,6 +1393,7 @@ async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, suc
             _log_step(ctx, line)
         if not decision.automatic:
             ctx.rollback_state = decision.state
+            ctx.rollback_note = decision.note
             return False
         rolled_back = await _rollback(ctx, spec, env)
         ctx.rollback_state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
@@ -1413,8 +1411,9 @@ async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, suc
     return False
 
 
-def _stays_closed(ctx: _RunCtx) -> bool:
-    """A quiesced host whose rollback waits for confirmation stays closed (D-54)."""
+def _must_start_keeping_closed(ctx: _RunCtx) -> bool:
+    """A quiesced host whose rollback now waits for confirmation stays
+    closed (D-54). False once ``keep_closed`` is set: it already is."""
     from app.actions.rollback_policy import AWAITING_CONFIRMATION  # noqa: PLC0415
 
     return (
@@ -1425,23 +1424,10 @@ def _stays_closed(ctx: _RunCtx) -> bool:
     )
 
 
-def _with_rollback_note(
-    error_msg: str | None, ctx: _RunCtx, spec: _RunSpec, env: _Envelope
-) -> str | None:
-    """Append what happened to the snapshot when the host was not reverted."""
-    from app.actions import rollback_policy as rp  # noqa: PLC0415
-
-    if ctx.rollback_state not in (rp.AWAITING_CONFIRMATION, rp.KEPT) or not env.snapshot_name:
-        return error_msg
-    if not spec.auto_rollback:
-        return error_msg
-    note = rp.decide(
-        spec.host_hostname,
-        spec.host_stateful,
-        spec.host_rollback_mode,
-        quiesced=ctx.quiesced,
-        snapshot_name=env.snapshot_name,
-    ).note
+def _with_rollback_note(error_msg: str | None, ctx: _RunCtx) -> str | None:
+    """Append what happened to the snapshot when the host was not reverted:
+    the note :func:`_phase_e_rollback` kept from the rollback decision."""
+    note = ctx.rollback_note
     if note is None:
         return error_msg
     return f"{error_msg}. {note}" if error_msg else note
@@ -1896,7 +1882,7 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         # FileNotFoundError before the try was entered: private_data_dir
         # leaked, the ActionHostRun stayed "queued" forever, and dispatch-next
         # never fired — wedging that host's queue.
-        ssh_key_path = _key_tempfile("unbork-action-")
+        ssh_key_path = key_tempfile("unbork-action-")
         ctx.ssh_key_path = ssh_key_path
 
         if await _cancelled_before_start(ctx):
@@ -2002,8 +1988,8 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         else:
             outcome = "failed"
         if not success and ctx.rollback_state is not None:
-            error_msg = _with_rollback_note(error_msg, ctx, spec, env)
-        if _stays_closed(ctx):
+            error_msg = _with_rollback_note(error_msg, ctx)
+        if _must_start_keeping_closed(ctx):
             # D-54: writes made while the rollback waits would be lost to
             # it, so the host stays closed until someone confirms or
             # declines; that reopens it.

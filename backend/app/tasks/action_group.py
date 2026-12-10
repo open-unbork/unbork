@@ -25,7 +25,7 @@ Snapshot / verify / rollback envelope
 The group path applies the **same** Proxmox snapshot → verify →
 rollback envelope as the per-host path, on a **per-host** basis:
 
-* **Phase A — snapshot**: every member with a Proxmox VM mapping is
+* **Phase A — snapshot**: every member a snapshot provider serves is
   snapshotted in parallel before the playbook starts. The snapshot
   name is recorded on the host's ``ActionHostRun`` row. Hosts without
   a VM mapping log a notice and continue without rollback safety.
@@ -763,9 +763,7 @@ async def _run_envelope(
         await _aggregate_and_finalise(action_run_id, channel, redis_client)
         return
 
-    host_ctxs = await _snapshot_phase(
-        action_run_id, spec, host_ctxs, master_key, channel, redis_client
-    )
+    host_ctxs = await _snapshot_phase(action_run_id, spec, host_ctxs, channel, redis_client)
     # Quiesced members whose snapshot failed are out of the run: reopen
     # them now, as the per-host path does.
     snapshot_failed = [c for c in quiesce.pending if _was_snapshot_failed(c)]
@@ -871,14 +869,14 @@ async def _snapshot_phase(
     action_run_id: int,
     spec: _GroupRunSpec,
     host_ctxs: list[_HostCtx],
-    master_key: bytes,
     channel: str,
     redis_client: Any,
 ) -> list[_HostCtx]:
     """Phase A: per-host pre-action snapshot. Returns the members still in play.
 
-    Destructive + snapshot_enabled + has VM mapping → take a snapshot.
-    Snapshots are taken in parallel via asyncio.gather; a snapshot
+    Destructive + snapshot_enabled + a snapshot provider serves the member
+    → take a snapshot. Snapshots are taken in parallel, at most
+    ``precheck.MAX_CONCURRENT`` at a time; a snapshot
     failure on any single host fails that host immediately (its row
     is marked ``failed`` and it is dropped from the inventory before
     the playbook runs — matching the per-host path's bail-on-snapshot

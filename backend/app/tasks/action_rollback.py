@@ -23,6 +23,7 @@ import asyncio
 import logging
 import tempfile
 
+from app.crypto.key_files import key_tempfile
 from app.db import with_task_engine
 from app.sync.protection import ROLLBACK_REFUSED_DETAIL
 from app.tasks import celery_app
@@ -77,7 +78,7 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
     state = rp.ROLLBACK_FAILED if revert else rp.DECLINED
     owed_after: bool | None = None
     try:
-        ctx.ssh_key_path = ah._key_tempfile("unbork-rollback-")
+        ctx.ssh_key_path = key_tempfile("unbork-rollback-")
         loaded = await _load(ctx, host_run_id)
         if loaded is None:
             ah._log_step(ctx, "[rollback] ERROR: the host or its SSH key is gone")

@@ -165,9 +165,13 @@ const ROUTE_ZONES: [string, ZoneKey][] = [
  * `search` matters only on `/ext`, where the page named by `?page=` says
  * which zone it belongs to.
  */
+/** Whether `pathname` is the extension page route, `/ext`. */
+export function isExtPath(pathname: string): boolean {
+  return withoutTrailingSlash(pathname) === "/ext"
+}
+
 export function zoneForPath(pathname: string, search?: string): ZoneKey {
-  const path = withoutTrailingSlash(pathname)
-  if (path === "/ext") return findPage(new URLSearchParams(search ?? "").get("page"))?.zone ?? "overview"
+  if (isExtPath(pathname)) return findPage(new URLSearchParams(search ?? "").get("page"))?.zone ?? "overview"
   let best: [string, ZoneKey] | null = null
   for (const entry of ROUTE_ZONES) {
     const [prefix] = entry

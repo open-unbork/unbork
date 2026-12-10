@@ -188,7 +188,7 @@ async def finish_rollback_record(
     handle: Any,
     rolled_back_at: datetime,
     memory_restored: bool,
-    trigger: str,
+    trigger: Literal["automatic", "confirmed"],
     succeeded: bool,
     error: str | None,
     action_run_id: int,

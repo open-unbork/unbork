@@ -216,7 +216,7 @@ async def _gate_schedule(db, sa, now: datetime) -> str | None:  # noqa: ANN001
 
     if not has_run_gates():
         return None
-    if _held_by_gate(sa, now):
+    if _held_by_gate(sa, now):  # _tick_schedule asks first; kept for other callers
         return "deferred_gate"
     from app.actions.validation import DRY_RUN_PARAM
     from app.audit.logger import log_action

@@ -12,7 +12,7 @@ import { Palette } from "@/components/shell/palette"
 import { AccountMenu } from "@/components/shell/account-menu"
 import { ForcedPasswordChange } from "@/components/shell/forced-password-change"
 import { useShellCounts } from "@/components/shell/use-shell-counts"
-import { zoneDef, zoneForPath, type ZoneKey } from "@/components/shell/zones"
+import { isExtPath, zoneDef, zoneForPath, type ZoneKey } from "@/components/shell/zones"
 import { isAuthPage as isAuthPath } from "@/lib/auth-pages"
 
 /** Below this the pane overlays the content instead of sitting beside it. */
@@ -37,7 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const narrow = w < NARROW
   // An extension page (`/ext?page=`) names its zone in the query, which
   // only a Suspense-wrapped child may read in a static export.
-  const onExtPage = /^\/ext\/?$/.test(pathname)
+  const onExtPage = isExtPath(pathname)
   const [extZone, setExtZone] = useState<ZoneKey | null>(null)
   const zone = onExtPage ? (extZone ?? "overview") : zoneForPath(pathname)
   const hasPane = zoneDef(zone, user).items.length > 0
