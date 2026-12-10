@@ -413,7 +413,7 @@ Found in the stage 5 review (readability, low) and left from C-069:
 - `rollback.tsx` keeps its own duration format; the shared formatter
   prints a different string, so moving to it changes what the run page
   shows.
-Community, S. Status: open (stage 5).
+Community, S. Status: accepted 2026-12-10, for stage 6.
 
 ## Other work Dennis asked to add
 
