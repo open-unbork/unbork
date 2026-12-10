@@ -143,8 +143,8 @@ items:
     depends_on: [C-004, C-067]
     autonomy: A
     effort: M
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-hz7l4x
     spec: items/C-069-stage-4-tidy-up.md
     notes: "PR-37 and PR-38, scheduled by D-57."
 
