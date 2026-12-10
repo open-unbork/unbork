@@ -424,6 +424,12 @@ it reaches whichever of these comes first:
 | `ai.max_tokens_total` | 200000 | Prompt + completion tokens |
 | `ai.wall_clock_seconds` | 900 | Wall-clock run time |
 
+`ai.chat_token_limit` (on by default) decides whether the token limit
+applies to chats. Turn it off to keep it for autonomous sessions only
+(scheduled tasks, alert investigations, AI verification): a chat then has
+no token limit, though the other three limits and the daily and monthly
+budgets still apply.
+
 A session stopped by a limit still produces a report: the assistant spends
 one final turn summarising what it established and what remains unverified,
 so the work is not wasted.
