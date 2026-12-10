@@ -5,41 +5,8 @@ import Link from "next/link"
 import { AuthCard, AuthHeading } from "@/components/auth-background"
 import { AuthError } from "@/components/auth-error"
 import { Field } from "@/components/ld"
-import type { AuthErrorInfo } from "@/lib/auth-errors"
+import { classifyResetError, LINK_INVALID, LINK_INVALID_TITLE, type AuthErrorInfo } from "@/lib/auth-errors"
 import { API_BASE } from "@/lib/api"
-
-export const LINK_INVALID = "This link is no longer valid. Ask for a new one."
-const LINK_INVALID_TITLE = "Link expired or used"
-
-/** What the reset endpoint's 400 means. fastapi-users answers a bad or
- *  used token with the bare code, and a refused password with
- *  `{code, reason}` where `reason` is the password policy's own sentence. */
-export function classifyResetError(status: number | null, detail: unknown): AuthErrorInfo {
-  if (status === 400 && detail === "RESET_PASSWORD_BAD_TOKEN") {
-    return { kind: "reset", title: LINK_INVALID_TITLE, body: LINK_INVALID, fieldLevel: false }
-  }
-  const reason = (detail as { reason?: unknown } | null)?.reason
-  if (status === 400 && typeof reason === "string") {
-    return { kind: "reset", title: "Password not accepted", body: reason, fieldLevel: true }
-  }
-  if (status === 429) {
-    return { kind: "reset", title: "Too many attempts", body: "Wait a minute and try again.", fieldLevel: false }
-  }
-  if (status !== null) {
-    return {
-      kind: "server",
-      title: "Could not reset the password",
-      body: `The server answered ${status}. Try again in a moment.`,
-      fieldLevel: false,
-    }
-  }
-  return {
-    kind: "network",
-    title: "Could not reset the password",
-    body: "The server did not answer. Try again in a moment.",
-    fieldLevel: false,
-  }
-}
 
 export function ResetPasswordForm() {
   // The token is in the fragment (#token=...), which the browser never sends

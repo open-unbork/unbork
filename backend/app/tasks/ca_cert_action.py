@@ -77,8 +77,9 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
     import ansible_runner
 
     private_data_dir = tempfile.mkdtemp(prefix="unbork-ca-")
-    fd, ssh_key_path = tempfile.mkstemp(dir="/dev/shm", prefix="unbork-ca-", suffix=".key")
-    os.close(fd)
+    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
+
+    ssh_key_path = key_tempfile("unbork-ca-")
     claimed = False
 
     try:

@@ -27,12 +27,12 @@ from app.sync.protection import (
     PROTECTED_DETAIL,
     refuse_protected_host,
 )
-from tests.conftest import create_group, create_host, create_ssh_key
-from tests.test_action_host import (  # noqa: F401 - fixtures used by name
+from tests.action_fixtures import (  # noqa: F401 - fixtures used by name
     bypass_preflight,
     fake_redis,
     patch_task_session,
 )
+from tests.conftest import create_group, create_host, create_ssh_key
 from tests.test_permissions import _routes
 
 pytestmark = [pytest.mark.integration]

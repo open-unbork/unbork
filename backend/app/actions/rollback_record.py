@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -176,3 +177,57 @@ async def record_rollback(
         logger.exception(
             "rollback_record: could not record the rollback of host run %d", host_run_id
         )
+
+
+async def finish_rollback_record(
+    *,
+    log: Callable[[str], None],
+    host_id: int,
+    hostname: str,
+    snapshot_name: str,
+    handle: Any,
+    rolled_back_at: datetime,
+    memory_restored: bool,
+    trigger: str,
+    succeeded: bool,
+    error: str | None,
+    action_run_id: int,
+    host_run_id: int,
+    action_key: str,
+    user_id: int | None,
+) -> RollbackRecord:
+    """Build the record of a rollback, log its summary through ``log`` and
+    store it, in its own session (C-069: one place for both executors).
+
+    Never raises: a failed write is logged, and the rollback's result
+    stands.
+    """
+    from app.db import task_session  # noqa: PLC0415
+
+    record = build_record(
+        host_id=host_id,
+        hostname=hostname,
+        snapshot_name=snapshot_name,
+        handle=handle,
+        rolled_back_at=rolled_back_at,
+        memory_restored=memory_restored,
+        trigger=trigger,
+        succeeded=succeeded,
+        error=error,
+    )
+    for line in summary_lines(record):
+        log(line)
+    try:
+        async with task_session() as db:
+            await record_rollback(
+                db,
+                record,
+                action_run_id=action_run_id,
+                host_run_id=host_run_id,
+                action_key=action_key,
+                user_id=user_id,
+            )
+            await db.commit()
+    except Exception:
+        logger.exception("could not record the rollback of host run %d", host_run_id)
+    return record

@@ -21,10 +21,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 
+from app.snapshots.provider import GB as _GB
 from app.snapshots.provider import (
     Capabilities,
     SnapshotError,
@@ -85,8 +87,6 @@ KNOWN_STORAGE = frozenset(
 
 _QEMU_DISK = re.compile(r"^(ide|sata|scsi|virtio|efidisk|tpmstate)\d+$")
 _LXC_DISK = re.compile(r"^(rootfs|mp\d+)$")
-
-_GB = 1024**3
 
 
 #: Node storage lists already asked for, while :func:`shared_reads` is open.
@@ -351,7 +351,7 @@ class ProxmoxSnapshotProvider:
             import logging  # noqa: PLC0415
 
             logging.getLogger(__name__).info(
-                "remediation: could not read the storage of %s: %s", vmid, exc
+                "proxmox: could not read the storage of %s: %s", vmid, exc
             )
             return True
         disks = disk_storages(config, vm_type)
@@ -483,7 +483,12 @@ class ProxmoxSnapshotProvider:
             client, pve_node, vmid, run_id, vm_type, action_key=label, **kwargs
         )
         return SnapshotHandle(
-            kind=KIND, host_id=vm.host_id, name=name, ref=vm.ref, include_ram=with_ram
+            kind=KIND,
+            host_id=vm.host_id,
+            name=name,
+            ref=vm.ref,
+            include_ram=with_ram,
+            created_at=datetime.now(UTC),
         )
 
     async def memory_possible(

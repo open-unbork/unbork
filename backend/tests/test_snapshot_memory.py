@@ -1,4 +1,4 @@
-# ruff: noqa: F811 - the fixtures imported from test_action_host are requested by name
+# ruff: noqa: F811 - the fixtures imported from tests.action_fixtures are requested by name
 """C-044: the snapshot before a destructive run can hold the VM's memory.
 
 The client's request body, the snapshot step's timeout, the provider's
@@ -17,7 +17,7 @@ from app.snapshots import precheck
 from app.snapshots.proxmox import PROXMOX, vm_ref
 from app.workflows.steps import rollback as rollback_step
 from app.workflows.steps import snapshot as snapshot_step
-from tests.test_action_host import (
+from tests.action_fixtures import (
     bypass_preflight,  # noqa: F401
     fake_redis,  # noqa: F401
     patch_task_session,  # noqa: F401
@@ -244,7 +244,7 @@ class TestTheRunLog:
 
         from app.models.action_run import ActionHostRun
         from app.tasks.action_host import _run_action_host_async
-        from tests.test_action_host import _make_destructive_run, _runner
+        from tests.action_fixtures import _make_destructive_run, _runner
 
         client = _Pve(status=status)
         client.config = {"scsi0": "local-lvm:vm-801-disk-0", "memory": "1024"}

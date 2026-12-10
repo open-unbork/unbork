@@ -235,7 +235,7 @@ async def snapshot_refusal(db: AsyncSession, host_id: int) -> str | None:
         await db.execute(select(VMMapping.id).where(VMMapping.host_id == host_id).limit(1))
     ).scalar_one_or_none()
     if mapped is None:
-        return "the host has no Proxmox VM mapping, so there would be no rollback point"
+        return "the host has no VM mapping, so there would be no rollback point"
     return None
 
 

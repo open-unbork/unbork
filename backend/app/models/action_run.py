@@ -203,9 +203,9 @@ class ActionHostRun(Base):
     # Proxmox snapshot captured before a destructive action ran. Non-null
     # means a snapshot exists (deleted on success, kept on failure/rollback).
     snapshot_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    #: What became of the snapshot after a failed run (C-004): one of
-    #: ``ROLLBACK_STATES``; NULL when nothing was decided (no snapshot, or
-    #: the run succeeded).
+    #: What became of the snapshot after a failed run (C-004): one of the
+    #: state constants in ``app.actions.rollback_policy``; NULL when nothing
+    #: was decided (no snapshot, or the run succeeded).
     rollback_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
     #: When a confirmed rollback was handed to its task. The action sweeper
     #: ends one still ``rolling_back`` long after this (its worker died),

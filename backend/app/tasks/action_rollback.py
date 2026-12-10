@@ -159,32 +159,10 @@ async def _load(ctx, host_run_id: int):
         ).scalar_one()
         master_key = get_master_key()
         private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+        # None: the action is gone from the registry (_spec_from fills in).
         action = ACTION_REGISTRY.get(run.action_key)
-        if action is None:
-            action = _GoneAction(run.action_key)
         spec = ah._spec_from(run, host, ssh_key, action, master_key, private_key_text)
         return spec, hr.snapshot_name, bool(hr.unquiesce_owed)
-
-
-class _GoneAction:
-    """Stands in for an action no longer in the registry: no playbooks at all."""
-
-    def __init__(self, key: str) -> None:
-        self.key = key
-        self.playbook_path = ""
-        self.destructive = True
-        self.roles_paths = ()
-        self.verify_playbook_path = None
-        self.verify_timeout_seconds = 300
-        self.quiesce_playbook_path = None
-        self.unquiesce_playbook_path = None
-        self.quiesce_timeout_seconds = 300
-        self.ai_verify_prompt = None
-        self.ai_verify_fail_closed = False
-        self.playbook_timeout_seconds = None
-        self.metrics_backend = None
-        self.post_run_sync = ()
-        self.post_run_register = {}
 
 
 async def _revert(ctx, spec, env, *, user_id: int | None = None) -> bool:

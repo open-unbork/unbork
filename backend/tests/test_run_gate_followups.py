@@ -34,11 +34,11 @@ from app.run_gate import (
     register_run_gate,
     reset_run_gate,
 )
-from tests.conftest import create_host, create_ssh_key
-from tests.test_action_host import (  # noqa: F401 - fixtures used by name
+from tests.action_fixtures import (  # noqa: F401 - fixtures used by name
     bypass_preflight,
     fake_redis,
 )
+from tests.conftest import create_host, create_ssh_key
 
 pytestmark = pytest.mark.integration
 

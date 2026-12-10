@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.actions import rollback_record as rr
 from app.models.action_run import ActionHostRun, ActionRun
 from app.models.audit_log import AuditLog
+from tests.action_fixtures import bypass_preflight  # noqa: F401
 from tests.conftest import create_group, create_host, create_ssh_key
 from tests.test_action_group import (
     _runner_mixed,
@@ -23,7 +24,6 @@ from tests.test_action_group import (
     fake_verify_pass,  # noqa: F401
     patch_task_session,  # noqa: F401
 )
-from tests.test_action_host import bypass_preflight  # noqa: F401
 
 T0 = datetime(2026, 12, 9, 10, 0, 0, tzinfo=UTC)
 
@@ -117,7 +117,7 @@ async def _rows(db, model, *where):
 class TestTheExecutors:
     async def test_host_rollback_is_recorded(self, db, fake_redis, fake_proxmox, fake_verify_pass):
         from app.tasks.action_host import _run_action_host_async
-        from tests.test_action_host import _make_destructive_run, _runner
+        from tests.action_fixtures import _make_destructive_run, _runner
 
         run_id, hr_id, host_id, _ = await _make_destructive_run(db, verify_enabled=False)
         user = (await db.execute(select(ActionRun).where(ActionRun.id == run_id))).scalar_one()
@@ -161,7 +161,7 @@ class TestTheExecutors:
         self, db, fake_redis, fake_proxmox, fake_verify_pass
     ):
         from app.tasks.action_host import _run_action_host_async
-        from tests.test_action_host import _make_destructive_run, _runner
+        from tests.action_fixtures import _make_destructive_run, _runner
 
         run_id, hr_id, _, _ = await _make_destructive_run(db, verify_enabled=False)
 
@@ -188,7 +188,7 @@ class TestTheExecutors:
         self, db, fake_redis, fake_proxmox, fake_verify_pass
     ):
         from app.tasks.action_host import _run_action_host_async
-        from tests.test_action_host import _make_destructive_run, _runner
+        from tests.action_fixtures import _make_destructive_run, _runner
 
         run_id, hr_id, _, _ = await _make_destructive_run(db)
         with patch("app.ansible_runtime.runner.run_ansible", return_value=_runner()):

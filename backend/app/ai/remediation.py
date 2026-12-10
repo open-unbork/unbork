@@ -898,13 +898,6 @@ async def record_refused(
     return rollback
 
 
-def _disk_storages(config: dict, vm_type: str) -> set[str]:
-    """The storage ids a VM's or container's disks are on."""
-    from app.snapshots.proxmox import disk_storages
-
-    return disk_storages(config, vm_type)
-
-
 async def _newest_only(target: Any, host_id: int) -> bool:
     """Whether the machine's disks can only be restored to their newest snapshot.
 

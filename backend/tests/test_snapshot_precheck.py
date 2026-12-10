@@ -1,4 +1,4 @@
-# ruff: noqa: F811 - the fixtures imported from test_action_host are requested by name
+# ruff: noqa: F811 - the fixtures imported from tests.action_fixtures are requested by name
 """C-005: a destructive run is refused for a host that cannot be snapshotted.
 
 The Proxmox capability check (``app.snapshots.proxmox``), the pre-check
@@ -18,9 +18,7 @@ from sqlalchemy import select
 from app.models.action_run import ActionHostRun, ActionRun
 from app.snapshots import precheck
 from app.snapshots.proxmox import PROXMOX, vm_ref
-from tests.conftest import create_group, create_host, create_ssh_key
-from tests.snapshot_capable import refuse_on_unsnapshottable, warn_on_unsnapshottable
-from tests.test_action_host import (
+from tests.action_fixtures import (
     _make_destructive_run,
     _make_simple_run,
     _runner,
@@ -30,6 +28,8 @@ from tests.test_action_host import (
     fake_verify_pass,  # noqa: F401
     patch_task_session,  # noqa: F401
 )
+from tests.conftest import create_group, create_host, create_ssh_key
+from tests.snapshot_capable import refuse_on_unsnapshottable, warn_on_unsnapshottable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -413,7 +413,7 @@ class TestTheGroupExecutor:
         self, db, fake_redis, fake_proxmox, fake_verify_pass
     ):
         from app.tasks.action_group import _run_action_group_async
-        from tests.test_action_host import _seed_proxmox_node, _seed_vm_mapping
+        from tests.action_fixtures import _seed_proxmox_node, _seed_vm_mapping
 
         key = await create_ssh_key(db)
         group = await create_group(db)
@@ -721,7 +721,7 @@ class TestLargeGroups:
 
     async def test_members_are_resolved_once_per_run_in_one_query(self, db):
         from app.tasks.action_group import _HostCtx, _resolve_members
-        from tests.test_action_host import _seed_proxmox_node, _seed_vm_mapping
+        from tests.action_fixtures import _seed_proxmox_node, _seed_vm_mapping
 
         key = await create_ssh_key(db)
         node = await _seed_proxmox_node(db)

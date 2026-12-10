@@ -19,6 +19,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from app.snapshots.provider import GB as _GB
 from app.snapshots.provider import Capabilities, SnapshotProvider, VMRef
 
 #: The reason for a host no provider resolves.
@@ -28,7 +29,6 @@ NO_MAPPING = "host has no VM mapping"
 REFUSE = "refuse"
 WARN = "warn"
 
-_GB = 1024**3
 
 #: Seconds the executors give a provider to answer.
 RUN_TIMEOUT = 30.0

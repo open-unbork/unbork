@@ -43,6 +43,10 @@ class VMRef:
     label: str
 
 
+#: One gibibyte, for free-space figures.
+GB = 1024**3
+
+
 @dataclass(frozen=True)
 class SnapshotHandle:
     """A snapshot a provider took or can find again by name."""
@@ -117,7 +121,7 @@ class SnapshotProvider(Protocol):
         *,
         label: str,
         run_id: int,
-        name_prefix: str,
+        name_prefix: str = "unbork",
         include_ram: bool = False,
         lock_wait_seconds: int = 0,
         on_wait: Callable[[str], None] | None = None,
@@ -125,7 +129,9 @@ class SnapshotProvider(Protocol):
 
     async def rollback(self, handle: SnapshotHandle, *, start: bool = True) -> None: ...
 
-    async def delete(self, handle: SnapshotHandle, *, lock_wait_seconds: float = ...) -> None: ...
+    async def delete(
+        self, handle: SnapshotHandle, *, lock_wait_seconds: float | None = None
+    ) -> None: ...
 
     async def list(self, vm: VMRef) -> list[SnapshotInfo]: ...
 

@@ -68,8 +68,9 @@ def _clone_ssh(
             f" (repo '{repo.name}', ssh_key_id={repo.ssh_key_id})"
         )
 
-    fd, ssh_key_path = tempfile.mkstemp(dir="/dev/shm", prefix="unbork-", suffix=".key")
-    os.close(fd)
+    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
+
+    ssh_key_path = key_tempfile("unbork-")
     known_hosts_path = f"{ssh_key_path}.known_hosts"
     try:
         master_key = get_master_key()

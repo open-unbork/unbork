@@ -68,6 +68,8 @@ from typing import Any, Literal
 from sqlalchemy import exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.actions.rollback_policy import ROLLING_BACK
+
 logger = logging.getLogger(__name__)
 
 
@@ -316,7 +318,7 @@ async def check_host_busy(
     confirmed_hit = (
         await db.execute(
             select(ActionHostRun.id)
-            .where(ActionHostRun.host_id == host_id, ActionHostRun.rollback_state == "rolling_back")
+            .where(ActionHostRun.host_id == host_id, ActionHostRun.rollback_state == ROLLING_BACK)
             .limit(1)
         )
     ).scalar_one_or_none()
@@ -463,7 +465,7 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
     confirmed_rows = (
         await db.execute(
             select(ActionHostRun.id, ActionHostRun.host_id).where(
-                ActionHostRun.host_id.in_(ordered), ActionHostRun.rollback_state == "rolling_back"
+                ActionHostRun.host_id.in_(ordered), ActionHostRun.rollback_state == ROLLING_BACK
             )
         )
     ).all()
