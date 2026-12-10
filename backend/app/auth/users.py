@@ -12,7 +12,7 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 from fastapi_users.exceptions import InvalidPasswordException
-from fastapi_users.jwt import generate_jwt
+from fastapi_users.jwt import decode_jwt, generate_jwt
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
@@ -271,6 +271,44 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):  # type: ignore[t
             await password_reset.send_reset_link(user_id, email, token)
 
         password_reset.schedule(_issue)
+
+    async def reset_password(
+        self, token: str, password: str, request: Request | None = None
+    ) -> User:
+        """The parent's ``reset_password``, with both hashes off the event loop.
+
+        Checking the token's password fingerprint and hashing the new
+        password each take tens of milliseconds of CPU; on the event loop
+        they stalled every other request meanwhile (C-068, PR-36). The steps
+        and the errors are the parent's (fastapi-users 15), except that an
+        account with no local password is an invalid token instead of an
+        exception in the hasher.
+        """
+        import jwt  # noqa: PLC0415
+
+        try:
+            data = decode_jwt(
+                token, self.reset_password_token_secret, [self.reset_password_token_audience]
+            )
+            fingerprint = data["password_fgpt"]
+            user_id = self.parse_id(data["sub"])
+        except (jwt.PyJWTError, KeyError, exceptions.InvalidID):
+            raise exceptions.InvalidResetPasswordToken() from None
+        user = await self.get(user_id)
+        if not user.hashed_password:
+            raise exceptions.InvalidResetPasswordToken()
+        valid, _ = await asyncio.to_thread(
+            self.password_helper.verify_and_update, user.hashed_password, fingerprint
+        )
+        if not valid:
+            raise exceptions.InvalidResetPasswordToken()
+        if not user.is_active:
+            raise exceptions.UserInactive()
+        await self.validate_password(password, user)
+        hashed = await asyncio.to_thread(self.password_helper.hash, password)
+        updated = await self.user_db.update(user, {"hashed_password": hashed})
+        await self.on_after_reset_password(user, request)
+        return updated
 
     async def on_after_forgot_password(
         self, user: User, token: str, request: Request | None = None

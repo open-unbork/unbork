@@ -156,3 +156,4 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 
 Work branch: `claude/project-thread-hz7l4x` (the session's assigned branch, in place of `roadmap/stage-5`). Base: `f4bf0f2` (dev after #322). Entry criterion: Dennis said to start ("Go ahead with stage 5", 2026-12-10).
 - 2026-12-10 S-006 review 0351f87. 14 unit tests; tsc against the stage 4 two-export copy passes; next build passes. Playwright specs not yet run.
+- 2026-12-10 C-067 review 247acac. PLUGIN_API 1.9. 3 new tests; test_rollback_policy, test_run_gate, test_external_auth, test_permissions pass (126).

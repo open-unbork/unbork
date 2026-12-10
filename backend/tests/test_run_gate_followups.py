@@ -59,6 +59,8 @@ def sessions(db):
     with contextlib.ExitStack() as stack:
         stack.enter_context(patch("app.tasks.host_sync_orchestrator.task_session", new=_fake))
         stack.enter_context(patch("app.db.task_session", new=_fake))
+        # One shared test session: the retry task must not ask concurrently.
+        stack.enter_context(patch("app.tasks.run_gate_retry.CONCURRENCY", new=1))
         yield
 
 
@@ -401,3 +403,122 @@ class TestAskedAgainAfterAWait:
             assert await _retry_held_async() == {"syncs": 0, "action_runs": 1}
         send.assert_called_once()
         assert send.call_args.args[1:] == (run_id, hr_id)
+
+
+# ---------------------------------------------------------------------------
+# C-068 (PR-36): the retry task under a slow gate
+# ---------------------------------------------------------------------------
+
+
+async def _held_syncs(db, n: int) -> list[int]:
+    from app.models.host import Host
+
+    hosts = [
+        Host(hostname=f"slow-{i}.test", ip_address=f"10.8.{i // 250}.{i % 250 + 1}")
+        for i in range(n)
+    ]
+    db.add_all(hosts)
+    await db.flush()
+    due = datetime.now(UTC) - timedelta(seconds=1)
+    jobs = [
+        SyncJob(host_id=h.id, status="pending", module_type="firewall", gate_retry_at=due)
+        for h in hosts
+    ]
+    db.add_all(jobs)
+    await db.commit()
+    return [j.id for j in jobs]
+
+
+async def _unheld_pending(db, job_ids) -> int:
+    db.expire_all()
+    return await db.scalar(
+        select(func.count()).where(
+            SyncJob.id.in_(job_ids),
+            SyncJob.status == JobStatus.pending,
+            SyncJob.gate_retry_at.is_(None),
+        )
+    )
+
+
+class TestSlowGate:
+    async def test_a_task_cut_short_leaves_every_row_held(self, db, sent):
+        """300 held rows and a gate too slow to answer them all: when the
+        task is stopped partway, each row was either asked or is still
+        held. None is left pending without a hold."""
+        from app.tasks import run_gate_retry
+
+        asked: list[int] = []
+
+        async def slow(_db, request):
+            await asyncio.sleep(0.05)
+            asked.append(request.sync_job_id)
+            return defer("freeze")
+
+        register_run_gate(slow)
+        job_ids = await _held_syncs(db, 300)
+
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(run_gate_retry._retry_held_async(), timeout=0.5)
+        await db.rollback()
+
+        assert 0 < len(asked) < 300
+        assert await _unheld_pending(db, job_ids) == 0
+        assert sent == []
+        # The claimed batch the task did not finish is held by its lease,
+        # not due again at once; the rest were never claimed.
+        answered = await db.scalar(
+            select(func.count()).where(SyncJob.id.in_(job_ids), SyncJob.pending_reason == "freeze")
+        )
+        leased = await db.scalar(
+            select(func.count()).where(
+                SyncJob.id.in_(job_ids),
+                SyncJob.gate_retry_at > datetime.now(UTC) + timedelta(minutes=4),
+                SyncJob.pending_reason.is_(None),
+            )
+        )
+        assert 0 < answered < run_gate_retry.BATCH
+        assert answered + leased == run_gate_retry.BATCH
+
+    async def test_the_budget_stops_claiming_new_batches(self, db, sent):
+        from app.tasks import run_gate_retry
+
+        register_run_gate(LockWatchingGate(defer("freeze")))
+        job_ids = await _held_syncs(db, 120)
+        with (
+            patch.object(run_gate_retry, "BATCH", 40),
+            patch.object(run_gate_retry, "BUDGET_SECONDS", 0.0001),
+        ):
+            await run_gate_retry._retry_held_async()
+
+        asked = await db.scalar(
+            select(func.count()).where(SyncJob.id.in_(job_ids), SyncJob.pending_reason == "freeze")
+        )
+        assert asked == 40, "one batch, then the budget was spent"
+        assert await _unheld_pending(db, job_ids) == 0
+
+    async def test_a_timed_out_gate_refuses_each_row_it_was_asked_about(self, db, sent):
+        from app.tasks import run_gate_retry
+
+        async def stuck(_db, _request):
+            await asyncio.sleep(5)
+            return ALLOW
+
+        register_run_gate(stuck)
+        job_ids = await _held_syncs(db, 3)
+        with patch("app.run_gate.gate_timeout_seconds", return_value=0.01):
+            await run_gate_retry._retry_held_async()
+        db.expire_all()
+        rows = (await db.execute(select(SyncJob).where(SyncJob.id.in_(job_ids)))).scalars().all()
+        assert {(r.status, r.error_message) for r in rows} == {
+            (JobStatus.failed, "Refused: run gate timed out")
+        }
+        assert sent == []
+
+    async def test_two_ticks_never_claim_the_same_row(self, db, sent):
+        from app.tasks import run_gate_retry
+
+        job_ids = await _held_syncs(db, 5)
+        first = await run_gate_retry._claim(SyncJob, ("pending",))
+        second = await run_gate_retry._claim(SyncJob, ("pending",))
+        assert sorted(first) == sorted(job_ids)
+        assert second == []

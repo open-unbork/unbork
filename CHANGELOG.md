@@ -65,6 +65,12 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Fixed
 
+- With an extension's run gate installed, a slow gate no longer leaves
+  held syncs and action runs pending with no hold, where nothing asked
+  about them again: the retry task claims them in batches and keeps each
+  held until its own answer is written.
+- Resetting a password by email no longer hashes on the server's event
+  loop, which held up other requests meanwhile.
 - The Add Proxmox node dialog said a token with VM.Snapshot and VM.Audit
   was enough. Finding a VM, rolling back and reading storage need more;
   the dialog now names the roles, and the settings guide lists every
