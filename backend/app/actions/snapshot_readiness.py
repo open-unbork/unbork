@@ -74,6 +74,7 @@ async def blocked_schedules(
     """
     from app.actions.registry import ACTION_REGISTRY  # noqa: PLC0415
     from app.actions.validation import DRY_RUN_PARAM  # noqa: PLC0415
+    from app.db import release_connection  # noqa: PLC0415
     from app.models.scheduled_action import ScheduledAction  # noqa: PLC0415
     from app.snapshots import providers_for  # noqa: PLC0415
     from app.snapshots.precheck import check_many  # noqa: PLC0415
@@ -111,6 +112,9 @@ async def blocked_schedules(
     # seconds, and a node that did not answer cost a timeout per host.
     wanted = list(dict.fromkeys(host_id for _sa, hosts in targets for host_id, _ in hosts))
     resolved = await providers_for(db, wanted)
+    # The checks below are hypervisor calls, up to LIST_DEADLINE long: the
+    # request's pooled connection goes back first (BUG-152).
+    await release_connection(db)
     results = await check_many(
         {host_id: resolved.get(host_id) for host_id in wanted},
         timeout=timeout,
@@ -137,8 +141,9 @@ async def cached_blocked_schedules(
     db: Any, *, host_ids: set[int] | None = None
 ) -> list[BlockedSchedule]:
     """:func:`blocked_schedules`, answered from a cache for
-    :data:`CACHE_SECONDS` per set of visible hosts: the Actions page asks
-    on every visit, and each answer is a live call per target host."""
+    :data:`CACHE_SECONDS` per set of visible hosts, since each answer is a
+    live call per target host. An answer with hosts that were not checked
+    in time is not cached."""
     import time  # noqa: PLC0415
 
     key = frozenset(host_ids) if host_ids is not None else None
@@ -147,10 +152,20 @@ async def cached_blocked_schedules(
     if hit is not None and now - hit[0] < CACHE_SECONDS:
         return hit[1]
     found = await blocked_schedules(db, host_ids=host_ids)
+    if any(_late(reason) for entry in found for host in entry.hosts for reason in host.reasons):
+        # A partial answer is not kept: the next request checks again
+        # instead of showing the same hosts as unchecked for a minute.
+        return found
     if len(_cache) > 64:
         _cache.clear()
     _cache[key] = (time.monotonic(), found)
     return found
+
+
+def _late(reason: str) -> bool:
+    from app.snapshots.precheck import NOT_CHECKED  # noqa: PLC0415
+
+    return reason.startswith(NOT_CHECKED.split("{", 1)[0])
 
 
 def clear_cache() -> None:

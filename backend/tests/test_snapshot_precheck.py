@@ -659,6 +659,22 @@ class TestLargeGroups:
         }
         assert client.storage_reads == 1
 
+    async def test_a_check_that_raises_is_logged_with_its_own_reason(self, caplog):
+        import logging
+
+        client = _BusyPve()
+
+        async def broken(*_args, **_kwargs):
+            raise RuntimeError("provider bug")
+
+        with (
+            patch.object(precheck, "check_vm", new=broken),
+            caplog.at_level(logging.ERROR, logger="app.snapshots.precheck"),
+        ):
+            results = await precheck.check_many(_members(client, 3))
+        assert {r.reasons for r in results.values()} == {(precheck.CHECK_FAILED,)}
+        assert any(r.exc_info and "provider bug" in str(r.exc_info[1]) for r in caplog.records)
+
     async def test_a_node_that_refuses_fails_every_member_fast(self):
         client = _BusyPve(down="connection refused")
         results = await precheck.check_many(_members(client, 50))
@@ -759,7 +775,7 @@ class TestLargeGroups:
         assert sorted(first) == sorted(h.id for h in hosts[:3])
         assert {first[h.id][1].ref["vmid"] for h in hosts[:3]} == {500, 501, 502}
 
-    async def test_the_readiness_list_is_bounded_and_cached(self, db, superuser_client):
+    async def test_the_readiness_list_is_cached(self, db, superuser_client):
         from app.models.scheduled_action import ScheduledAction
 
         key = await create_ssh_key(db)
@@ -793,3 +809,20 @@ class TestLargeGroups:
         assert first.json() == second.json()
         assert len(first.json()["schedules"][0]["hosts"]) == 30
         assert computed == [1], "the second visit is served from the cache"
+
+    async def test_a_partial_readiness_answer_is_not_cached(self, db):
+        import app.actions.snapshot_readiness as readiness
+
+        late = precheck.NOT_CHECKED.format(seconds=30)
+        computed = []
+
+        async def partial(*_args, **_kwargs):
+            computed.append(1)
+            entry = readiness.BlockedSchedule(1, "linux-upgrade", "group", 1, "0 3 * * *")
+            entry.hosts.append(readiness.RefusedHost(1, "slow-host", [late]))
+            return [entry]
+
+        with patch.object(readiness, "blocked_schedules", new=partial):
+            await readiness.cached_blocked_schedules(db, host_ids={1})
+            await readiness.cached_blocked_schedules(db, host_ids={1})
+        assert computed == [1, 1]

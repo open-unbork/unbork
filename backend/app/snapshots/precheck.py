@@ -16,11 +16,14 @@ a timeout because it makes live calls to the hypervisor.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app.snapshots.provider import GB as _GB
 from app.snapshots.provider import Capabilities, SnapshotProvider, VMRef
+
+logger = logging.getLogger(__name__)
 
 #: The reason for a host no provider resolves.
 NO_MAPPING = "host has no VM mapping"
@@ -36,10 +39,13 @@ RUN_TIMEOUT = 30.0
 #: Guests checked at once, and snapshots taken at once, for one group run
 #: or readiness list (C-068): 200 members used to mean 600 calls at once.
 MAX_CONCURRENT = 8
-#: Seconds a whole group's pre-check, or the readiness list, may take. A
-#: member not checked by then is refused with :data:`NOT_CHECKED`.
+#: Seconds a whole group's pre-check may take (the readiness list has its
+#: own, ``snapshot_readiness.LIST_DEADLINE``). A member not checked by then
+#: is refused with :data:`NOT_CHECKED`.
 GROUP_DEADLINE = 90.0
 NOT_CHECKED = "the snapshot check did not finish within {seconds:g} s"
+#: A check that raised: the error is logged, the host is refused.
+CHECK_FAILED = "the snapshot check failed (see the server log)"
 
 
 @dataclass(frozen=True)
@@ -202,11 +208,19 @@ async def check_many(
             await asyncio.wait(tasks.values(), timeout=deadline)
         late = PrecheckResult(ok=False, reasons=(NOT_CHECKED.format(seconds=deadline),))
         for host_id, task in tasks.items():
-            if task.done() and not task.cancelled() and task.exception() is None:
-                results[host_id] = task.result()
-            else:
+            if not task.done():
                 task.cancel()
                 results[host_id] = late
+            elif task.cancelled() or task.exception() is not None:
+                if not task.cancelled():
+                    logger.error(
+                        "snapshot pre-check of host %s failed",
+                        host_id,
+                        exc_info=task.exception(),
+                    )
+                results[host_id] = PrecheckResult(ok=False, reasons=(CHECK_FAILED,))
+            else:
+                results[host_id] = task.result()
     return allot_memory(results)
 
 
