@@ -128,8 +128,8 @@ items:
     depends_on: [C-005, C-066]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-hz7l4x
     spec: items/C-068-snapshot-checks-and-gate-retry-under-load.md
     notes: "PR-35 and PR-36, scheduled by D-57."
 

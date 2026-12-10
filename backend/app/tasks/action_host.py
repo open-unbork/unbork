@@ -281,6 +281,9 @@ class _Envelope:
     provider: Any = None
     vm: Any = None
     include_ram: bool = False
+    #: The snapshot pre-check's answer, handed to the provider's create()
+    #: so it does not ask the hypervisor again (C-068).
+    capabilities: Any = None
     #: Why the host's machine could not be resolved (a mapping whose
     #: hypervisor is no longer configured), for the pre-check to report.
     resolve_error: str | None = None
@@ -790,6 +793,7 @@ async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) ->
     else:
         result = await precheck.check_vm(None, None)
     if result.ok:
+        env.capabilities = result.capabilities
         for note in result.notes:
             _log_step(ctx, f"[snapshot] note: {note}")
         return True
@@ -902,6 +906,7 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             )
         return True
 
+    from app.snapshots import create_kwargs  # noqa: PLC0415
     from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
     provider, vm = env.provider_and_vm(spec.host_id)
@@ -914,6 +919,7 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             include_ram=env.include_ram,
             lock_wait_seconds=snapshot_lock_wait_seconds(),
             on_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
+            **create_kwargs(provider, env.capabilities),
         )
         env.snapshot_name = handle.name
         env.include_ram = handle.include_ram

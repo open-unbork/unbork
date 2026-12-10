@@ -91,6 +91,12 @@ class SnapshotProvider(Protocol):
     ssh_key_path, db) -> dict``; :func:`app.snapshots.recover.rollback_and_recover`
     uses it when present, and otherwise calls :meth:`rollback` and waits
     for SSH itself.
+
+    Two more are optional, and used when present (C-068):
+    ``resolve_many(db, host_ids) -> dict[int, VMRef | SnapshotError | None]``
+    resolves a group's members at once, and a ``capabilities`` keyword on
+    :meth:`create` takes the answer of the run's pre-check instead of
+    asking the hypervisor again (:func:`create_kwargs`).
     """
 
     kind: str
@@ -126,3 +132,23 @@ class SnapshotProvider(Protocol):
     async def status(self, vm: VMRef) -> str: ...
 
     def handle_for(self, vm: VMRef, name: str, *, include_ram: bool = False) -> SnapshotHandle: ...
+
+
+def create_kwargs(provider: Any, capabilities: Capabilities | None) -> dict[str, Any]:
+    """``{"capabilities": ...}`` for a provider whose ``create`` takes it.
+
+    The keyword is optional in the interface: a provider written before it
+    must not be handed one it would reject.
+    """
+    if capabilities is None:
+        return {}
+    import inspect  # noqa: PLC0415
+
+    try:
+        params = inspect.signature(provider.create).parameters
+    except (TypeError, ValueError):
+        return {}
+    accepts = "capabilities" in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+    return {"capabilities": capabilities} if accepts else {}

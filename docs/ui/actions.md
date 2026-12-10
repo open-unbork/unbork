@@ -656,7 +656,12 @@ the run log and the host run's error then say why:
 Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
 ```
 
-In a group run only the refused members fail; the others run.
+In a group run only the refused members fail; the others run. A group's
+members are checked at most eight at a time, and each Proxmox node's
+storage is read once for the whole group. A member not checked within 90
+seconds (a node that does not answer, say) counts as "the snapshot check
+did not finish within 90 s". The snapshots themselves are also taken at
+most eight at a time.
 The **rollback point** panel on a host's Overview asks the same question
 before you run anything: press **check**
 (`GET /api/hosts/{id}/snapshot-check`).
@@ -686,7 +691,12 @@ What it costs:
   Services with short timeouts may notice.
 - It needs as much free space as the VM has memory, on the VM's state
   storage (`vmstate_storage`, else the first disk's storage), on top of
-  the free-space floor.
+  the free-space floor. In a group run the memory of every member whose
+  state goes to the same storage is added up: members are let in, in host
+  order, while the storage holds them all, and the rest get disk-only
+  snapshots ("memory not included: storage local-lvm has 100.0 GB free,
+  and the memory of 7 guests snapshotting there in this run and the floor
+  need 114.0 GB").
 - The wait for the snapshot task is
   `workflow.snapshot_memory_timeout_minutes` (default 15) instead of two
   minutes.

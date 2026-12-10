@@ -65,6 +65,12 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Fixed
 
+- Destructive group runs and the snapshot readiness list no longer make
+  every hypervisor call at once: members are checked and snapshotted at
+  most eight at a time, each Proxmox node's storage is read once, the
+  pre-check has an overall deadline, and the readiness list is cached for
+  a minute. Members whose memory snapshots would fill a shared storage
+  together get disk-only snapshots instead of filling it.
 - With an extension's run gate installed, a slow gate no longer leaves
   held syncs and action runs pending with no hold, where nothing asked
   about them again: the retry task claims them in batches and keeps each

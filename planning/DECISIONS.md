@@ -130,6 +130,18 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   as well as the new lists, and the helper must still name them; checked
   with the stage 4 copy of `extensions.ts`. The shell reads `?page=` in a
   Suspense-wrapped child, as the static export requires.
+- A-18. (Stage 5, C-068) Numbers and limits picked without asking: eight
+  hypervisor checks (and eight snapshots) at once per group run or
+  readiness list; 90 s for a group's whole pre-check, 30 s for the
+  readiness list, a minute's cache for the readiness API. "Totalled per
+  storage" is applied to memory snapshots, whose size is known (the
+  guest's memory): the members past what a storage holds get disk-only
+  snapshots, with the reason in the log. The disk free-space floor stays
+  one floor per storage, since a disk snapshot's size is not known in
+  advance. Snapshot creation has the semaphore but no overall deadline: a
+  snapshot cancelled halfway would be left on the VM unrecorded. The gate
+  retry task claims 50 rows at a time with a five-minute lease, asks
+  eight at once and stops claiming after 45 s.
 
 ## Log
 

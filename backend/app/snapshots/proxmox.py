@@ -15,8 +15,12 @@ snapshot) are the two tables.
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
@@ -83,6 +87,57 @@ _QEMU_DISK = re.compile(r"^(ide|sata|scsi|virtio|efidisk|tpmstate)\d+$")
 _LXC_DISK = re.compile(r"^(rootfs|mp\d+)$")
 
 _GB = 1024**3
+
+
+#: Node storage lists already asked for, while :func:`shared_reads` is open.
+_storage_reads: ContextVar[dict[tuple, asyncio.Future] | None] = ContextVar(
+    "unbork_proxmox_storage_reads", default=None
+)
+
+
+@contextmanager
+def shared_reads() -> Iterator[None]:
+    """Read each Proxmox node's storage list once while this is open.
+
+    The group executor and the readiness list check many guests at once,
+    and most share a node: without this each guest asked for the same
+    list, and a node that did not answer cost one timeout per guest
+    instead of one (C-068). Concurrent callers share the one request.
+    """
+    reads: dict[tuple, asyncio.Future] = {}
+    token = _storage_reads.set(reads)
+    try:
+        yield
+    finally:
+        _storage_reads.reset(token)
+        for fut in reads.values():
+            if not fut.done():
+                fut.cancel()
+            elif not fut.cancelled():
+                fut.exception()  # mark it retrieved, so asyncio does not log it
+
+
+def storage_key(vm: VMRef, storage: str, entry: dict | None) -> str:
+    """One storage, named so that two guests on it get the same key: shared
+    storage (Ceph, NFS) is one per cluster, local storage one per node."""
+    node = vm.ref.get("node_name") or ""
+    if entry and entry.get("shared"):
+        return f"{node}/{storage}"
+    return f"{node}/{vm.ref.get('pve_node')}/{storage}"
+
+
+@dataclass(frozen=True)
+class MemoryPlan:
+    """Whether a guest's memory fits in a snapshot, and where it would go."""
+
+    ok: bool
+    reason: str = ""
+    #: :func:`storage_key` of the state storage, when one was found.
+    storage: str | None = None
+    #: The guest's memory, in bytes: what a memory snapshot writes there.
+    memory_bytes: int = 0
+    #: That storage's free space, in bytes, when it reports one.
+    avail_bytes: int | None = None
 
 
 def client_for(node: Any) -> Any:
@@ -199,6 +254,41 @@ class ProxmoxSnapshotProvider:
             node_name=node.name,
         )
 
+    async def resolve_many(
+        self, db: Any, host_ids: list[int]
+    ) -> dict[int, VMRef | SnapshotError | None]:
+        """:meth:`resolve` for many hosts in one joined query (C-068)."""
+        from app.proxmox.models import ProxmoxNode  # noqa: PLC0415
+        from app.proxmox.vm_mapping import VMMapping  # noqa: PLC0415
+
+        rows = (
+            await db.execute(
+                select(VMMapping, ProxmoxNode)
+                .outerjoin(ProxmoxNode, ProxmoxNode.id == VMMapping.proxmox_node_id)
+                .where(VMMapping.host_id.in_(host_ids))
+            )
+        ).all()
+        found: dict[int, VMRef | SnapshotError | None] = dict.fromkeys(host_ids)
+        clients: dict[int, Any] = {}
+        for mapping, node in rows:
+            if node is None:
+                found[mapping.host_id] = SnapshotError(
+                    f"Host {mapping.host_id} maps to VM {mapping.vmid}, but its Proxmox node "
+                    f"is no longer configured in unbork."
+                )
+                continue
+            if node.id not in clients:
+                clients[node.id] = client_for(node)
+            found[mapping.host_id] = vm_ref(
+                mapping.host_id,
+                client=clients[node.id],
+                pve_node=mapping.pve_node_name,
+                vmid=mapping.vmid,
+                vm_type=mapping.vm_type,
+                node_name=node.name,
+            )
+        return found
+
     @staticmethod
     def _parts(ref: Any) -> tuple[Any, str, int, str]:
         r = ref.ref
@@ -236,7 +326,16 @@ class ProxmoxSnapshotProvider:
 
     async def storage_types(self, vm: VMRef) -> list[dict]:
         client, pve_node, _vmid, _vm_type = self._parts(vm)
-        return list(await client.list_node_storage(pve_node) or [])
+        reads = _storage_reads.get()
+        if reads is None:
+            return list(await client.list_node_storage(pve_node) or [])
+        key = (vm.ref.get("node_name"), pve_node)
+        fut = reads.get(key)
+        if fut is None:
+            fut = asyncio.ensure_future(client.list_node_storage(pve_node))
+            reads[key] = fut
+        # Shielded: one caller's timeout must not cancel the others' read.
+        return list(await asyncio.shield(fut) or [])
 
     async def newest_only(self, vm: VMRef) -> bool:
         """Whether the machine's disks can only be restored to their newest snapshot.
@@ -269,8 +368,11 @@ class ProxmoxSnapshotProvider:
         _client, _pve_node, _vmid, vm_type = self._parts(vm)
         node_name = vm.ref.get("node_name") or vm.ref.get("pve_node")
         try:
-            config = await self.config(vm)
+            # The node's storage first: it is one read per node under
+            # shared_reads(), so a node that does not answer costs one
+            # timeout for all its guests.
             storages = await self.storage_types(vm)
+            config = await self.config(vm)
         except Exception as exc:
             return Capabilities(
                 can_snapshot=False,
@@ -315,9 +417,15 @@ class ProxmoxSnapshotProvider:
         }
         if unknown:
             details["unknown_storage"] = sorted(set(unknown))
-        can_ram, ram_reason = await self.memory_possible(vm, config=config, storages=storages)
+        plan = await self.memory_plan(vm, config=config, storages=storages)
+        can_ram = plan.ok
         if not can_ram:
-            details["ram_reason"] = ram_reason
+            details["ram_reason"] = plan.reason
+        else:
+            # For the group pre-check, which totals memory per storage.
+            details["ram_storage"] = plan.storage
+            details["ram_bytes"] = plan.memory_bytes
+            details["ram_avail"] = plan.avail_bytes
         # Each reason once, in the order found.
         unique = tuple(dict.fromkeys(reasons))
         return Capabilities(
@@ -341,7 +449,11 @@ class ProxmoxSnapshotProvider:
         include_ram: bool = False,
         lock_wait_seconds: int = 0,
         on_wait: Callable[[str], None] | None = None,
+        capabilities: Capabilities | None = None,
     ) -> SnapshotHandle:
+        """Take the snapshot. ``capabilities``, from the pre-check of the
+        same run, answers whether memory can be included without asking
+        the node again."""
         from app.workflows.steps import snapshot as snapshot_step  # noqa: PLC0415
 
         client, pve_node, vmid, vm_type = self._parts(vm)
@@ -354,7 +466,11 @@ class ProxmoxSnapshotProvider:
             kwargs["on_lock_wait"] = on_wait
         with_ram = False
         if include_ram:
-            ram_ok, ram_reason = await self.memory_possible(vm)
+            if capabilities is not None:
+                ram_ok = capabilities.can_include_ram
+                ram_reason = str((capabilities.details or {}).get("ram_reason") or "")
+            else:
+                ram_ok, ram_reason = await self.memory_possible(vm)
             if ram_ok:
                 with_ram = True
                 kwargs["include_ram"] = True
@@ -373,17 +489,26 @@ class ProxmoxSnapshotProvider:
     async def memory_possible(
         self, vm: VMRef, *, config: dict | None = None, storages: list[dict] | None = None
     ) -> tuple[bool, str]:
-        """Whether a snapshot of ``vm`` can hold its memory now, and why not.
+        """Whether a snapshot of ``vm`` can hold its memory now, and why not."""
+        plan = await self.memory_plan(vm, config=config, storages=storages)
+        return plan.ok, plan.reason
+
+    async def memory_plan(
+        self, vm: VMRef, *, config: dict | None = None, storages: list[dict] | None = None
+    ) -> MemoryPlan:
+        """Whether a snapshot of ``vm`` can hold its memory now, and where.
 
         Only a running ``qemu`` guest with no PCI passthrough, whose state
         storage (``vmstate_storage``, else the first disk's storage) has
-        more free space than its memory plus the free-space floor.
+        more free space than its memory plus the free-space floor. This
+        judges the guest alone; the group pre-check totals the memory of
+        every guest sharing a storage (``app.snapshots.precheck``).
         """
         from app.snapshots.precheck import min_free_bytes  # noqa: PLC0415
 
         client, pve_node, vmid, vm_type = self._parts(vm)
         if vm_type == "lxc":
-            return False, "a container has no memory snapshot"
+            return MemoryPlan(False, "a container has no memory snapshot")
         try:
             if config is None:
                 config = await self.config(vm)
@@ -391,20 +516,21 @@ class ProxmoxSnapshotProvider:
                 storages = await self.storage_types(vm)
             status = await client.get_vm_status(pve_node, vmid, vm_type=vm_type)
         except Exception as exc:
-            return False, f"could not read the VM's state: {exc}"
+            return MemoryPlan(False, f"could not read the VM's state: {exc}")
         if str((status or {}).get("status")) != "running":
-            return False, f"VM {vmid} is not running"
+            return MemoryPlan(False, f"VM {vmid} is not running")
         passthrough = sorted(k for k in config if k.startswith("hostpci"))
         if passthrough:
-            return False, f"VM {vmid} has PCI passthrough ({', '.join(passthrough)})"
+            return MemoryPlan(False, f"VM {vmid} has PCI passthrough ({', '.join(passthrough)})")
         state_storage = config.get("vmstate_storage")
         if not state_storage:
             volumes = disk_volumes(config, vm_type)
             first = volumes[sorted(volumes)[0]] if volumes else ""
             state_storage = first.split(":", 1)[0]
         if not state_storage:
-            return False, f"VM {vmid} has no storage for its memory"
+            return MemoryPlan(False, f"VM {vmid} has no storage for its memory")
         entry = next((s for s in storages if s.get("storage") == state_storage), {})
+        key = storage_key(vm, state_storage, entry)
         avail = entry.get("avail")
         try:
             memory = int(str(config.get("memory") or 512).split(",")[0]) * 1024**2
@@ -412,13 +538,19 @@ class ProxmoxSnapshotProvider:
             memory = 512 * 1024**2
         need = memory + min_free_bytes()
         if not isinstance(avail, (int, float)):
-            return False, f"storage {state_storage} does not report its free space"
-        if avail <= need:
-            return False, (
-                f"storage {state_storage} has {avail / _GB:.1f} GB free, the VM's memory and the "
-                f"floor need {need / _GB:.1f} GB"
+            return MemoryPlan(
+                False, f"storage {state_storage} does not report its free space", key, memory
             )
-        return True, ""
+        if avail <= need:
+            return MemoryPlan(
+                False,
+                f"storage {state_storage} has {avail / _GB:.1f} GB free, the VM's memory and the "
+                f"floor need {need / _GB:.1f} GB",
+                key,
+                memory,
+                int(avail),
+            )
+        return MemoryPlan(True, "", key, memory, int(avail))
 
     async def rollback(self, handle: SnapshotHandle, *, start: bool = True) -> None:
         from app.workflows.steps import rollback as rollback_step  # noqa: PLC0415

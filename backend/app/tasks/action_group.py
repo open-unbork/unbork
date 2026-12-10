@@ -113,6 +113,10 @@ def run_action_group(self, action_run_id: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
+#: A member _resolve_members has not looked at yet.
+_UNRESOLVED = object()
+
+
 class _HostCtx:
     """In-memory bookkeeping for one group member across the envelope.
 
@@ -140,6 +144,8 @@ class _HostCtx:
         "provider",
         "vm",
         "include_ram",
+        "resolution",
+        "capabilities",
         "stateful",
         "rollback_mode",
         "rollback_state",
@@ -175,6 +181,11 @@ class _HostCtx:
         self.provider: Any = None
         self.vm: Any = None
         self.include_ram: bool = False
+        # What _resolve_members found for this member (resolved once per
+        # run, C-068): its provider and machine, a reason, or None; and the
+        # pre-check's answer, handed to the provider's create().
+        self.resolution: Any = _UNRESOLVED
+        self.capabilities: Any = None
         # Rollback policy (C-004): the host's two columns, what became of
         # the snapshot, the sentence for the error message, and whether
         # the member was left closed awaiting confirmation (D-54).
@@ -1041,20 +1052,16 @@ async def _precheck_phase(
         return host_ctxs
 
     resolved = await _resolve_members(host_ctxs)
-
-    async def _check(ctx: _HostCtx) -> precheck.PrecheckResult:
-        found = resolved.get(ctx.host_id)
-        if isinstance(found, str):
-            return precheck.PrecheckResult(ok=False, reasons=(found,))
-        if found is None:
-            return await precheck.check_vm(None, None)
-        return await precheck.check_vm(*found)
-
-    results = await asyncio.gather(*(_check(c) for c in host_ctxs))
+    # Bounded (C-068): at most precheck.MAX_CONCURRENT checks at once, all
+    # within precheck.GROUP_DEADLINE, each node's storage read once, and
+    # memory snapshots totalled per storage across the members.
+    by_host = await precheck.check_many({c.host_id: resolved.get(c.host_id) for c in host_ctxs})
+    results = [by_host[c.host_id] for c in host_ctxs]
     warn = precheck.unsnapshottable_policy() == precheck.WARN
     refused: list[_HostCtx] = []
     for ctx, result in zip(host_ctxs, results, strict=True):
         if result.ok:
+            ctx.capabilities = result.capabilities
             ctx.step_log.extend(f"[snapshot] note: {note}" for note in result.notes)
             continue
         if warn:
@@ -1572,11 +1579,20 @@ async def _snapshot_all(
     # ``task_session()`` is patched to yield the shared test session) and
     # in production would still serialise on the asyncpg pool. Keeping
     # the parallel section pure-I/O lets the API calls actually overlap.
-    from app.snapshots.precheck import include_memory  # noqa: PLC0415
+    from app.snapshots.precheck import MAX_CONCURRENT, include_memory  # noqa: PLC0415
     from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
     lock_wait_seconds = snapshot_lock_wait_seconds()
     with_memory = include_memory()
+    # At most MAX_CONCURRENT snapshots are taken at once (C-068). There is
+    # no overall deadline here: a snapshot cancelled halfway would be left
+    # on the VM with nothing recording it; each create has its own task
+    # timeout instead.
+    limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+    async def bounded(coro: Any) -> None:
+        async with limit:
+            await coro
 
     tasks: list[Any] = []
     for ctx in host_ctxs:
@@ -1604,7 +1620,7 @@ async def _snapshot_all(
         )
 
     if tasks:
-        await asyncio.gather(*tasks, return_exceptions=False)
+        await asyncio.gather(*(bounded(t) for t in tasks), return_exceptions=False)
 
     # ------------------------------------------------------------------ #
     # Step 2 — persist results sequentially in one session                #
@@ -1629,25 +1645,22 @@ async def _resolve_members(host_ctxs: list[_HostCtx]) -> dict[int, tuple[Any, An
     A member no provider serves is left out. A member whose provider says
     its configuration is broken (a mapping to a Proxmox node unbork no
     longer has) maps to the reason, a string.
-    """
-    from app.db import task_session  # noqa: PLC0415
-    from app.snapshots import SnapshotError, provider_for  # noqa: PLC0415
 
-    resolved: dict[int, tuple[Any, Any] | str] = {}
-    async with task_session() as db:
-        for ctx in host_ctxs:
-            try:
-                found = await provider_for(db, ctx.host_id)
-            except SnapshotError as exc:
-                # The provider's own reason, as the per-host path keeps it:
-                # an extension's provider says something other than Proxmox.
-                resolved[ctx.host_id] = (
-                    str(exc) or "the snapshot provider could not resolve the host"
-                )
-                continue
-            if found is not None:
-                resolved[ctx.host_id] = found
-    return resolved
+    Resolved once per run (C-068): the pre-check, the quiesce and the
+    snapshot phase all ask, and the answer is kept on each member. The
+    members not yet resolved are looked up together
+    (:func:`app.snapshots.providers_for`, one joined query for Proxmox).
+    """
+    todo = [c for c in host_ctxs if c.resolution is _UNRESOLVED]
+    if todo:
+        from app.db import task_session  # noqa: PLC0415
+        from app.snapshots import providers_for  # noqa: PLC0415
+
+        async with task_session() as db:
+            found = await providers_for(db, [c.host_id for c in todo])
+        for ctx in todo:
+            ctx.resolution = found.get(ctx.host_id)
+    return {c.host_id: c.resolution for c in host_ctxs if c.resolution is not None}
 
 
 async def _snapshot_member(
@@ -1671,6 +1684,8 @@ async def _snapshot_member(
             "snapshot wait",
         )
 
+    from app.snapshots import create_kwargs  # noqa: PLC0415
+
     try:
         handle = await ctx.provider.create(
             ctx.vm,
@@ -1680,6 +1695,7 @@ async def _snapshot_member(
             include_ram=ctx.include_ram,
             lock_wait_seconds=lock_wait_seconds,
             on_wait=_on_lock_wait,
+            **create_kwargs(ctx.provider, ctx.capabilities),
         )
     except Exception as exc:
         logger.exception(

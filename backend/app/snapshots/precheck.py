@@ -33,6 +33,14 @@ _GB = 1024**3
 #: Seconds the executors give a provider to answer.
 RUN_TIMEOUT = 30.0
 
+#: Guests checked at once, and snapshots taken at once, for one group run
+#: or readiness list (C-068): 200 members used to mean 600 calls at once.
+MAX_CONCURRENT = 8
+#: Seconds a whole group's pre-check, or the readiness list, may take. A
+#: member not checked by then is refused with :data:`NOT_CHECKED`.
+GROUP_DEADLINE = 90.0
+NOT_CHECKED = "the snapshot check did not finish within {seconds:g} s"
+
 
 @dataclass(frozen=True)
 class PrecheckResult:
@@ -157,6 +165,96 @@ async def check_vm(
         provider=provider,
         capabilities=caps,
     )
+
+
+async def check_many(
+    resolved: dict[int, tuple[SnapshotProvider, VMRef] | str | None],
+    *,
+    timeout: float | None = RUN_TIMEOUT,
+    deadline: float = GROUP_DEADLINE,
+    concurrency: int = MAX_CONCURRENT,
+) -> dict[int, PrecheckResult]:
+    """Check many hosts, at most ``concurrency`` at once and all within
+    ``deadline`` seconds, by host id.
+
+    ``resolved`` maps each host to its provider and machine, to a reason
+    (a broken mapping) or to ``None`` (no mapping). Node storage is read
+    once per node meanwhile (:func:`app.snapshots.proxmox.shared_reads`).
+    Then the memory of guests sharing a storage is totalled
+    (:func:`allot_memory`).
+    """
+    from app.snapshots.proxmox import shared_reads  # noqa: PLC0415
+
+    limit = asyncio.Semaphore(max(1, concurrency))
+
+    async def one(found: tuple[SnapshotProvider, VMRef] | str | None) -> PrecheckResult:
+        if isinstance(found, str):
+            return PrecheckResult(ok=False, reasons=(found,))
+        if found is None:
+            return await check_vm(None, None)
+        async with limit:
+            return await check_vm(*found, timeout=timeout)
+
+    results: dict[int, PrecheckResult] = {}
+    with shared_reads():
+        tasks = {host_id: asyncio.ensure_future(one(found)) for host_id, found in resolved.items()}
+        if tasks:
+            await asyncio.wait(tasks.values(), timeout=deadline)
+        late = PrecheckResult(ok=False, reasons=(NOT_CHECKED.format(seconds=deadline),))
+        for host_id, task in tasks.items():
+            if task.done() and not task.cancelled() and task.exception() is None:
+                results[host_id] = task.result()
+            else:
+                task.cancel()
+                results[host_id] = late
+    return allot_memory(results)
+
+
+def allot_memory(results: dict[int, PrecheckResult]) -> dict[int, PrecheckResult]:
+    """Keep memory snapshots only while their storage holds them all.
+
+    Each guest's own check let its memory in when its state storage had
+    room for that guest alone; twenty 16 GB guests on 100 GB free each
+    passed and together filled it. Here the memory of every guest whose
+    memory would go to one storage is added up, in host order, with the
+    free-space floor counted once; a guest past what the storage holds
+    gets ``can_include_ram`` False with the reason, and its snapshot is
+    taken without memory. A provider that does not report where memory
+    goes (``details["ram_storage"]``) is left as it answered.
+    """
+    import dataclasses  # noqa: PLC0415
+
+    floor = min_free_bytes()
+    used: dict[str, int] = {}
+    counted: dict[str, int] = {}
+    out = dict(results)
+    for host_id in sorted(results):
+        result = results[host_id]
+        caps = result.capabilities
+        details = dict(caps.details) if caps else {}
+        key = details.get("ram_storage")
+        avail = details.get("ram_avail")
+        memory = details.get("ram_bytes")
+        if not (result.ok and caps and caps.can_include_ram and key):
+            continue
+        if not isinstance(avail, int) or not isinstance(memory, int):
+            continue
+        total = used.get(key, 0) + memory
+        if total + floor < avail:
+            used[key] = total
+            counted[key] = counted.get(key, 0) + 1
+            continue
+        storage = str(key).rsplit("/", 1)[-1]
+        details["ram_reason"] = (
+            f"storage {storage} has {avail / _GB:.1f} GB free, and the memory of "
+            f"{counted.get(key, 0) + 1} guests snapshotting there in this run and the floor "
+            f"need {(total + floor) / _GB:.1f} GB"
+        )
+        out[host_id] = dataclasses.replace(
+            result,
+            capabilities=dataclasses.replace(caps, can_include_ram=False, details=details),
+        )
+    return out
 
 
 async def check_snapshot_possible(

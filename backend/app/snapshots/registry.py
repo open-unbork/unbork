@@ -64,6 +64,44 @@ async def provider_for(db: Any, host_id: int) -> tuple[SnapshotProvider, VMRef] 
     return None
 
 
+async def providers_for(db: Any, host_ids: list[int]) -> dict[int, tuple[Any, VMRef] | str]:
+    """:func:`provider_for` for many hosts, by host id.
+
+    A host no provider resolves is left out; one whose provider raised
+    :class:`~app.snapshots.provider.SnapshotError` maps to its message. A
+    provider with ``resolve_many`` (Proxmox: one joined query) is asked for
+    every remaining host at once, any other host by host.
+    """
+    from app.snapshots.provider import SnapshotError  # noqa: PLC0415
+
+    found: dict[int, tuple[Any, VMRef] | str] = {}
+    remaining = list(dict.fromkeys(host_ids))
+    for provider in providers():
+        if not remaining:
+            break
+        many = getattr(provider, "resolve_many", None)
+        if many is not None:
+            answers = await many(db, remaining)
+        else:
+            answers = {}
+            for host_id in remaining:
+                try:
+                    answers[host_id] = await provider.resolve(db, host_id)
+                except SnapshotError as exc:
+                    answers[host_id] = exc
+        left: list[int] = []
+        for host_id in remaining:
+            answer = answers.get(host_id)
+            if isinstance(answer, SnapshotError):
+                found[host_id] = str(answer) or "the snapshot provider could not resolve the host"
+            elif answer is not None:
+                found[host_id] = (provider, answer)
+            else:
+                left.append(host_id)
+        remaining = left
+    return found
+
+
 def _register_builtin() -> None:
     register_snapshot_provider(proxmox_provider())
 

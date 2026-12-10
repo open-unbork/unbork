@@ -122,14 +122,15 @@ async def snapshot_readiness(
     Each enabled schedule of a destructive action with snapshots on, and
     those of its target hosts that cannot be snapshotted now, with the
     reasons. Only hosts the user may see are checked. ``python -m
-    app.actions.snapshot_readiness`` prints the same list.
+    app.actions.snapshot_readiness`` prints the same list. The answer is
+    cached for a minute per set of visible hosts (C-068).
     """
     from dataclasses import asdict  # noqa: PLC0415
 
-    from app.actions.snapshot_readiness import blocked_schedules  # noqa: PLC0415
+    from app.actions.snapshot_readiness import cached_blocked_schedules  # noqa: PLC0415
     from app.snapshots.precheck import unsnapshottable_policy  # noqa: PLC0415
 
-    found = await blocked_schedules(db, host_ids=await visible_host_ids(user))
+    found = await cached_blocked_schedules(db, host_ids=await visible_host_ids(user))
     return {"policy": unsnapshottable_policy(), "schedules": [asdict(f) for f in found]}
 
 

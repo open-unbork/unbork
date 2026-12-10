@@ -9,7 +9,8 @@ readiness list.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -568,3 +569,227 @@ def test_warn_is_the_default():
     from app.settings_service import SETTING_DEFINITIONS
 
     assert SETTING_DEFINITIONS["actions.unsnapshottable_host"]["default"] == "warn"
+
+
+# ---------------------------------------------------------------------------
+# C-068 (PR-35): bounded checks for large groups
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _fresh_readiness_cache():
+    from app.actions.snapshot_readiness import clear_cache
+
+    clear_cache()
+    yield
+    clear_cache()
+
+
+class _BusyPve:
+    """One Proxmox node shared by every guest, counting calls in flight."""
+
+    def __init__(self, *, memory_mb=4096, avail=100 * GB, storage_delay=0.0, down=None):
+        self.memory_mb = memory_mb
+        self.avail = avail
+        self.storage_delay = storage_delay
+        self.down = down
+        self.in_flight = 0
+        self.peak = 0
+        self.storage_reads = 0
+
+    async def _call(self, delay=0.001):
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        try:
+            await asyncio.sleep(delay)
+        finally:
+            self.in_flight -= 1
+
+    async def list_node_storage(self, pve_node):  # noqa: ARG002
+        self.storage_reads += 1
+        if self.down == "hang":
+            await asyncio.sleep(3600)
+        if self.down:
+            raise ConnectionError(self.down)
+        await self._call(self.storage_delay)
+        return [{"storage": "local-lvm", "type": "lvmthin", "avail": self.avail}]
+
+    async def get_vm_config(self, pve_node, vmid, *, vm_type="qemu"):  # noqa: ARG002
+        await self._call()
+        return {"scsi0": f"local-lvm:vm-{vmid}-disk-0,size=16G", "memory": str(self.memory_mb)}
+
+    async def get_vm_status(self, pve_node, vmid, *, vm_type="qemu"):  # noqa: ARG002
+        await self._call()
+        return {"status": "running"}
+
+
+def _members(client, n):
+    return {
+        i: (
+            PROXMOX,
+            vm_ref(
+                i, client=client, pve_node="pve1", vmid=1000 + i, vm_type="qemu", node_name="lab"
+            ),
+        )
+        for i in range(1, n + 1)
+    }
+
+
+class TestLargeGroups:
+    async def test_200_members_make_a_bounded_number_of_calls_at_once(self):
+        client = _BusyPve()
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            results = await precheck.check_many(_members(client, 200))
+        assert all(r.ok for r in results.values())
+        assert len(results) == 200
+        assert client.peak <= precheck.MAX_CONCURRENT
+        assert client.storage_reads == 1, "the node's storage is read once"
+
+    async def test_a_node_that_does_not_answer_costs_one_read_and_ends_in_time(self):
+        import time
+
+        client = _BusyPve(down="hang")
+        started = time.monotonic()
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            results = await precheck.check_many(_members(client, 200), timeout=30, deadline=0.3)
+        assert time.monotonic() - started < 2
+        assert not any(r.ok for r in results.values())
+        assert {r.reasons for r in results.values()} == {
+            ("the snapshot check did not finish within 0.3 s",)
+        }
+        assert client.storage_reads == 1
+
+    async def test_a_node_that_refuses_fails_every_member_fast(self):
+        client = _BusyPve(down="connection refused")
+        results = await precheck.check_many(_members(client, 50))
+        assert client.storage_reads == 1
+        reasons = {r.reasons for r in results.values()}
+        assert reasons == {("Proxmox node lab did not answer: connection refused",)}
+
+    async def test_members_that_fit_alone_but_not_together(self):
+        """20 guests of 16 GB, each fitting alone on 100 GB free: only as
+        many keep their memory as the storage holds together."""
+        client = _BusyPve(memory_mb=16 * 1024, avail=100 * GB)
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            alone = await precheck.check_vm(*_members(client, 1)[1])
+            results = await precheck.check_many(_members(client, 20))
+        assert alone.can_include_ram
+        with_ram = [h for h, r in sorted(results.items()) if r.can_include_ram]
+        assert with_ram == [1, 2, 3, 4, 5, 6], "6 x 16 GB + 2 GB floor < 100 GB; 7 do not fit"
+        refused = results[7].capabilities.details["ram_reason"]
+        assert refused.startswith("storage local-lvm has 100.0 GB free, and the memory of 7 guests")
+        assert all(r.ok for r in results.values()), "the disk snapshots still go ahead"
+
+    async def test_create_takes_the_precheck_answer_instead_of_asking_again(self):
+        from app.snapshots import create_kwargs
+        from app.snapshots.provider import Capabilities
+
+        caps = Capabilities(
+            can_snapshot=True, can_include_ram=False, details={"ram_reason": "together too big"}
+        )
+        notes: list[str] = []
+        with (
+            patch.object(PROXMOX, "memory_plan", side_effect=AssertionError("asked again")),
+            patch(
+                "app.workflows.steps.snapshot.create_snapshot",
+                new=AsyncMock(return_value="unbork-7-x"),
+            ),
+        ):
+            handle = await PROXMOX.create(
+                _vm(_Pve()),
+                label="example",
+                run_id=7,
+                include_ram=True,
+                on_wait=notes.append,
+                **create_kwargs(PROXMOX, caps),
+            )
+        assert not handle.include_ram
+        assert notes == ["memory not included: together too big"]
+
+    def test_create_kwargs_leaves_an_older_provider_alone(self):
+        from app.snapshots import create_kwargs
+        from app.snapshots.provider import Capabilities
+
+        class Old:
+            async def create(self, vm, *, label, run_id, name_prefix, include_ram=False):
+                pass
+
+        caps = Capabilities(can_snapshot=True)
+        assert create_kwargs(Old(), caps) == {}
+        assert create_kwargs(PROXMOX, caps) == {"capabilities": caps}
+        assert create_kwargs(PROXMOX, None) == {}
+
+    async def test_members_are_resolved_once_per_run_in_one_query(self, db):
+        from app.tasks.action_group import _HostCtx, _resolve_members
+        from tests.test_action_host import _seed_proxmox_node, _seed_vm_mapping
+
+        key = await create_ssh_key(db)
+        node = await _seed_proxmox_node(db)
+        hosts = [await create_host(db, hostname=f"res-{i}", ssh_key_id=key.id) for i in range(5)]
+        for i, h in enumerate(hosts[:3]):
+            await _seed_vm_mapping(db, h.id, node, vmid=500 + i)
+        await db.commit()
+        ctxs = [_HostCtx(h.id, 9000 + i, h.hostname) for i, h in enumerate(hosts)]
+
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def shared():
+            yield db
+
+        import app.snapshots as snapshots
+
+        real = snapshots.providers_for
+        calls: list[list[int]] = []
+
+        async def counting(db_, host_ids):
+            calls.append(list(host_ids))
+            return await real(db_, host_ids)
+
+        with (
+            patch("app.db.task_session", new=shared),
+            patch.object(snapshots, "providers_for", new=counting),
+            patch.object(PROXMOX, "resolve", side_effect=AssertionError("one by one")),
+        ):
+            first = await _resolve_members(ctxs)
+            again = await _resolve_members(ctxs)
+            await _resolve_members(ctxs)
+        assert len(calls) == 1
+        assert first == again
+        assert sorted(first) == sorted(h.id for h in hosts[:3])
+        assert {first[h.id][1].ref["vmid"] for h in hosts[:3]} == {500, 501, 502}
+
+    async def test_the_readiness_list_is_bounded_and_cached(self, db, superuser_client):
+        from app.models.scheduled_action import ScheduledAction
+
+        key = await create_ssh_key(db)
+        group = await create_group(db)
+        for i in range(30):
+            await create_host(db, hostname=f"ready-{i}", ssh_key_id=key.id, group_ids=[group.id])
+        db.add(
+            ScheduledAction(
+                target_kind="group",
+                target_id=group.id,
+                action_key="linux-upgrade",
+                schedule_cron="0 3 * * *",
+                enabled=True,
+                snapshot_enabled=True,
+            )
+        )
+        await db.commit()
+
+        import app.actions.snapshot_readiness as readiness
+
+        real = readiness.blocked_schedules
+        computed = []
+
+        async def counting(*args, **kwargs):
+            computed.append(1)
+            return await real(*args, **kwargs)
+
+        with patch.object(readiness, "blocked_schedules", new=counting):
+            first = await superuser_client.get("/api/actions/snapshot-readiness")
+            second = await superuser_client.get("/api/actions/snapshot-readiness")
+        assert first.json() == second.json()
+        assert len(first.json()["schedules"][0]["hosts"]) == 30
+        assert computed == [1], "the second visit is served from the cache"
