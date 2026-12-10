@@ -442,26 +442,33 @@ async def _unheld_pending(db, job_ids) -> int:
 
 class TestSlowGate:
     async def test_a_task_cut_short_leaves_every_row_held(self, db, sent):
-        """300 held rows and a gate too slow to answer them all: when the
+        """300 held rows and a gate that stops answering after ten: when the
         task is stopped partway, each row was either asked or is still
         held. None is left pending without a hold."""
         from app.tasks import run_gate_retry
 
         asked: list[int] = []
+        ten_answered = asyncio.Event()
+        never = asyncio.Event()
 
         async def slow(_db, request):
-            await asyncio.sleep(0.05)
+            if len(asked) == 10:
+                ten_answered.set()
+                await never.wait()
             asked.append(request.sync_job_id)
             return defer("freeze")
 
         register_run_gate(slow)
         job_ids = await _held_syncs(db, 300)
 
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(run_gate_retry._retry_held_async(), timeout=0.5)
+        task = asyncio.ensure_future(run_gate_retry._retry_held_async())
+        await asyncio.wait_for(ten_answered.wait(), timeout=30)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
         await db.rollback()
 
-        assert 0 < len(asked) < 300
+        assert len(asked) == 10
         assert await _unheld_pending(db, job_ids) == 0
         assert sent == []
         # The claimed batch the task did not finish is held by its lease,
@@ -476,8 +483,36 @@ class TestSlowGate:
                 SyncJob.pending_reason.is_(None),
             )
         )
-        assert 0 < answered < run_gate_retry.BATCH
+        assert answered == 10
         assert answered + leased == run_gate_retry.BATCH
+
+    async def test_held_syncs_do_not_starve_held_action_runs(self, db, sent):
+        """A backlog of held syncs that spends the budget still leaves a
+        batch for the held action runs in the same tick."""
+        from app.tasks import run_gate_retry
+
+        register_run_gate(LockWatchingGate(defer("freeze")))
+        await _held_syncs(db, 120)
+        run_id, _hr, _host = await _waited_host_run(db)
+        await db.execute(
+            update(ActionRun)
+            .where(ActionRun.id == run_id)
+            .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        await db.commit()
+        asked_runs: list[int] = []
+
+        async def record(row_id: int) -> bool:
+            asked_runs.append(row_id)
+            return False
+
+        with (
+            patch.object(run_gate_retry, "BATCH", 40),
+            patch.object(run_gate_retry, "BUDGET_SECONDS", 0.0001),
+            patch.object(run_gate_retry, "_retry_action_run", record),
+        ):
+            await run_gate_retry._retry_held_async()
+        assert asked_runs == [run_id]
 
     async def test_the_budget_stops_claiming_new_batches(self, db, sent):
         from app.tasks import run_gate_retry
@@ -514,7 +549,7 @@ class TestSlowGate:
         }
         assert sent == []
 
-    async def test_two_ticks_never_claim_the_same_row(self, db, sent):
+    async def test_a_claimed_row_is_leased_and_not_claimed_again(self, db, sent):
         from app.tasks import run_gate_retry
 
         job_ids = await _held_syncs(db, 5)

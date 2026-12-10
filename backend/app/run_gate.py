@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session, SessionTransaction
 
@@ -185,6 +186,8 @@ async def check_run(db: AsyncSession, request: RunRequest) -> Verdict:
     for gate in list(_registry.gates):
         try:
             verdict = await asyncio.wait_for(gate(db, request), timeout)
+        except SoftTimeLimitExceeded:
+            raise  # the task's own limit, not the gate failing: no verdict
         except TimeoutError:
             logger.error(
                 "run gate %s did not answer on %s within %ss; refusing the run",

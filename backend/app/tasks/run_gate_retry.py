@@ -43,7 +43,7 @@ BATCH = 50
 CONCURRENCY = 8
 #: How long a claimed row stays held while it waits for its verdict.
 LEASE_SECONDS = 5 * 60
-#: No batch is claimed after this many seconds of one tick.
+#: No new round of batches is claimed after this many seconds of one tick.
 BUDGET_SECONDS = 45.0
 
 
@@ -109,14 +109,18 @@ async def _retry_held_async() -> dict:
         (SyncJob, (JobStatus.pending.value,), _retry_sync_job, "syncs"),
         (ActionRun, ("pending", "running"), _retry_action_run, "action_runs"),
     )
-    for model, statuses, fn, key in tables:
-        while time.monotonic() - started < BUDGET_SECONDS:
+    # Each round takes one batch from every table that still has due rows,
+    # so a backlog of held syncs cannot spend the budget while held action
+    # runs wait. The budget is checked between rounds.
+    active = list(tables)
+    while active and time.monotonic() - started < BUDGET_SECONDS:
+        for entry in list(active):
+            model, statuses, fn, key = entry
             ids = await _claim(model, statuses)
-            if not ids:
-                break
-            await asyncio.gather(*(bounded(fn, row_id, key) for row_id in ids))
+            if ids:
+                await asyncio.gather(*(bounded(fn, row_id, key) for row_id in ids))
             if len(ids) < BATCH:
-                break
+                active.remove(entry)
     if counts["syncs"] or counts["action_runs"]:
         logger.info("run_gate_retry: sent %s", counts)
     return counts
@@ -184,7 +188,7 @@ async def _retry_action_run(run_id: int) -> bool:
             return run.status == "pending" and bool(await _dispatch_pending_action_run(db, run))
     except Exception:
         logger.exception("run_gate_retry: could not send held action run %s", run_id)
-        await _hold_again(ActionRun, run_id, status=("pending", "queued"))
+        await _hold_again(ActionRun, run_id, status=("pending", "queued", "running"))
         return False
 
 
@@ -192,7 +196,7 @@ async def _hold_again(model, row_id: int, *, status) -> None:  # noqa: ANN001
     """Put a row whose send failed (a broker outage, say) back on hold, so
     the next tick tries again instead of leaving it pending, or queued with
     no task, until something else frees its host."""
-    from sqlalchemy import func, update
+    from sqlalchemy import case, func, update
 
     from app.db import task_session
     from app.run_gate import DEFAULT_HOLD_SECONDS
@@ -200,7 +204,9 @@ async def _hold_again(model, row_id: int, *, status) -> None:  # noqa: ANN001
     statuses = status if isinstance(status, tuple) else (status,)
     values = {"gate_retry_at": func.now() + timedelta(seconds=DEFAULT_HOLD_SECONDS)}
     if model.__name__ == "ActionRun":
-        values["status"] = "pending"
+        # A queued run has no task behind it any more; a running one
+        # (a member was held) keeps its status and only gets the hold.
+        values["status"] = case((model.status == "queued", "pending"), else_=model.status)
     try:
         async with task_session() as db:
             await db.rollback()  # whatever the failed attempt left open
