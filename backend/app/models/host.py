@@ -80,13 +80,16 @@ class Host(Base):
     )
     unbork_source_ip: Mapped[str | None] = mapped_column(String(50), nullable=True)
     drift_check_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    #: Holds data a rollback would lose (a database, a mail store). Read only
-    #: through ``app.actions.rollback_policy.effective_rollback_mode``.
+    #: Holds data a rollback would lose (a database, a mail store). What it
+    #: means for a run is decided only in ``app.actions.rollback_policy``;
+    #: the executors and the API read the column and pass it there.
     stateful: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    #: ``auto``, ``confirm`` or ``never``; NULL means the default.
+    #: ``auto``, ``confirm`` or ``never``; NULL means the default. Parsed
+    #: only by ``app.actions.rollback_policy.stored_mode``.
     rollback_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    #: unbork never writes desired configuration here (C-016). Read through
-    #: ``app.sync.protection``.
+    #: unbork never writes desired configuration here (C-016). The refusals
+    #: are decided in ``app.sync.protection``; some readers (the action
+    #: executors, the API) load the column directly and ask there.
     protected: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_drift_check_at: Mapped[datetime | None] = mapped_column(

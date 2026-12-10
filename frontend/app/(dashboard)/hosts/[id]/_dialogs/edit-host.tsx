@@ -34,7 +34,8 @@ export function EditHostDialog({
   const canEditPolicy = useCan("config.edit")
   const defaultMode: RollbackMode = stateful ? "confirm" : "auto"
   const [isProtected, setIsProtected] = useState(!!host.protected)
-  // Setting protection needs config.edit here; lifting it needs an admin.
+  // Setting protection needs config.edit here; lifting it needs an admin:
+  // LIFT_PROTECTION_PERMISSION in backend/app/api/hosts.py, kept in step.
   const canLift = useCan("settings.manage")
   const protectionLocked = !canEditPolicy || (!!host.protected && !canLift)
   // Where unbork connects to (name, address, port, user, key) takes

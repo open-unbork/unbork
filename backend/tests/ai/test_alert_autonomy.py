@@ -322,7 +322,7 @@ class TestSnapshotPrecondition:
         host = await create_host(db)
         decided = await resolve(db, await _alert(db, host.id))
         assert decided.level == "read_only"
-        assert "no Proxmox VM mapping" in decided.note
+        assert "no VM mapping" in decided.note
 
     async def test_snapshots_switched_off_is_no_rollback_point_either(
         self, db, full_auto_ready

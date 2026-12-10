@@ -336,6 +336,10 @@ later rollback of the host went back past this snapshot — restoring it
 would bring back what that rollback undid — and on the machine unbork
 itself runs on, where the rollback would stop unbork with nothing left to
 start the machine again. The button is greyed out with the same reason.
+It is also refused on a [protected host](hosts.md#protected-hosts), and
+an installed extension's run gate (such as Enterprise maintenance
+windows) is asked first: a refusal or deferral comes back with its
+reason and is audited (`ai_rollback.gate_refuse`, `ai_rollback.gate_defer`).
 Every rollback, refused ones included, is listed under the button and in
 the audit log.
 

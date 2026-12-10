@@ -40,9 +40,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from app.crypto.key_files import key_tempfile
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -196,12 +196,18 @@ class _RunCtx:
     #: playbook needs is kept here because the failure paths only get ctx.
     quiesced: bool = False
     unquiesce_done: bool = False
+    #: The host stays closed past the run: its rollback waits for a person
+    #: (D-54), whose decision reopens it. No unquiesce runs meanwhile.
+    keep_closed: bool = False
     hook_spec: "_RunSpec | None" = None
     hook_inventory_json: str | None = None
     hook_extra_vars: dict | None = None
     #: What became of the snapshot (``app.actions.rollback_policy``), and
     #: whether a quiesced host was left closed awaiting confirmation.
     rollback_state: str | None = None
+    #: The rollback decision's note for the run's error, when it kept the
+    #: snapshot instead of reverting (``rollback_policy.decide``).
+    rollback_note: str | None = None
     unquiesce_owed: bool = False
 
 
@@ -281,6 +287,9 @@ class _Envelope:
     provider: Any = None
     vm: Any = None
     include_ram: bool = False
+    #: The snapshot pre-check's answer, handed to the provider's create()
+    #: so it does not ask the hypervisor again (C-068).
+    capabilities: Any = None
     #: Why the host's machine could not be resolved (a mapping whose
     #: hypervisor is no longer configured), for the pre-check to report.
     resolve_error: str | None = None
@@ -539,9 +548,19 @@ async def _claim_or_defer(ctx: _RunCtx) -> bool:
 
 
 def _spec_from(
-    run: Any, host: Any, ssh_key: Any, action: Any, master_key: bytes, private_key_text: str
+    run: Any,
+    host: Any,
+    ssh_key: Any,
+    action: Any | None,
+    master_key: bytes,
+    private_key_text: str,
 ) -> _RunSpec:
-    """A run spec from the loaded rows. Shared with ``app.tasks.action_rollback``."""
+    """A run spec from the loaded rows. Shared with ``app.tasks.action_rollback``.
+
+    ``action`` None is an action no longer in the registry (a confirmed
+    rollback can outlive its pack): no playbooks, destructive, and every
+    timeout at its default.
+    """
     return _RunSpec(
         host_id=host.id,
         host_ip=host.ip_address,
@@ -550,24 +569,24 @@ def _spec_from(
         ssh_user=ssh_key.ssh_user or "root",
         private_key_text=private_key_text,
         parameters=dict(run.parameters or {}),
-        playbook_path=action.playbook_path,
+        playbook_path=action.playbook_path if action else "",
         action_key=run.action_key,
-        destructive=action.destructive,
-        roles_paths=action.roles_paths,
-        verify_playbook_path=action.verify_playbook_path,
-        verify_timeout=action.verify_timeout_seconds,
-        quiesce_playbook_path=action.quiesce_playbook_path,
-        unquiesce_playbook_path=action.unquiesce_playbook_path,
-        quiesce_timeout=action.quiesce_timeout_seconds,
-        ai_verify_prompt=action.ai_verify_prompt,
-        ai_verify_fail_closed=action.ai_verify_fail_closed,
-        playbook_timeout=action.playbook_timeout_seconds,
-        metrics_backend=action.metrics_backend,
+        destructive=action.destructive if action else True,
+        roles_paths=action.roles_paths if action else (),
+        verify_playbook_path=action.verify_playbook_path if action else None,
+        verify_timeout=action.verify_timeout_seconds if action else 300,
+        quiesce_playbook_path=action.quiesce_playbook_path if action else None,
+        unquiesce_playbook_path=action.unquiesce_playbook_path if action else None,
+        quiesce_timeout=action.quiesce_timeout_seconds if action else 300,
+        ai_verify_prompt=action.ai_verify_prompt if action else None,
+        ai_verify_fail_closed=action.ai_verify_fail_closed if action else False,
+        playbook_timeout=action.playbook_timeout_seconds if action else None,
+        metrics_backend=action.metrics_backend if action else None,
         snapshot_enabled=bool(run.snapshot_enabled),
         verify_enabled=bool(run.verify_enabled),
         auto_rollback=bool(run.auto_rollback),
-        post_run_sync=action.post_run_sync,
-        post_run_register=dict(action.post_run_register),
+        post_run_sync=action.post_run_sync if action else (),
+        post_run_register=dict(action.post_run_register) if action else {},
         triggered_by_user_id=run.triggered_by_user_id,
         master_key=master_key,
         host_stateful=bool(host.stateful),
@@ -734,14 +753,6 @@ def _write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
     os.chmod(ssh_key_path, 0o600)
 
 
-def _key_tempfile(prefix: str) -> str:
-    """An empty file for a private key, on tmpfs when there is one."""
-    key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
-    fd, path = tempfile.mkstemp(dir=key_dir, prefix=prefix, suffix=".key")
-    os.close(fd)
-    return path
-
-
 async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool:
     """Bounded reachability probe before any snapshot.
 
@@ -790,6 +801,7 @@ async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) ->
     else:
         result = await precheck.check_vm(None, None)
     if result.ok:
+        env.capabilities = result.capabilities
         for note in result.notes:
             _log_step(ctx, f"[snapshot] note: {note}")
         return True
@@ -897,11 +909,11 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             # users know no rollback is possible for this run.
             _log_step(
                 ctx,
-                "[snapshot] skipped — host has no Proxmox VM mapping "
-                "(no rollback available on failure)",
+                "[snapshot] skipped — host has no VM mapping (no rollback available on failure)",
             )
         return True
 
+    from app.snapshots import create_kwargs  # noqa: PLC0415
     from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
     provider, vm = env.provider_and_vm(spec.host_id)
@@ -914,6 +926,7 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             include_ram=env.include_ram,
             lock_wait_seconds=snapshot_lock_wait_seconds(),
             on_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
+            **create_kwargs(provider, env.capabilities),
         )
         env.snapshot_name = handle.name
         env.include_ram = handle.include_ram
@@ -1252,7 +1265,7 @@ async def _unquiesce_if_needed(ctx: _RunCtx, *, outcome: str) -> tuple[bool, str
 
     from app.actions.manifest import RUN_OUTCOME_VAR
 
-    if not ctx.quiesced or ctx.unquiesce_done or ctx.hook_spec is None:
+    if not ctx.quiesced or ctx.unquiesce_done or ctx.keep_closed or ctx.hook_spec is None:
         return True, None
     ctx.unquiesce_done = True
     spec = ctx.hook_spec
@@ -1369,22 +1382,18 @@ async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, suc
     from app.actions import rollback_policy as rp  # noqa: PLC0415
 
     if not success and env.has_snapshot and spec.auto_rollback:
-        policy = rp.rollback_policy(
-            spec.host_stateful, spec.host_rollback_mode, quiesced=ctx.quiesced
+        decision = rp.decide(
+            spec.host_hostname,
+            spec.host_stateful,
+            spec.host_rollback_mode,
+            quiesced=ctx.quiesced,
+            snapshot_name=env.snapshot_name,
         )
-        if policy.source == "quiesced":
-            _log_step(
-                ctx,
-                f"[rollback] {spec.host_hostname} is stateful; the run quiesced it, so "
-                "nothing written in the window is lost: rolling back automatically",
-            )
-        if not policy.automatic:
-            first, advice = rp.not_run_lines(spec.host_hostname, policy, env.snapshot_name)
-            _log_step(ctx, first)
-            _log_step(ctx, advice)
-            ctx.rollback_state = (
-                rp.AWAITING_CONFIRMATION if policy.mode.value == "confirm" else rp.KEPT
-            )
+        for line in decision.lines:
+            _log_step(ctx, line)
+        if not decision.automatic:
+            ctx.rollback_state = decision.state
+            ctx.rollback_note = decision.note
             return False
         rolled_back = await _rollback(ctx, spec, env)
         ctx.rollback_state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
@@ -1402,26 +1411,25 @@ async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, suc
     return False
 
 
-def _stays_closed(ctx: _RunCtx) -> bool:
-    """A quiesced host whose rollback waits for confirmation stays closed (D-54)."""
+def _must_start_keeping_closed(ctx: _RunCtx) -> bool:
+    """A quiesced host whose rollback now waits for confirmation stays
+    closed (D-54). False once ``keep_closed`` is set: it already is."""
     from app.actions.rollback_policy import AWAITING_CONFIRMATION  # noqa: PLC0415
 
-    return ctx.quiesced and not ctx.unquiesce_done and ctx.rollback_state == AWAITING_CONFIRMATION
+    return (
+        ctx.quiesced
+        and not ctx.unquiesce_done
+        and not ctx.keep_closed
+        and ctx.rollback_state == AWAITING_CONFIRMATION
+    )
 
 
-def _with_rollback_note(
-    error_msg: str | None, ctx: _RunCtx, spec: _RunSpec, env: _Envelope
-) -> str | None:
-    """Append what happened to the snapshot when the host was not reverted."""
-    from app.actions import rollback_policy as rp  # noqa: PLC0415
-
-    if ctx.rollback_state not in (rp.AWAITING_CONFIRMATION, rp.KEPT) or not env.snapshot_name:
+def _with_rollback_note(error_msg: str | None, ctx: _RunCtx) -> str | None:
+    """Append what happened to the snapshot when the host was not reverted:
+    the note :func:`_phase_e_rollback` kept from the rollback decision."""
+    note = ctx.rollback_note
+    if note is None:
         return error_msg
-    if not spec.auto_rollback:
-        return error_msg
-    policy = rp.rollback_policy(spec.host_stateful, spec.host_rollback_mode, quiesced=ctx.quiesced)
-    note = rp.not_run_lines(spec.host_hostname, policy, env.snapshot_name)[1]
-    note = note.removeprefix("[rollback] ")
     return f"{error_msg}. {note}" if error_msg else note
 
 
@@ -1458,7 +1466,7 @@ async def _rollback(
     spec: _RunSpec,
     env: _Envelope,
     *,
-    trigger: str = "automatic",
+    trigger: Literal["automatic", "confirmed"] = "automatic",
     user_id: int | None = None,
 ) -> bool:
     """Revert the VM to the run's snapshot. Returns whether it succeeded.
@@ -1504,34 +1512,22 @@ async def _rollback(
         )
         _log_step(ctx, f"[rollback] ERROR: {exc}")
         error = str(exc)
-    record = rollback_record.build_record(
+    await rollback_record.finish_rollback_record(
+        log=lambda line: _log_step(ctx, line),
         host_id=spec.host_id,
         hostname=spec.host_hostname,
         snapshot_name=env.snapshot_name or "",
         handle=handle,
         rolled_back_at=started,
         memory_restored=env.include_ram,
-        trigger="confirmed" if trigger == "confirmed" else "automatic",
+        trigger=trigger,
         succeeded=succeeded,
         error=error,
+        action_run_id=ctx.action_run_id,
+        host_run_id=ctx.host_run_id,
+        action_key=spec.action_key,
+        user_id=user_id if trigger == rollback_record.CONFIRMED else spec.triggered_by_user_id,
     )
-    for line in rollback_record.summary_lines(record):
-        _log_step(ctx, line)
-    try:
-        async with task_session() as db:
-            await rollback_record.record_rollback(
-                db,
-                record,
-                action_run_id=ctx.action_run_id,
-                host_run_id=ctx.host_run_id,
-                action_key=spec.action_key,
-                user_id=user_id if trigger == "confirmed" else spec.triggered_by_user_id,
-            )
-            await db.commit()
-    except Exception:
-        logger.exception(
-            "action_host: could not record the rollback of host run %d", ctx.host_run_id
-        )
     # The snapshot is deleted by _phase_f_cleanup, after the unquiesce.
     return succeeded
 
@@ -1760,7 +1756,7 @@ async def _unquiesce_after_abort(ctx: _RunCtx) -> None:
     from app.db import task_session
     from app.models.action_run import ActionHostRun
 
-    if not ctx.quiesced or ctx.unquiesce_done:
+    if not ctx.quiesced or ctx.unquiesce_done or ctx.keep_closed:
         return
     try:
         ok, error = await _unquiesce_if_needed(ctx, outcome="failed")
@@ -1886,7 +1882,7 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         # FileNotFoundError before the try was entered: private_data_dir
         # leaked, the ActionHostRun stayed "queued" forever, and dispatch-next
         # never fired — wedging that host's queue.
-        ssh_key_path = _key_tempfile("unbork-action-")
+        ssh_key_path = key_tempfile("unbork-action-")
         ctx.ssh_key_path = ssh_key_path
 
         if await _cancelled_before_start(ctx):
@@ -1992,12 +1988,12 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         else:
             outcome = "failed"
         if not success and ctx.rollback_state is not None:
-            error_msg = _with_rollback_note(error_msg, ctx, spec, env)
-        if _stays_closed(ctx):
+            error_msg = _with_rollback_note(error_msg, ctx)
+        if _must_start_keeping_closed(ctx):
             # D-54: writes made while the rollback waits would be lost to
             # it, so the host stays closed until someone confirms or
             # declines; that reopens it.
-            ctx.unquiesce_done = True
+            ctx.keep_closed = True
             ctx.unquiesce_owed = True
             _log_step(
                 ctx, "[quiesce] host stays closed until the rollback is confirmed or declined"

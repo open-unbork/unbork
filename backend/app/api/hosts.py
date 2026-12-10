@@ -164,16 +164,22 @@ DEDICATED_AUDIT_ACTIONS: dict[str, str] = {
     "protected": "host_protection_changed",
 }
 
-#: Lifting protection is a global check on a permission only an admin holds
-#: (D-28). Setting it needs only ``config.edit`` on the host.
+#: Who may lift a host's protection: a global check on a permission only an
+#: admin holds (D-28); setting it needs only ``config.edit`` on the host.
+#: The edit dialog hides the control from anyone else: keep ``canLift`` in
+#: ``frontend/app/(dashboard)/hosts/[id]/_dialogs/edit-host.tsx`` in step.
 LIFT_PROTECTION_PERMISSION = "settings.manage"
 
 
 def _stored_rollback_mode(value) -> str | None:
-    """``"default"`` (or None) is stored as NULL; a mode as its name."""
-    if value is None or value == "default":
-        return None
-    return getattr(value, "value", value)
+    """``"default"`` (or None) is stored as NULL; a mode as its name.
+
+    Read back through ``rollback_policy.stored_mode``, the one reader.
+    """
+    from app.actions.rollback_policy import stored_mode  # noqa: PLC0415
+
+    mode = stored_mode(getattr(value, "value", value))
+    return mode.value if mode is not None else None
 
 
 def _audit_value(value):

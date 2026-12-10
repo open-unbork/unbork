@@ -3,7 +3,7 @@
 import logging
 from typing import Any
 
-from app.snapshots.recover import mark_out_of_sync, wait_for_host
+from app.snapshots.recover import wait_for_host
 
 logger = logging.getLogger(__name__)
 
@@ -134,8 +134,3 @@ async def _guest_status(proxmox_client: Any, pve_node: str, vmid: int, vm_type: 
         logger.info("rollback: could not read the status of vmid %d: %s", vmid, exc)
         return None
     return str((answer or {}).get("status") or "") or None
-
-
-async def _mark_out_of_sync(host: Any, db: Any) -> None:
-    """Set the host sync_status to out_of_sync and flush to the DB."""
-    await mark_out_of_sync(host, db)

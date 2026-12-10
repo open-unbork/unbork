@@ -9,14 +9,16 @@ A run that quiesced the host successfully wrote nothing a rollback could
 lose, so for that run a ``confirm`` that comes only from the stateful
 default becomes ``auto`` (D-53). A stored ``confirm`` and ``never`` hold.
 
-This module is the only reader of ``hosts.rollback_mode``; group
-inheritance, if it ever comes, belongs here.
+Every decision about ``hosts.stateful`` and ``hosts.rollback_mode`` is
+made here: callers load the two columns and pass them in, and the
+executors call :func:`decide`. Group inheritance, if it ever comes,
+belongs here.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from app.models.host import RollbackMode
 
@@ -27,17 +29,12 @@ AWAITING_CONFIRMATION = "awaiting_confirmation"
 KEPT = "kept"
 ROLLING_BACK = "rolling_back"
 DECLINED = "declined"
-ROLLBACK_STATES = (
-    ROLLED_BACK,
-    ROLLBACK_FAILED,
-    AWAITING_CONFIRMATION,
-    KEPT,
-    ROLLING_BACK,
-    DECLINED,
-)
 
 #: States in which the snapshot must stay: the reaper leaves it alone.
 HELD_STATES = (AWAITING_CONFIRMATION, ROLLING_BACK)
+
+#: Where a host's mode for one run came from.
+PolicySource = Literal["stored", "stateful default", "default", "quiesced"]
 
 
 @dataclass(frozen=True)
@@ -45,8 +42,7 @@ class RollbackPolicy:
     """A host's rollback mode for one run, and where it came from."""
 
     mode: RollbackMode
-    #: ``stored``, ``stateful default``, ``default`` or ``quiesced``.
-    source: str
+    source: PolicySource
 
     @property
     def automatic(self) -> bool:
@@ -103,3 +99,47 @@ def not_run_lines(hostname: str, policy: RollbackPolicy, snapshot_name: str) -> 
             f"{snapshot_name} in the hypervisor by hand if needed."
         )
     return first, f"[rollback] {advice}"
+
+
+@dataclass(frozen=True)
+class RollbackDecision:
+    """What a failed run does with a host's snapshot, decided in one place
+    for both executors (C-069)."""
+
+    policy: RollbackPolicy
+    #: Lines for the run log, in order.
+    lines: tuple[str, ...]
+    #: ``awaiting_confirmation`` or ``kept`` when the host is not reverted
+    #: now; None when it is (the rollback's outcome sets the state then).
+    state: str | None
+    #: The sentence appended to the host run's error when not reverted.
+    note: str | None
+
+    @property
+    def automatic(self) -> bool:
+        return self.policy.automatic
+
+
+def decide(
+    hostname: str,
+    stateful: bool,
+    mode: str | None,
+    *,
+    quiesced: bool,
+    snapshot_name: str,
+) -> RollbackDecision:
+    """Whether a failed run reverts ``hostname`` now, and what it logs."""
+    policy = rollback_policy(stateful, mode, quiesced=quiesced)
+    lines: list[str] = []
+    if policy.source == "quiesced":
+        lines.append(
+            f"[rollback] {hostname} is stateful; the run quiesced it, so nothing "
+            "written in the window is lost: rolling back automatically"
+        )
+    if policy.automatic:
+        return RollbackDecision(policy, tuple(lines), None, None)
+    first, advice = not_run_lines(hostname, policy, snapshot_name)
+    state = AWAITING_CONFIRMATION if policy.mode is RollbackMode.confirm else KEPT
+    return RollbackDecision(
+        policy, (*lines, first, advice), state, advice.removeprefix("[rollback] ")
+    )

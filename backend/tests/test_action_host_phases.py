@@ -129,7 +129,7 @@ class TestPhaseAAnnouncesWhyItSkipped:
         ok = await _phase_a_snapshot(ctx, _spec(snapshot_enabled=True), _Envelope())
 
         assert ok is True
-        assert any("no Proxmox VM mapping" in line for line in ctx.step_log)
+        assert any("no VM mapping" in line for line in ctx.step_log)
 
     async def test_a_non_destructive_action_says_nothing(self):
         """No envelope was ever going to run — there is nothing to warn about."""

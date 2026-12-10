@@ -12,6 +12,7 @@ import { hostSchedules, useHostAlerts, useHostFeed, useHostRuns } from "@/lib/ho
 import { Dot, Facts, Panel, Status, Tag } from "@/components/ld"
 import { HostMetricsSection } from "@/components/host-metrics-section"
 import { InvestigateButton } from "@/components/investigate-button"
+import { HostExtensionPanels } from "@/components/extension-panels"
 import { FirewallBackendTag } from "./config/shared"
 import { FailedRunBanner, ScheduledRunsPanel } from "./overview-runs"
 import { ConfigLayersPanel, HostActivityPanel, HostAlertsPanel, RollbackPointPanel } from "./overview-side"
@@ -346,6 +347,7 @@ export function OverviewTab({ hostId, host, groups, goTab }: { hostId: number; h
       </div>
 
       <AlertsSection hostId={hostId} />
+      <HostExtensionPanels host={host} />
     </div>
   )
 }

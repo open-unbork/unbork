@@ -853,6 +853,9 @@ async def roll_back_session(
     """
     from app.ai import remediation
     from app.ai.alert_autonomy import REACHED_HOST
+    from app.api.rollback_gate import gate_rollback
+    from app.run_gate import RunRequest
+    from app.sync.protection import ROLLBACK_REFUSED_DETAIL, is_protected, protected_http_error
     from app.tasks import celery_app
 
     session = await db.get(AISession, session_id)
@@ -885,6 +888,19 @@ async def roll_back_session(
                 detail=f"This session changed {len(changed)} hosts. Say which to roll back.",
             )
         host_id = changed[0]
+
+    # A rollback reverts the whole VM: refused on a protected host, and
+    # asked of the run gate, as confirming a kept action rollback is (PR-39).
+    if await is_protected(db, host_id):
+        raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
+    await gate_rollback(
+        db,
+        RunRequest(kind="rollback", host_ids=(host_id,), user_id=user.id, ai_session_id=session_id),
+        audit_prefix="ai_rollback",
+        entity_type="ai_session",
+        entity_id=session_id,
+        after_state={"host_id": host_id},
+    )
 
     try:
         rollback, _plan = await remediation.prepare_rollback(

@@ -2,19 +2,25 @@
 
 An extension calls :func:`register_run_gate` from its ``register(app)`` to
 be asked, just before work starts, whether it may: a sync (and a CA
-certificate deploy), an action run, a schedule's dispatch, or a change the
-assistant is about to make. The gate answers with a :class:`Verdict`:
+certificate deploy), an action run, a schedule's dispatch, a change the
+assistant is about to make, or a confirmed rollback (``rollback``: someone
+confirmed reverting a host whose rollback mode kept the snapshot). The gate
+answers with a :class:`Verdict`:
 
 * ``allow``: the work starts as it would without the gate.
 * ``refuse``: the work does not start. A sync or action run ends ``failed``
   with ``"Refused: <reason>"``; a schedule skips that fire and audits it;
-  the assistant is told the reason instead of running the command.
+  the assistant is told the reason instead of running the command; a
+  confirmed rollback is answered 409 with the reason and stays awaiting
+  confirmation.
 * ``defer``: the work waits. A sync or action run stays ``pending`` with
   the reason, *held* until ``retry_at`` (or a minute), and does not block
   the host's queue meanwhile; :mod:`app.tasks.run_gate_retry` sends it
   again then, and the gate is asked again. A schedule stays due but is
   not asked again until ``retry_at`` (or a minute). A full-auto assistant session parks the
-  change for a human; at any other autonomy level it is refused.
+  change for a human; at any other autonomy level it is refused. A
+  confirmed rollback is answered 409 with the reason and the time, and
+  nothing is held: the person confirms again later.
 
 Gates are asked in registration order and the first answer that is not
 ``allow`` wins. A gate receives the open session and may read through it;
@@ -46,6 +52,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session, SessionTransaction
 
@@ -54,7 +61,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-RunKind = Literal["sync", "action_run", "schedule_dispatch", "ai_fix"]
+RunKind = Literal["sync", "action_run", "schedule_dispatch", "ai_fix", "rollback"]
 Outcome = Literal["allow", "refuse", "defer"]
 
 #: How long a deferred sync or action run is held when the gate names no time.
@@ -79,6 +86,8 @@ class RunRequest:
     scheduled_action_id: int | None = None
     ai_session_id: int | None = None
     dry_run: bool = False
+    #: The host run whose kept snapshot a ``rollback`` reverts (PLUGIN_API 1.9).
+    action_host_run_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -137,8 +146,9 @@ _registry = _Registry()
 
 
 def register_run_gate(gate: RunGate) -> None:
-    """Ask ``gate`` before every sync, action run, schedule dispatch and
-    assistant change. Registering the same gate twice is a no-op."""
+    """Ask ``gate`` before every sync, action run, schedule dispatch,
+    assistant change and confirmed rollback. Registering the same gate
+    twice is a no-op."""
     if gate not in _registry.gates:
         _registry.gates.append(gate)
 
@@ -176,6 +186,8 @@ async def check_run(db: AsyncSession, request: RunRequest) -> Verdict:
     for gate in list(_registry.gates):
         try:
             verdict = await asyncio.wait_for(gate(db, request), timeout)
+        except SoftTimeLimitExceeded:
+            raise  # the task's own limit, not the gate failing: no verdict
         except TimeoutError:
             logger.error(
                 "run gate %s did not answer on %s within %ss; refusing the run",

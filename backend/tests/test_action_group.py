@@ -586,7 +586,7 @@ async def test_hosts_without_vm_mapping_skip_snapshot_silently(
     assert by_host[h1.id].snapshot_name is not None
     assert by_host[h2.id].snapshot_name is None
     # Per-host log mentions the missing mapping for h2.
-    assert "no Proxmox VM mapping" in (by_host[h2.id].output or "")
+    assert "no VM mapping" in (by_host[h2.id].output or "")
 
     # Run still succeeds.
     run_after = await db.get(ActionRun, run_id)

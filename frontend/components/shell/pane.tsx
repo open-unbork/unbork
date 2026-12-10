@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
+import { useAuth } from "@/lib/auth"
 import { itemIsActive, zoneDef, type ShellCounts, type ZoneKey } from "./zones"
 
 /**
@@ -23,7 +24,8 @@ export function Pane({
   left: number
   onClose: () => void
 }) {
-  const z = zoneDef(zone)
+  const { user } = useAuth()
+  const z = zoneDef(zone, user)
   const pathname = usePathname()
   const search = useSearchParams()
 

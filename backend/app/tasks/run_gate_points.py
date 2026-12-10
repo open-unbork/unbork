@@ -199,7 +199,6 @@ async def gate_action_run(action_run_id: int) -> bool:
         return True
     from sqlalchemy import select, update
 
-    from app.actions.validation import DRY_RUN_PARAM
     from app.audit.logger import log_action
     from app.db import task_session
     from app.models.action_run import ActionRun
@@ -215,16 +214,7 @@ async def gate_action_run(action_run_id: int) -> bool:
         host_ids = await _resolve_target_host_ids(db, run)
         verdict = await check_run(
             db,
-            RunRequest(
-                kind="action_run",
-                host_ids=tuple(host_ids),
-                group_id=run.group_id,
-                action_key=run.action_key,
-                user_id=run.triggered_by_user_id,
-                action_run_id=run.id,
-                scheduled_action_id=run.scheduled_action_id,
-                dry_run=bool((run.parameters or {}).get(DRY_RUN_PARAM, False)),
-            ),
+            _run_request(run, tuple(host_ids)),
         )
         if verdict.allowed:
             if run.gate_retry_at is not None:

@@ -1,7 +1,7 @@
 import enum
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -85,4 +85,14 @@ class SyncJob(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
+    )
+
+    # The run gate retry task's claim walks held rows in this order (0068).
+    __table_args__ = (
+        Index(
+            "ix_sync_jobs_gate_held",
+            "gate_retry_at",
+            "id",
+            postgresql_where=text("gate_retry_at IS NOT NULL"),
+        ),
     )

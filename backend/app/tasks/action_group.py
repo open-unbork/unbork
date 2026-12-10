@@ -25,7 +25,7 @@ Snapshot / verify / rollback envelope
 The group path applies the **same** Proxmox snapshot → verify →
 rollback envelope as the per-host path, on a **per-host** basis:
 
-* **Phase A — snapshot**: every member with a Proxmox VM mapping is
+* **Phase A — snapshot**: every member a snapshot provider serves is
   snapshotted in parallel before the playbook starts. The snapshot
   name is recorded on the host's ``ActionHostRun`` row. Hosts without
   a VM mapping log a notice and continue without rollback safety.
@@ -113,6 +113,10 @@ def run_action_group(self, action_run_id: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
+#: A member _resolve_members has not looked at yet.
+_UNRESOLVED = object()
+
+
 class _HostCtx:
     """In-memory bookkeeping for one group member across the envelope.
 
@@ -140,6 +144,8 @@ class _HostCtx:
         "provider",
         "vm",
         "include_ram",
+        "resolution",
+        "capabilities",
         "stateful",
         "rollback_mode",
         "rollback_state",
@@ -175,6 +181,11 @@ class _HostCtx:
         self.provider: Any = None
         self.vm: Any = None
         self.include_ram: bool = False
+        # What _resolve_members found for this member (resolved once per
+        # run, C-068): its provider and machine, a reason, or None; and the
+        # pre-check's answer, handed to the provider's create().
+        self.resolution: Any = _UNRESOLVED
+        self.capabilities: Any = None
         # Rollback policy (C-004): the host's two columns, what became of
         # the snapshot, the sentence for the error message, and whether
         # the member was left closed awaiting confirmation (D-54).
@@ -700,12 +711,9 @@ async def _prepare_member(
 
 def _write_member_key(private_key_text: str) -> str:
     """Write a member's private key to a fresh 0600 tmpfs file; return its path."""
-    fd, key_path = tempfile.mkstemp(
-        dir="/dev/shm",  # nosec B108 — intentional tmpfs for in-memory key storage
-        prefix="unbork-action-group-",
-        suffix=".key",
-    )
-    os.close(fd)
+    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
+
+    key_path = key_tempfile("unbork-action-group-")
     with open(key_path, "w") as fh:
         fh.write(private_key_text)
         if not private_key_text.endswith("\n"):
@@ -755,9 +763,7 @@ async def _run_envelope(
         await _aggregate_and_finalise(action_run_id, channel, redis_client)
         return
 
-    host_ctxs = await _snapshot_phase(
-        action_run_id, spec, host_ctxs, master_key, channel, redis_client
-    )
+    host_ctxs = await _snapshot_phase(action_run_id, spec, host_ctxs, channel, redis_client)
     # Quiesced members whose snapshot failed are out of the run: reopen
     # them now, as the per-host path does.
     snapshot_failed = [c for c in quiesce.pending if _was_snapshot_failed(c)]
@@ -863,14 +869,14 @@ async def _snapshot_phase(
     action_run_id: int,
     spec: _GroupRunSpec,
     host_ctxs: list[_HostCtx],
-    master_key: bytes,
     channel: str,
     redis_client: Any,
 ) -> list[_HostCtx]:
     """Phase A: per-host pre-action snapshot. Returns the members still in play.
 
-    Destructive + snapshot_enabled + has VM mapping → take a snapshot.
-    Snapshots are taken in parallel via asyncio.gather; a snapshot
+    Destructive + snapshot_enabled + a snapshot provider serves the member
+    → take a snapshot. Snapshots are taken in parallel, at most
+    ``precheck.MAX_CONCURRENT`` at a time; a snapshot
     failure on any single host fails that host immediately (its row
     is marked ``failed`` and it is dropped from the inventory before
     the playbook runs — matching the per-host path's bail-on-snapshot
@@ -895,7 +901,6 @@ async def _snapshot_phase(
             host_ctxs,
             action_run_id,
             spec.action_key,
-            master_key,
             channel,
             redis_client,
         )
@@ -1041,20 +1046,16 @@ async def _precheck_phase(
         return host_ctxs
 
     resolved = await _resolve_members(host_ctxs)
-
-    async def _check(ctx: _HostCtx) -> precheck.PrecheckResult:
-        found = resolved.get(ctx.host_id)
-        if isinstance(found, str):
-            return precheck.PrecheckResult(ok=False, reasons=(found,))
-        if found is None:
-            return await precheck.check_vm(None, None)
-        return await precheck.check_vm(*found)
-
-    results = await asyncio.gather(*(_check(c) for c in host_ctxs))
+    # Bounded (C-068): at most precheck.MAX_CONCURRENT checks at once, all
+    # within precheck.GROUP_DEADLINE, each node's storage read once, and
+    # memory snapshots totalled per storage across the members.
+    by_host = await precheck.check_many({c.host_id: resolved.get(c.host_id) for c in host_ctxs})
+    results = [by_host[c.host_id] for c in host_ctxs]
     warn = precheck.unsnapshottable_policy() == precheck.WARN
     refused: list[_HostCtx] = []
     for ctx, result in zip(host_ctxs, results, strict=True):
         if result.ok:
+            ctx.capabilities = result.capabilities
             ctx.step_log.extend(f"[snapshot] note: {note}" for note in result.notes)
             continue
         if warn:
@@ -1544,22 +1545,21 @@ async def _snapshot_all(
     host_ctxs: list[_HostCtx],
     action_run_id: int,
     action_key: str,
-    master_key: bytes,
     channel: str,
     redis_client: Any,
 ) -> None:
-    """Take a Proxmox snapshot on every host that has a VM mapping.
+    """Snapshot every member a snapshot provider serves.
 
-    Runs all snapshots in parallel. Per-host outcome:
+    At most ``precheck.MAX_CONCURRENT`` at once. Per-member outcome:
 
-    * VM mapping present + snapshot succeeds → ``ctx.snapshot_name`` set,
+    * Provider found + snapshot succeeds → ``ctx.snapshot_name`` set,
       ``ActionHostRun.snapshot_name`` persisted.
-    * VM mapping present + snapshot fails → host's ``ActionHostRun.status``
-      flipped to ``failed`` with an error message; caller drops the host
+    * Provider found + snapshot fails → the member's ``ActionHostRun.status``
+      flipped to ``failed`` with an error message; the caller drops it
       from the inventory before the playbook runs.
-    * No VM mapping → log notice, leave host in inventory without
-      rollback safety.
-    * Proxmox modules not installed → log once, no-op for all hosts.
+    * No provider (no VM mapping) → log notice, leave the member in the
+      inventory without rollback safety.
+    * A broken mapping → log its reason, as for no provider.
     """
     resolved = await _resolve_members(host_ctxs)
 
@@ -1572,19 +1572,27 @@ async def _snapshot_all(
     # ``task_session()`` is patched to yield the shared test session) and
     # in production would still serialise on the asyncpg pool. Keeping
     # the parallel section pure-I/O lets the API calls actually overlap.
-    from app.snapshots.precheck import include_memory  # noqa: PLC0415
+    from app.snapshots.precheck import MAX_CONCURRENT, include_memory  # noqa: PLC0415
     from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
     lock_wait_seconds = snapshot_lock_wait_seconds()
     with_memory = include_memory()
+    # At most MAX_CONCURRENT snapshots are taken at once (C-068). There is
+    # no overall deadline here: a snapshot cancelled halfway would be left
+    # on the VM with nothing recording it; each create has its own task
+    # timeout instead.
+    limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+    async def bounded(coro: Any) -> None:
+        async with limit:
+            await coro
 
     tasks: list[Any] = []
     for ctx in host_ctxs:
         found = resolved.get(ctx.host_id)
         if found is None:
             ctx.step_log.append(
-                "[snapshot] skipped — host has no Proxmox VM mapping "
-                "(no rollback available on failure)"
+                "[snapshot] skipped — host has no VM mapping (no rollback available on failure)"
             )
             continue
         if isinstance(found, str):
@@ -1604,7 +1612,7 @@ async def _snapshot_all(
         )
 
     if tasks:
-        await asyncio.gather(*tasks, return_exceptions=False)
+        await asyncio.gather(*(bounded(t) for t in tasks), return_exceptions=False)
 
     # ------------------------------------------------------------------ #
     # Step 2 — persist results sequentially in one session                #
@@ -1629,25 +1637,22 @@ async def _resolve_members(host_ctxs: list[_HostCtx]) -> dict[int, tuple[Any, An
     A member no provider serves is left out. A member whose provider says
     its configuration is broken (a mapping to a Proxmox node unbork no
     longer has) maps to the reason, a string.
-    """
-    from app.db import task_session  # noqa: PLC0415
-    from app.snapshots import SnapshotError, provider_for  # noqa: PLC0415
 
-    resolved: dict[int, tuple[Any, Any] | str] = {}
-    async with task_session() as db:
-        for ctx in host_ctxs:
-            try:
-                found = await provider_for(db, ctx.host_id)
-            except SnapshotError as exc:
-                # The provider's own reason, as the per-host path keeps it:
-                # an extension's provider says something other than Proxmox.
-                resolved[ctx.host_id] = (
-                    str(exc) or "the snapshot provider could not resolve the host"
-                )
-                continue
-            if found is not None:
-                resolved[ctx.host_id] = found
-    return resolved
+    Resolved once per run (C-068): the pre-check, the quiesce and the
+    snapshot phase all ask, and the answer is kept on each member. The
+    members not yet resolved are looked up together
+    (:func:`app.snapshots.providers_for`, one joined query for Proxmox).
+    """
+    todo = [c for c in host_ctxs if c.resolution is _UNRESOLVED]
+    if todo:
+        from app.db import task_session  # noqa: PLC0415
+        from app.snapshots import providers_for  # noqa: PLC0415
+
+        async with task_session() as db:
+            found = await providers_for(db, [c.host_id for c in todo])
+        for ctx in todo:
+            ctx.resolution = found.get(ctx.host_id)
+    return {c.host_id: c.resolution for c in host_ctxs if c.resolution is not None}
 
 
 async def _snapshot_member(
@@ -1671,6 +1676,8 @@ async def _snapshot_member(
             "snapshot wait",
         )
 
+    from app.snapshots import create_kwargs  # noqa: PLC0415
+
     try:
         handle = await ctx.provider.create(
             ctx.vm,
@@ -1680,6 +1687,7 @@ async def _snapshot_member(
             include_ram=ctx.include_ram,
             lock_wait_seconds=lock_wait_seconds,
             on_wait=_on_lock_wait,
+            **create_kwargs(ctx.provider, ctx.capabilities),
         )
     except Exception as exc:
         logger.exception(
@@ -1965,7 +1973,7 @@ async def _rollback_all(
     host_ctxs: list[_HostCtx],
     per_host_playbook_success: dict[int, bool],
     *,
-    action_run_id: int = 0,
+    action_run_id: int,
     spec: _GroupRunSpec | None = None,
 ) -> None:
     """Roll back the snapshot for every host whose action OR verify failed.
@@ -2011,19 +2019,18 @@ def _rollback_allowed(ctx: _HostCtx) -> bool:
     """
     from app.actions import rollback_policy as rp  # noqa: PLC0415
 
-    policy = rp.rollback_policy(ctx.stateful, ctx.rollback_mode, quiesced=ctx.quiesced)
-    if policy.source == "quiesced":
-        ctx.step_log.append(
-            f"[rollback] {ctx.hostname} is stateful; the run quiesced it, so nothing "
-            "written in the window is lost: rolling back automatically"
-        )
-    if policy.automatic:
+    decision = rp.decide(
+        ctx.hostname,
+        ctx.stateful,
+        ctx.rollback_mode,
+        quiesced=ctx.quiesced,
+        snapshot_name=ctx.snapshot_name,
+    )
+    ctx.step_log.extend(decision.lines)
+    if decision.automatic:
         return True
-    first, advice = rp.not_run_lines(ctx.hostname, policy, ctx.snapshot_name)
-    ctx.step_log.append(first)
-    ctx.step_log.append(advice)
-    ctx.rollback_state = rp.AWAITING_CONFIRMATION if policy.mode.value == "confirm" else rp.KEPT
-    ctx.rollback_note = advice.removeprefix("[rollback] ")
+    ctx.rollback_state = decision.state
+    ctx.rollback_note = decision.note
     return False
 
 
@@ -2067,7 +2074,7 @@ async def _rollback_member(
     ctx: _HostCtx,
     hosts_by_id: dict[int, Any],
     *,
-    action_run_id: int = 0,
+    action_run_id: int,
     spec: _GroupRunSpec | None = None,
 ) -> None:
     """Restore one member's snapshot; _cleanup_all deletes it afterwards.
@@ -2075,6 +2082,7 @@ async def _rollback_member(
     Then says what the rollback discarded, in the member's log and the
     audit log (C-006).
     """
+    from app.actions.rollback_policy import ROLLBACK_FAILED, ROLLED_BACK  # noqa: PLC0415
     from app.db import task_session  # noqa: PLC0415
     from app.snapshots.recover import rollback_and_recover  # noqa: PLC0415
 
@@ -2101,8 +2109,6 @@ async def _rollback_member(
         # The snapshot stays until after the unquiesce: _cleanup_all
         # deletes it, or keeps it for a member that stays closed.
         ctx.rolled_back = bool(rb.get("success"))
-        from app.actions.rollback_policy import ROLLBACK_FAILED, ROLLED_BACK  # noqa: PLC0415
-
         ctx.rollback_state = ROLLED_BACK if ctx.rolled_back else ROLLBACK_FAILED
         error = rb.get("error") or None
     except Exception as exc:
@@ -2112,7 +2118,7 @@ async def _rollback_member(
             exc,
         )
         ctx.step_log.append(f"[rollback] ERROR: {exc}")
-        ctx.rollback_state = "rollback_failed"
+        ctx.rollback_state = ROLLBACK_FAILED
         error = str(exc)
     await _record_member_rollback(ctx, started, error, action_run_id=action_run_id, spec=spec)
 
@@ -2127,9 +2133,9 @@ async def _record_member_rollback(
 ) -> None:
     """The discarded-window lines and the ``action_rollback`` audit row for one member."""
     from app.actions import rollback_record  # noqa: PLC0415
-    from app.db import task_session  # noqa: PLC0415
 
-    record = rollback_record.build_record(
+    await rollback_record.finish_rollback_record(
+        log=ctx.step_log.append,
         host_id=ctx.host_id,
         hostname=ctx.hostname,
         snapshot_name=ctx.snapshot_name or "",
@@ -2139,21 +2145,11 @@ async def _record_member_rollback(
         trigger=rollback_record.AUTOMATIC,
         succeeded=bool(ctx.rolled_back),
         error=error,
+        action_run_id=action_run_id,
+        host_run_id=ctx.host_run_id,
+        action_key=spec.action_key if spec is not None else "",
+        user_id=spec.triggered_by_user_id if spec is not None else None,
     )
-    ctx.step_log.extend(rollback_record.summary_lines(record))
-    try:
-        async with task_session() as db:
-            await rollback_record.record_rollback(
-                db,
-                record,
-                action_run_id=action_run_id,
-                host_run_id=ctx.host_run_id,
-                action_key=spec.action_key if spec is not None else "",
-                user_id=spec.triggered_by_user_id if spec is not None else None,
-            )
-            await db.commit()
-    except Exception:
-        logger.exception("action_group: could not record the rollback of host %d", ctx.host_id)
 
 
 async def _delete_snapshot_after_rollback(ctx: _HostCtx) -> None:

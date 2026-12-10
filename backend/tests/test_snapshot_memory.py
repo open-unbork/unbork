@@ -1,4 +1,4 @@
-# ruff: noqa: F811 - the fixtures imported from test_action_host are requested by name
+# ruff: noqa: F811 - the fixtures imported from tests.action_fixtures are requested by name
 """C-044: the snapshot before a destructive run can hold the VM's memory.
 
 The client's request body, the snapshot step's timeout, the provider's
@@ -17,7 +17,7 @@ from app.snapshots import precheck
 from app.snapshots.proxmox import PROXMOX, vm_ref
 from app.workflows.steps import rollback as rollback_step
 from app.workflows.steps import snapshot as snapshot_step
-from tests.test_action_host import (
+from tests.action_fixtures import (
     bypass_preflight,  # noqa: F401
     fake_redis,  # noqa: F401
     patch_task_session,  # noqa: F401
@@ -121,6 +121,26 @@ async def _create(client, *, include_ram=True, vm_type="qemu", timeout_minutes=1
             on_wait=notes.append,
         )
     return handle, notes
+
+
+class TestCapabilitiesFromThePrecheck:
+    async def test_a_guest_stopped_since_the_precheck_is_snapshotted_without_memory(self):
+        client = _Pve()
+        caps = await PROXMOX.capabilities(_vm(client))
+        assert caps.can_include_ram
+        client.status = "stopped"
+        notes: list[str] = []
+        handle = await PROXMOX.create(
+            _vm(client),
+            label="example",
+            run_id=7,
+            include_ram=True,
+            on_wait=notes.append,
+            capabilities=caps,
+        )
+        assert not handle.include_ram
+        assert "vmstate" not in client.created[0]
+        assert notes == ["memory not included: VM 100 is not running"]
 
 
 class TestTheSnapshot:
@@ -244,7 +264,7 @@ class TestTheRunLog:
 
         from app.models.action_run import ActionHostRun
         from app.tasks.action_host import _run_action_host_async
-        from tests.test_action_host import _make_destructive_run, _runner
+        from tests.action_fixtures import _make_destructive_run, _runner
 
         client = _Pve(status=status)
         client.config = {"scsi0": "local-lvm:vm-801-disk-0", "memory": "1024"}

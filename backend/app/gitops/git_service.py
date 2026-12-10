@@ -1,7 +1,8 @@
 """Git operations service for GitOps integration.
 
 Handles clone/pull with SSH key or HTTPS token authentication.
-All credential handling uses temp files (/dev/shm/) with cleanup in finally blocks.
+All credential handling uses temp files (tmpfs when there is one,
+see app.crypto.key_files) with cleanup in finally blocks.
 """
 
 import os
@@ -25,7 +26,7 @@ def clone_repo(
 ) -> tuple[git.Repo, Path]:
     """Clone a Git repository to a temp directory.
 
-    For SSH auth: decrypts key -> writes to /dev/shm/ -> sets GIT_SSH_COMMAND
+    For SSH auth: decrypts key -> writes a key file (key_files) -> sets GIT_SSH_COMMAND
     -> clones -> cleans key
     For HTTPS auth: decrypts token -> constructs URL -> clones -> never persists token
 
@@ -60,7 +61,7 @@ def _clone_ssh(
     """Clone via SSH key auth.
 
     Follows the same pattern as tasks/sync.py:
-    decrypt -> write to /dev/shm/ (tmpfs) -> use -> cleanup in finally.
+    decrypt -> write a key file (tmpfs when there is one) -> use -> cleanup in finally.
     """
     if not encrypted_ssh_key:
         raise ValueError(
@@ -68,8 +69,9 @@ def _clone_ssh(
             f" (repo '{repo.name}', ssh_key_id={repo.ssh_key_id})"
         )
 
-    fd, ssh_key_path = tempfile.mkstemp(dir="/dev/shm", prefix="unbork-", suffix=".key")
-    os.close(fd)
+    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
+
+    ssh_key_path = key_tempfile("unbork-")
     known_hosts_path = f"{ssh_key_path}.known_hosts"
     try:
         master_key = get_master_key()

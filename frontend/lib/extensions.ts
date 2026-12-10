@@ -6,28 +6,37 @@
  * (`unbork-enterprise/frontend/lib/extensions.ts`). Nothing else in
  * Community changes, and with empty lists every page looks as it always did.
  *
- * Change these types only additively: an Enterprise build made for an
- * older Community still has to type-check against them.
+ * The types are in `lib/extension-types.ts` and re-exported here. Change
+ * them only additively: an Enterprise build made for an older Community
+ * still has to type-check against them.
+ *
+ * Pages never import these lists by name: they read them through
+ * `lib/extension-lists.ts`, which treats a missing export as an empty list.
+ * A replacement module written for an older Community lacks the newer
+ * lists, and a named import of one would fail its type-check.
  */
-import type { ComponentType } from "react"
-import type { AdminUser } from "@/lib/types"
+import type {
+  GroupPanelExtension,
+  HostPanelExtension,
+  NavItemExtension,
+  PageExtension,
+  SettingsSectionExtension,
+  UserPanelExtension,
+} from "@/lib/extension-types"
 
-/** One more tab under Settings, shown after Community's own. */
-export interface SettingsSectionExtension {
-  /** The `?section=` value. Must not clash with Community's sections. */
-  key: string
-  label: string
-  /** Hidden from users who lack it. The API enforces it either way. */
-  permission?: string
-  Component: ComponentType
-}
-
-/** A panel in the Users page's edit dialog, under the role picker. */
-export interface UserPanelExtension {
-  key: string
-  permission?: string
-  Component: ComponentType<{ user: AdminUser }>
-}
+export type {
+  ExtensionZone,
+  GroupPanelExtension,
+  HostPanelExtension,
+  NavItemExtension,
+  PageExtension,
+  SettingsSectionExtension,
+  UserPanelExtension,
+} from "@/lib/extension-types"
 
 export const settingsSections: SettingsSectionExtension[] = []
 export const userPanels: UserPanelExtension[] = []
+export const navItems: NavItemExtension[] = []
+export const pages: PageExtension[] = []
+export const hostPanels: HostPanelExtension[] = []
+export const groupPanels: GroupPanelExtension[] = []

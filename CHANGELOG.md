@@ -10,6 +10,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- Frontend extension seam: an extension can add navigation entries, pages
+  and panels on host and group pages. A Community install looks exactly as
+  before.
 - Password reset by email: a "Forgot password?" link on the login page
   sends a single-use link that expires after one hour. Needs SMTP and the
   public URL to be configured.
@@ -38,6 +41,11 @@ The format follows [Keep a Changelog]; unbork follows
 - A rollback now records what it discarded: the run output and the audit
   log (`action_rollback`) state the snapshot's time and how much write
   time on the host was thrown away.
+- An extension's run gate is asked when someone confirms a kept rollback
+  or rolls back an assistant session's host (run kind `rollback`,
+  `PLUGIN_API` 1.9), so a maintenance window or change freeze can refuse
+  or defer the revert. The assistant's **Roll back** is also refused on a
+  protected host.
 
 ### Changed
 
@@ -56,9 +64,27 @@ The format follows [Keep a Changelog]; unbork follows
 - Snapshots, rollbacks and snapshot cleanup go through a provider
   interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
   is unchanged. Extension API 1.8 adds `register_snapshot_provider`.
+- Git pack clones and CA certificate deploys write the SSH key to the
+  default temp directory (0600, deleted after use) where `/dev/shm` is
+  missing, as action runs already did, instead of failing. The first such
+  write logs a warning.
+- Migration 0068 adds partial indexes on `sync_jobs` and `action_runs`
+  for rows a run gate holds, which the retry task claims every minute.
 
 ### Fixed
 
+- Destructive group runs and the snapshot readiness list no longer make
+  every hypervisor call at once: members are checked and snapshotted at
+  most eight at a time, each Proxmox node's storage is read once, the
+  pre-check has an overall deadline, and the readiness list is cached for
+  a minute. Members whose memory snapshots would fill a shared storage
+  together get disk-only snapshots instead of filling it.
+- With an extension's run gate installed, a slow gate no longer leaves
+  held syncs and action runs pending with no hold, where nothing asked
+  about them again: the retry task claims them in batches and keeps each
+  held until its own answer is written.
+- Resetting a password by email no longer hashes on the server's event
+  loop, which held up other requests meanwhile.
 - The Add Proxmox node dialog said a token with VM.Snapshot and VM.Audit
   was enough. Finding a VM, rolling back and reading storage need more;
   the dialog now names the roles, and the settings guide lists every

@@ -39,6 +39,8 @@ def sessions(db):
     with contextlib.ExitStack() as stack:
         stack.enter_context(patch("app.tasks.host_sync_orchestrator.task_session", new=_fake))
         stack.enter_context(patch("app.db.task_session", new=_fake))
+        # One shared test session: the retry task must not ask concurrently.
+        stack.enter_context(patch("app.tasks.run_gate_retry.CONCURRENCY", new=1))
         yield
 
 

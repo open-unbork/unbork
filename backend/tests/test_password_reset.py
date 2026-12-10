@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -246,6 +247,28 @@ class TestReset:
         )
         assert again.status_code == 400
         assert again.json()["detail"] == "RESET_PASSWORD_BAD_TOKEN"
+
+    async def test_both_hashes_run_off_the_event_loop(self, client, db, outbox):
+        """C-068 (PR-36): checking the fingerprint and hashing the new
+        password each block for tens of milliseconds."""
+        import asyncio
+
+        user = await _user(db)
+        await _forgot(client, user.email)
+        token = _token(outbox[0])
+        real = asyncio.to_thread
+        offloaded: list[str] = []
+
+        async def spy(fn, *args, **kwargs):
+            offloaded.append(getattr(fn, "__name__", repr(fn)))
+            return await real(fn, *args, **kwargs)
+
+        with patch("app.auth.users.asyncio.to_thread", new=spy):
+            ok = await client.post(
+                "/api/auth/reset-password", json={"token": token, "password": NEW}
+            )
+        assert ok.status_code == 200
+        assert offloaded == ["verify_and_update", "hash"]
 
     async def test_an_expired_link_is_refused(self, client, db, outbox, monkeypatch):
         from app.auth.users import UserManager

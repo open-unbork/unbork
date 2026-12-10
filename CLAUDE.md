@@ -438,7 +438,10 @@ snapshot provider through `register_snapshot_provider` (1.8).
   logged and skipped. With none registered `log_action` does no extra work.
 - `app/run_gate.py` (1.4): `register_run_gate(gate)` is asked, with a
   `RunRequest`, just before a sync (and a CA certificate deploy), an action
-  run, a schedule's fire, or a change the assistant is about to make.
+  run, a schedule's fire, a change the assistant is about to make, or
+  (1.9, kind `rollback`) a person confirming a kept action rollback or
+  rolling back an assistant session's host, which a refusal or deferral
+  answers 409 and leaves as it was (`app/api/rollback_gate.py`).
   It answers `allow`, `refuse(reason)` (the run
   ends `failed` with "Refused: ..."; a schedule skips the fire and audits
   it) or `defer(reason, retry_at)` (the run stays `pending`, held as
@@ -497,10 +500,14 @@ snapshot provider through `register_snapshot_provider` (1.8).
   when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
   around the interface.
 
-The frontend seam is `frontend/lib/extensions.ts`: lists of extra Settings
-sections and Users-page edit panels, empty in Community. The Enterprise
+The frontend seam is `frontend/lib/extensions.ts`, six lists empty in
+Community: Settings sections, Users-page edit panels, navigation entries,
+pages (served at `/ext?page=<key>`), and panels on the host and group
+Overview tabs (`frontend/FRONTEND.md`, "Extension seam"). The Enterprise
 build copies this frontend, adds its files and replaces that one module.
-Change its types only additively, and keep it the one place Community
+Its types live in `lib/extension-types.ts`; change them only additively.
+Pages read the lists through `lib/extension-lists.ts`, which reads a list a
+replacement module lacks as empty, and it stays the one place Community
 pages read extension UI from.
 
 ### About / version surface

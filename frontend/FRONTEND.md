@@ -595,9 +595,45 @@ There is no tooltip component.
 
 ---
 
+## Extension seam
+
+An extension build (Enterprise) replaces `lib/extensions.ts` with a copy
+that fills its lists. Community ships all six empty, and with empty lists
+every page renders exactly as without them.
+
+| List | Rendered | Permission checked with |
+|---|---|---|
+| `settingsSections` | a tab on Settings after Community's own, and in the palette | `can` |
+| `userPanels` | inside the Users page's edit dialog, under the role picker | `can` |
+| `navItems` | an entry at the end of its zone's pane (and in the palette) | `canAnywhere` |
+| `pages` | a full page at `/ext?page=<key>` that lights its zone in the rail (a pane entry needs a `navItems` entry too), and in the palette | `canAnywhere` |
+| `hostPanels` | a section at the foot of a host's Overview tab | `useCan` (this host) |
+| `groupPanels` | a section at the foot of a group's Overview tab | `useCan` (this group) |
+
+Rules:
+
+- Pages read the lists through `lib/extension-lists.ts`, never by name from
+  `lib/extensions.ts`. A replacement module written for an older Community
+  lacks the newer lists; the helper reads a missing one as empty, where a
+  named import would fail the type-check.
+- The types live in `lib/extension-types.ts` (re-exported by
+  `lib/extensions.ts`) and change only additively.
+- A page is a query parameter, not a `[key]` segment, because the backend
+  serves dynamic segments of digits only. A key matches `^[a-z0-9-]{1,40}$`;
+  any other is ignored. An unknown key, or a user without the page's
+  permission, gets "Page not found".
+- `components/extension-panels.tsx` wraps each panel in its own error
+  boundary, so a panel that throws shows a one-line error and the rest of
+  the tab still renders.
+- Tests mock `@/lib/extensions` with `vi.mock` (see
+  `lib/extension-lists.test.ts`, `components/shell/zones-extensions.test.ts`,
+  `components/extension-panels.test.tsx`).
+
+---
+
 ## Command Palette
 
-`components/shell/palette.tsx`, opened with Cmd/Ctrl+K or the rail's search button. It indexes every destination (zone items and Settings sections), every host, every group, every module × group pair (landing on the group's Config tab), and a handful of verbs (plan a sync, check the fleet for drift, approve pending hosts, start a scan, add a host, new group, open a terminal on a host). Before anything is typed it shows destinations and verbs only. The palette is infrastructure: it is what lets the rail stay at four entries.
+`components/shell/palette.tsx`, opened with Cmd/Ctrl+K or the rail's search button. It indexes every destination (zone items, Settings sections, and an extension's pages and Settings sections), every host, every group, every module × group pair (landing on the group's Config tab), and a handful of verbs (plan a sync, check the fleet for drift, approve pending hosts, start a scan, add a host, new group, open a terminal on a host). Before anything is typed it shows destinations and verbs only. The palette is infrastructure: it is what lets the rail stay at four entries.
 
 ---
 

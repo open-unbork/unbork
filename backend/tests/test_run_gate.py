@@ -105,6 +105,19 @@ async def test_a_raising_gate_refuses_and_logs(caplog):
     assert any("broken" in r.getMessage() for r in caplog.records)
 
 
+async def test_the_task_soft_time_limit_is_not_a_refusal():
+    """Celery's soft limit landing while a gate runs stops the task; it
+    must not become a refusal that fails the row."""
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    async def cut_off(db, request):
+        raise SoftTimeLimitExceeded()
+
+    register_run_gate(cut_off)
+    with pytest.raises(SoftTimeLimitExceeded):
+        await check_run(None, REQ)
+
+
 async def test_an_answer_that_is_not_a_verdict_refuses():
     async def sloppy(db, request):
         return True
@@ -133,8 +146,9 @@ def test_hold_until():
 
 def test_the_contract_version():
     major, minor = (int(x) for x in PLUGIN_API.split("."))
-    assert (major, minor) >= (1, 4)
+    assert (major, minor) >= (1, 9)
     assert is_compatible("1.2")
+    assert is_compatible("1.8"), "an extension built for the previous minor still loads"
 
 
 # ---------------------------------------------------------------------------

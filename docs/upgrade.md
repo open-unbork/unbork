@@ -97,7 +97,8 @@ before you change it:
 python -m app.actions.snapshot_readiness
 ```
 
-`GET /api/actions/snapshot-readiness` answers the same. For each one,
+`GET /api/actions/snapshot-readiness` answers the same, from a cache of
+one minute (the command always checks live). For each one,
 map the hosts to their VMs or turn snapshots off for the schedule.
 
 ### Upgrading to 2.0.0: the rename

@@ -14,10 +14,12 @@ from app.snapshots.provider import (
     SnapshotInfo,
     SnapshotProvider,
     VMRef,
+    create_kwargs,
 )
 from app.snapshots.registry import (
     provider_for,
     providers,
+    providers_for,
     proxmox_provider,
     register_snapshot_provider,
     unregister_snapshot_provider,
@@ -31,7 +33,9 @@ __all__ = [
     "SnapshotInfo",
     "SnapshotProvider",
     "VMRef",
+    "create_kwargs",
     "provider_for",
+    "providers_for",
     "providers",
     "proxmox_provider",
     "register_snapshot_provider",

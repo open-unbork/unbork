@@ -146,6 +146,11 @@ async def _tick_schedule(db, sa_id: int, now: datetime, tz) -> str | None:  # no
         )
         return "skipped_orphan"
 
+    # A fire the gate holds stays held without a query: the protection
+    # check below reads the target's hosts on every tick (C-068, PR-36).
+    if _held_by_gate(sa, now):
+        return "deferred_gate"
+
     if await _refused_protected(db, sa, action, now):
         return "skipped_protected"
 
@@ -155,6 +160,13 @@ async def _tick_schedule(db, sa_id: int, now: datetime, tz) -> str | None:  # no
 
     await _dispatch_scheduled_run(db, sa, action, now)
     return "dispatched"
+
+
+def _held_by_gate(sa, now: datetime) -> bool:  # noqa: ANN001
+    """Whether an installed run gate deferred this fire until later."""
+    from app.run_gate import has_run_gates
+
+    return has_run_gates() and sa.gate_retry_at is not None and sa.gate_retry_at > now
 
 
 async def _refused_protected(db, sa, action, now: datetime) -> bool:  # noqa: ANN001
@@ -204,7 +216,7 @@ async def _gate_schedule(db, sa, now: datetime) -> str | None:  # noqa: ANN001
 
     if not has_run_gates():
         return None
-    if sa.gate_retry_at is not None and sa.gate_retry_at > now:
+    if _held_by_gate(sa, now):  # _tick_schedule asks first; kept for other callers
         return "deferred_gate"
     from app.actions.validation import DRY_RUN_PARAM
     from app.audit.logger import log_action

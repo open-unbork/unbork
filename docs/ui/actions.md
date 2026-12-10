@@ -656,7 +656,19 @@ the run log and the host run's error then say why:
 Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
 ```
 
-In a group run only the refused members fail; the others run.
+In a group run only the refused members fail; the others run. A group's
+members are checked at most eight at a time, and each Proxmox node's
+storage is read once for the whole group. A member not checked within 90
+seconds (a node that does not answer, say) counts as "the snapshot check
+did not finish within 90 s". The snapshots themselves are also taken at
+most eight at a time.
+
+The 90 seconds are for the whole group, not per member. With `refuse`,
+a very large group on a slow but working node can run out of time: at
+about three seconds per Proxmox call, roughly a hundred members can be checked
+in 90 seconds, and the rest are refused although nothing is wrong with
+them. With `warn` they run as usual and the log says they were not
+checked. For groups that size, keep `warn`, or split the group.
 The **rollback point** panel on a host's Overview asks the same question
 before you run anything: press **check**
 (`GET /api/hosts/{id}/snapshot-check`).
@@ -686,7 +698,12 @@ What it costs:
   Services with short timeouts may notice.
 - It needs as much free space as the VM has memory, on the VM's state
   storage (`vmstate_storage`, else the first disk's storage), on top of
-  the free-space floor.
+  the free-space floor. In a group run the memory of every member whose
+  state goes to the same storage is added up: members are let in, in host
+  order, while the storage holds them all, and the rest get disk-only
+  snapshots ("memory not included: storage local-lvm has 100.0 GB free,
+  and the memory of 7 guests snapshotting there in this run and the floor
+  need 114.0 GB").
 - The wait for the snapshot task is
   `workflow.snapshot_memory_timeout_minutes` (default 15) instead of two
   minutes.
@@ -742,7 +759,14 @@ it. Both need `actions.run` on the host and write an audit entry
 snapshot cleanup never deletes a snapshot that awaits confirmation.
 On a [protected host](hosts.md#protected-hosts) **Confirm** is refused
 (`409 host_protected`), since reverting the VM writes to it; lift the
-protection first, or decline.
+protection first, or decline. An installed extension's run gate (such as
+Enterprise maintenance windows) is asked about **Confirm** too: when it
+refuses or defers, the answer is a 409 with its reason
+(`Refused: <reason>` or `Deferred: <reason> (confirm again after <time>)`),
+an audit entry records it (`action_rollback.gate_refuse` or
+`action_rollback.gate_defer`), the host stays awaiting confirmation, and
+nothing is queued: confirm again later. **Decline**
+writes nothing to the host and is never asked about.
 
 A run that [quiesced](#quiesce-hooks-for-stateful-applications) a stateful
 host wrote nothing a rollback could lose, so for that run the stateful

@@ -121,12 +121,34 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   public pages in the frontend are now one (`lib/auth-pages.ts`). The end
   to end check ran on a local stack with a mail catcher, not on
   lin-manager-2, which this session cannot reach.
+- A-17. (Stage 5, S-006) The spec's three assumptions are taken as
+  written: an extension page lives at `/ext?page=<key>`, panels are
+  sections at the foot of the Overview tab (no new tabs), and
+  `PLUGIN_API` is not bumped. Beyond the spec: the seam's types moved to
+  `lib/extension-types.ts` (re-exported by `lib/extensions.ts`), because a
+  replacement module written for an older Community lacks the new types
+  as well as the new lists, and the helper must still name them; checked
+  with the stage 4 copy of `extensions.ts`. The shell reads `?page=` in a
+  Suspense-wrapped child, as the static export requires.
+- A-18. (Stage 5, C-068) Numbers and limits picked without asking: eight
+  hypervisor checks (and eight snapshots) at once per group run or
+  readiness list; 90 s for a group's whole pre-check, 30 s for the
+  readiness list, a minute's cache for the readiness API. "Totalled per
+  storage" is applied to memory snapshots, whose size is known (the
+  guest's memory): the members past what a storage holds get disk-only
+  snapshots, with the reason in the log. The disk free-space floor stays
+  one floor per storage, since a disk snapshot's size is not known in
+  advance. Snapshot creation has the semaphore but no overall deadline: a
+  snapshot cancelled halfway would be left on the VM unrecorded. The gate
+  retry task claims 50 rows at a time with a five-minute lease, asks
+  eight at once and stops claiming after 45 s.
 
 ## Log
 
 | Date | Decision | By |
 |---|---|---|
 | 2026-12-09 | D-57: Stage 4 review answers. D-56: option (b) now, a confirmed rollback is refused on a protected host (built in stage 4); option (a), asking the run gate, is C-067 in stage 5, before maintenance windows. Revises D-26: `actions.unsnapshottable_host` defaults to `warn`, so an upgrade changes nothing for hosts that cannot be snapshotted until `refuse` is set (A-10). Confirmed as assumed: A-12 (memory snapshots are one instance setting, for now), A-13 (BUG-177 High, BUG-178 and BUG-179 Medium), A-14, A-16. PR-35 to PR-38 accepted and scheduled in stage 5 as C-068 and C-069. A per-host "bare metal, never snapshot" flag is left to a later stage. | Dennis, in the stage 4 thread |
+| 2026-12-10 | D-58: Stage 5 review proposals. PR-39 (the assistant's Roll back asks the run gate and is refused on a protected host) and PR-42 (partial indexes for the held-row claim, migration 0068) built in stage 5. PR-43 documented only (the fixed 90 s group pre-check deadline under `refuse`). PR-40, PR-41 and PR-44 accepted for stage 6. | Dennis, in the stage 5 thread |
 | 2026-12-08 | D-55: Stage 4 approved as proposed: S-003, C-065 (PR-28), C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066 (PR-22 to PR-25), C-023. S-003 goes first so the snapshot tests prove the refactor before the phases change. C-004 and C-016 are effort L (D-27, D-28). No separate SSH hardening action: that stays in the Enterprise item Hardening baselines. | Dennis (decision card) |
 | 2026-12-08 | D-54: A quiesced host whose rollback waits for confirmation stays closed until someone confirms or declines; the unquiesce then runs with `rolled_back` or `failed`. Writes made while it waits can never be lost to the rollback (C-004). | Dennis (decision card) |
 | 2026-11-22 | D-53: C-014 is built ahead of stage 6 and before C-004, which is not on `dev` yet. It records on the run whether the host was quiesced; the rule that a quiesced run relaxes the `stateful` default to automatic rollback lands with C-004. | Dennis (decision card) |

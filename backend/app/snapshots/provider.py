@@ -43,6 +43,10 @@ class VMRef:
     label: str
 
 
+#: One gibibyte, for free-space figures.
+GB = 1024**3
+
+
 @dataclass(frozen=True)
 class SnapshotHandle:
     """A snapshot a provider took or can find again by name."""
@@ -91,6 +95,12 @@ class SnapshotProvider(Protocol):
     ssh_key_path, db) -> dict``; :func:`app.snapshots.recover.rollback_and_recover`
     uses it when present, and otherwise calls :meth:`rollback` and waits
     for SSH itself.
+
+    Two more are optional, and used when present (C-068):
+    ``resolve_many(db, host_ids) -> dict[int, VMRef | SnapshotError | None]``
+    resolves a group's members at once, and a ``capabilities`` keyword on
+    :meth:`create` takes the answer of the run's pre-check instead of
+    asking the hypervisor again (:func:`create_kwargs`).
     """
 
     kind: str
@@ -111,7 +121,7 @@ class SnapshotProvider(Protocol):
         *,
         label: str,
         run_id: int,
-        name_prefix: str,
+        name_prefix: str = "unbork",
         include_ram: bool = False,
         lock_wait_seconds: int = 0,
         on_wait: Callable[[str], None] | None = None,
@@ -119,10 +129,32 @@ class SnapshotProvider(Protocol):
 
     async def rollback(self, handle: SnapshotHandle, *, start: bool = True) -> None: ...
 
-    async def delete(self, handle: SnapshotHandle, *, lock_wait_seconds: float = ...) -> None: ...
+    async def delete(
+        self, handle: SnapshotHandle, *, lock_wait_seconds: float | None = None
+    ) -> None: ...
 
     async def list(self, vm: VMRef) -> list[SnapshotInfo]: ...
 
     async def status(self, vm: VMRef) -> str: ...
 
     def handle_for(self, vm: VMRef, name: str, *, include_ram: bool = False) -> SnapshotHandle: ...
+
+
+def create_kwargs(provider: Any, capabilities: Capabilities | None) -> dict[str, Any]:
+    """``{"capabilities": ...}`` for a provider whose ``create`` takes it.
+
+    The keyword is optional in the interface: a provider written before it
+    must not be handed one it would reject.
+    """
+    if capabilities is None:
+        return {}
+    import inspect  # noqa: PLC0415
+
+    try:
+        params = inspect.signature(provider.create).parameters
+    except (TypeError, ValueError):
+        return {}
+    accepts = "capabilities" in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+    return {"capabilities": capabilities} if accepts else {}

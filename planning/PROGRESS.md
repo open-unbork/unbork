@@ -151,3 +151,13 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 Stage 4 review: pass (planning/reviews/stage-4.md). 31 findings: 18 fixed, 13 deferred (PR-35 to PR-38, BUG-180 to BUG-182, D-56), none rejected. Local suite 5,310 passed. Real-host checks not run (no lab access).
 - 2026-12-09 Stage 4 real-hypervisor checks on tester2 (VM 801) from lin-manager-2: C-044, S-003, C-005 pass. Token privilege hint fixed in ae52598.
 - 2026-12-09 Stage 4 answers (D-57): D-56 (b) built (confirm refused on protected hosts); unsnapshottable_host default warn; C-067 to C-069 added to stage 5.
+
+## 2026-12-10 Stage 5 started
+
+Work branch: `claude/project-thread-hz7l4x` (the session's assigned branch, in place of `roadmap/stage-5`). Base: `f4bf0f2` (dev after #322). Entry criterion: Dennis said to start ("Go ahead with stage 5", 2026-12-10).
+- 2026-12-10 S-006 review 0351f87. 14 unit tests; tsc against the stage 4 two-export copy passes; next build passes. Playwright specs not yet run.
+- 2026-12-10 C-067 review 247acac. PLUGIN_API 1.9. 3 new tests; test_rollback_policy, test_run_gate, test_external_auth, test_permissions pass (126).
+- 2026-12-10 C-068 review 5539879 (PR-35), 4073d83 (PR-36). 13 new tests; snapshot, rollback, group, host, gate suites pass. No real-hypervisor check yet.
+- 2026-12-10 C-069 done 2fcd5ab, 4aae326. Affected suites pass (2,764). Left open: action_rollback still calls action_host's private helpers (a move of its own), and rollback.tsx keeps its duration format (the shared formatter prints a different string).
+- 2026-12-10 Stage 5 review (Community half): pass (planning/reviews/stage-5.md). 26 findings, none critical or high: 19 fixed, 7 deferred (PR-39 to PR-44), none rejected. Local suite 5,329 passed; Playwright 13 specs green. No real-hypervisor check (no lab access).
+- 2026-12-10 Stage 5 proposals answered (D-58): PR-39 and PR-42 built in stage 5, PR-43 documented, PR-40, PR-41 and PR-44 for stage 6.

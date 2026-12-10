@@ -122,14 +122,15 @@ async def snapshot_readiness(
     Each enabled schedule of a destructive action with snapshots on, and
     those of its target hosts that cannot be snapshotted now, with the
     reasons. Only hosts the user may see are checked. ``python -m
-    app.actions.snapshot_readiness`` prints the same list.
+    app.actions.snapshot_readiness`` prints the same list. The answer is
+    cached for a minute per set of visible hosts (C-068).
     """
     from dataclasses import asdict  # noqa: PLC0415
 
-    from app.actions.snapshot_readiness import blocked_schedules  # noqa: PLC0415
+    from app.actions.snapshot_readiness import cached_blocked_schedules  # noqa: PLC0415
     from app.snapshots.precheck import unsnapshottable_policy  # noqa: PLC0415
 
-    found = await blocked_schedules(db, host_ids=await visible_host_ids(user))
+    found = await cached_blocked_schedules(db, host_ids=await visible_host_ids(user))
     return {"policy": unsnapshottable_policy(), "schedules": [asdict(f) for f in found]}
 
 
@@ -927,10 +928,10 @@ async def _take_rollback_decision(db: AsyncSession, hr: ActionHostRun, new_state
     """
     from sqlalchemy import update
 
-    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION, ROLLING_BACK
 
     values: dict = {"rollback_state": new_state}
-    if new_state == "rolling_back":
+    if new_state == ROLLING_BACK:
         values["rollback_started_at"] = datetime.now(UTC)
     moved = (
         await db.execute(
@@ -977,15 +978,39 @@ async def confirm_rollback(
     Claims the host the way any op does: under its advisory lock, only
     when nothing else runs on it. ``rolling_back`` holds it until the
     rollback task ends.
+
+    An extension's run gate is asked first (kind ``rollback``), outside the
+    lock as every other claim asks it. A refusal or a deferral answers 409
+    and leaves the host run awaiting confirmation: nothing is held, the
+    person confirms again later.
     """
     from app.actions.rollback_policy import ROLLING_BACK
+    from app.api.rollback_gate import gate_rollback
     from app.audit.logger import log_action
+    from app.run_gate import RunRequest
     from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
 
     hr = await _awaiting_host_run(db, id, host_run_id)
     if await is_protected(db, hr.host_id):
         # D-56 (b): a rollback reverts the whole VM, a write like any other.
         raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
+    # D-56 (a): an extension (maintenance windows) may refuse or defer it.
+    run = await db.get(ActionRun, id)
+    await gate_rollback(
+        db,
+        RunRequest(
+            kind="rollback",
+            host_ids=(hr.host_id,),
+            action_key=run.action_key if run is not None else None,
+            user_id=user.id,
+            action_run_id=id,
+            action_host_run_id=hr.id,
+        ),
+        audit_prefix="action_rollback",
+        entity_type="action_run",
+        entity_id=id,
+        after_state={"host_run_id": hr.id, "host_id": hr.host_id, "hostname": hr.hostname},
+    )
     await acquire_host_lock(db, hr.host_id)
     blocker = await check_host_busy(db, hr.host_id)
     if blocker is not None:

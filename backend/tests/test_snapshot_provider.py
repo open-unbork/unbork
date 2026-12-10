@@ -218,7 +218,7 @@ class TestTheHostExecutor:
     async def test_with_no_provider_and_warn_the_old_line_is_logged(self, db):
         with warn_on_unsnapshottable():
             _host, hr = await self._run(db, succeed=True)
-        assert "no Proxmox VM mapping" in (hr.output or "")
+        assert "no VM mapping" in (hr.output or "")
         assert hr.snapshot_name is None
 
 

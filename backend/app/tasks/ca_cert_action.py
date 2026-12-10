@@ -73,12 +73,14 @@ async def _claim_or_defer(job_id: int, host_id: int) -> bool:
     queue="long_running",
 )
 def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
-    """SECURITY: SSH key decrypted inside task, written to /dev/shm/, cleaned in finally."""
+    """SECURITY: SSH key decrypted inside task, written to tmpfs when there is one
+    (app.crypto.key_files), cleaned in finally."""
     import ansible_runner
 
     private_data_dir = tempfile.mkdtemp(prefix="unbork-ca-")
-    fd, ssh_key_path = tempfile.mkstemp(dir="/dev/shm", prefix="unbork-ca-", suffix=".key")
-    os.close(fd)
+    from app.crypto.key_files import key_tempfile  # noqa: PLC0415
+
+    ssh_key_path = key_tempfile("unbork-ca-")
     claimed = False
 
     try:

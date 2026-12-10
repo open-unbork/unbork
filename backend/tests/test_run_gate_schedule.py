@@ -165,3 +165,19 @@ async def test_a_deferral_leaves_it_due_and_asks_again_once_the_hold_is_due(db, 
     assert (await _check_due_async())["dispatched"] == 1
     assert len(await _runs(db, sa_id)) == 1
     assert len(gate.asked) == 2
+
+
+async def test_a_held_fire_does_not_read_its_target_each_tick(db, gate):
+    """C-068 (PR-36): the cheap hold check comes before the protection
+    check, which reads the target's hosts."""
+    sa_id, _, _ = await _due_schedule(db)
+    gate.verdict = defer("outside the window", datetime.now(UTC) + timedelta(hours=2))
+    assert (await _check_due_async())["deferred_gate"] == 1
+
+    with patch(
+        "app.tasks.scheduled_action_schedule._refused_protected",
+        side_effect=AssertionError("protection read while held"),
+    ):
+        assert (await _check_due_async())["deferred_gate"] == 1
+    assert len(gate.asked) == 1
+    assert await _runs(db, sa_id) == []
