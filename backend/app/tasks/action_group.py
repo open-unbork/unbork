@@ -1594,8 +1594,7 @@ async def _snapshot_all(
         found = resolved.get(ctx.host_id)
         if found is None:
             ctx.step_log.append(
-                "[snapshot] skipped — host has no VM mapping "
-                "(no rollback available on failure)"
+                "[snapshot] skipped — host has no VM mapping (no rollback available on failure)"
             )
             continue
         if isinstance(found, str):

@@ -912,8 +912,7 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             # users know no rollback is possible for this run.
             _log_step(
                 ctx,
-                "[snapshot] skipped — host has no VM mapping "
-                "(no rollback available on failure)",
+                "[snapshot] skipped — host has no VM mapping (no rollback available on failure)",
             )
         return True
 
