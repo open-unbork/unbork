@@ -402,7 +402,7 @@ Found in the stage 5 review (correctness, low). `GROUP_DEADLINE` is a fixed
 hypervisor (about 3 s a call), members of a 200-guest group not reached in
 time are refused although nothing is wrong with them. Scale the deadline
 with the group size, or document it with the `refuse` setting. Community,
-S. Status: open (stage 5).
+S. Status: accepted 2026-12-10 as documentation only (docs/ui/actions.md), stage 5.
 
 ## PR-44 Test and executor tidy-ups left from stage 5
 Found in the stage 5 review (readability, low) and left from C-069:

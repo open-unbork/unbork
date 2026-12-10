@@ -662,6 +662,13 @@ storage is read once for the whole group. A member not checked within 90
 seconds (a node that does not answer, say) counts as "the snapshot check
 did not finish within 90 s". The snapshots themselves are also taken at
 most eight at a time.
+
+The 90 seconds are for the whole group, not per member. With `refuse`,
+a very large group on a slow but working node can run out of time: at
+about three seconds per Proxmox call, roughly 200 members can be checked
+in 90 seconds, and the rest are refused although nothing is wrong with
+them. With `warn` they run as usual and the log says they were not
+checked. For groups that size, keep `warn`, or split the group.
 The **rollback point** panel on a host's Overview asks the same question
 before you run anything: press **check**
 (`GET /api/hosts/{id}/snapshot-check`).
