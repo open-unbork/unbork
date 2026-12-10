@@ -29,7 +29,7 @@ dependencies = [
     # covered CVE-2026-34073 (private-key leak) and CVE-2026-39892 (buffer
     # overflow).
     "cryptography>=50",
-    "fastapi-users[sqlalchemy]>=15",
+    "fastapi-users[sqlalchemy]>=15,<16",
     "slowapi>=0.1.9",
     # gitpython>=3.1.58 clears the path-traversal / RCE / command-injection
     # / env-exfiltration advisories fixed across 3.1.49–3.1.58, incl. the
