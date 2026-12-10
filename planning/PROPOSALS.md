@@ -386,7 +386,7 @@ group dispatch (`supports_host: false`) only. A group target of an ordinary
 per-host action checks each member in its own task: twenty 16 GB guests on
 100 GB free can still all take memory snapshots. Pre-check the run's hosts
 once in the orchestrator before fanning out and hand each child its
-capabilities. Community, M. Status: open (stage 5).
+capabilities. Community, M. Status: accepted 2026-12-10, for stage 6.
 
 ## PR-42 Index the held-row claim
 Found in the stage 5 review (performance, low). The retry task's claim
