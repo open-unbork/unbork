@@ -439,6 +439,18 @@ class ProxmoxSnapshotProvider:
 
     # -- changing -----------------------------------------------------------
 
+    @staticmethod
+    async def _still_running(
+        client: Any, pve_node: str, vmid: int, vm_type: str
+    ) -> tuple[bool, str]:
+        try:
+            status = await client.get_vm_status(pve_node, vmid, vm_type=vm_type)
+        except Exception as exc:  # noqa: BLE001 - a disk-only snapshot is still taken
+            return False, f"could not read VM {vmid}'s state: {exc}"
+        if str((status or {}).get("status")) != "running":
+            return False, f"VM {vmid} is not running"
+        return True, ""
+
     async def create(
         self,
         vm: VMRef,
@@ -469,6 +481,10 @@ class ProxmoxSnapshotProvider:
             if capabilities is not None:
                 ram_ok = capabilities.can_include_ram
                 ram_reason = str((capabilities.details or {}).get("ram_reason") or "")
+                if ram_ok:
+                    # The pre-check may be minutes old (a quiesce ran since):
+                    # a guest stopped meanwhile cannot save its memory.
+                    ram_ok, ram_reason = await self._still_running(client, pve_node, vmid, vm_type)
             else:
                 ram_ok, ram_reason = await self.memory_possible(vm)
             if ram_ok:

@@ -123,6 +123,26 @@ async def _create(client, *, include_ram=True, vm_type="qemu", timeout_minutes=1
     return handle, notes
 
 
+class TestCapabilitiesFromThePrecheck:
+    async def test_a_guest_stopped_since_the_precheck_is_snapshotted_without_memory(self):
+        client = _Pve()
+        caps = await PROXMOX.capabilities(_vm(client))
+        assert caps.can_include_ram
+        client.status = "stopped"
+        notes: list[str] = []
+        handle = await PROXMOX.create(
+            _vm(client),
+            label="example",
+            run_id=7,
+            include_ram=True,
+            on_wait=notes.append,
+            capabilities=caps,
+        )
+        assert not handle.include_ram
+        assert "vmstate" not in client.created[0]
+        assert notes == ["memory not included: VM 100 is not running"]
+
+
 class TestTheSnapshot:
     async def test_with_memory(self):
         client = _Pve()
