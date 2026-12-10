@@ -358,6 +358,63 @@ Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-069.
   payload.
 Community, S. Status: accepted 2026-12-09 (D-57), scheduled in stage 5 as C-069.
 
+## PR-39 Ask the run gate before an assistant session's rollback
+Found in the stage 5 review (correctness, medium). C-067 asks the run gate
+when a person confirms a kept action rollback. `POST
+/api/ai/sessions/{id}/rollback` (`roll_back_session`, `app/ai/remediation.py`
+`check_rollback` / `prepare_rollback`) also reverts a whole VM on a person's
+request and asks neither the run gate nor host protection, so a change
+freeze an Enterprise gate enforces does not stop it. Ask `check_run(kind
+"rollback", ai_session_id=...)` and refuse on a protected host there too,
+answering 409 like `confirm_rollback`; until then the plugin contract says
+only kept action rollbacks are asked. Community, S. Status: open (stage 5).
+
+## PR-40 Readiness list: unchecked is not blocked, and compute it off the request
+Found in the stage 5 review (performance, medium). `blocked_schedules`
+reports a host the check did not reach by `LIST_DEADLINE` as refused, and
+the order is the same each time, so on a fleet of several hundred guests
+the same tail is never checked (the review stopped caching such answers).
+Return "not checked" separately so the API and CLI can say unknown; compute
+the list in a periodic task (the spec allowed "a short cache or a task") or
+coalesce concurrent misses; load schedule targets in two queries instead of
+one per schedule. Community, M. Status: open (stage 5).
+
+## PR-41 Run-level snapshot pre-check for per-host fan-out
+Found in the stage 5 review (performance, low). C-068's shared storage
+reads and per-storage memory totals (`check_many`, `allot_memory`) cover
+group dispatch (`supports_host: false`) only. A group target of an ordinary
+per-host action checks each member in its own task: twenty 16 GB guests on
+100 GB free can still all take memory snapshots. Pre-check the run's hosts
+once in the orchestrator before fanning out and hand each child its
+capabilities. Community, M. Status: open (stage 5).
+
+## PR-42 Index the held-row claim
+Found in the stage 5 review (performance, low). The retry task's claim
+(`ORDER BY gate_retry_at, id ... FOR UPDATE SKIP LOCKED`) scans `sync_jobs`
+and `action_runs`, which only grow; it runs every minute while a gate is
+installed. Add partial indexes `(gate_retry_at, id) WHERE gate_retry_at IS
+NOT NULL` on both, in an additive migration. Community, S. Status: open
+(stage 5).
+
+## PR-43 Group pre-check deadline for very large groups
+Found in the stage 5 review (correctness, low). `GROUP_DEADLINE` is a fixed
+90 s; with `unsnapshottable_host = refuse` and a slow but working
+hypervisor (about 3 s a call), members of a 200-guest group not reached in
+time are refused although nothing is wrong with them. Scale the deadline
+with the group size, or document it with the `refuse` setting. Community,
+S. Status: open (stage 5).
+
+## PR-44 Test and executor tidy-ups left from stage 5
+Found in the stage 5 review (readability, low) and left from C-069:
+- `tests/test_rollback_record.py` still imports helpers from
+  `tests/test_action_group.py`; move them into `tests/action_fixtures.py`.
+- `action_rollback` calls a dozen of `action_host`'s private helpers; give
+  them a small public surface.
+- `rollback.tsx` keeps its own duration format; the shared formatter
+  prints a different string, so moving to it changes what the run page
+  shows.
+Community, S. Status: open (stage 5).
+
 ## Other work Dennis asked to add
 
 Added 2026-11-14. These are normal items with `source: user`; they get

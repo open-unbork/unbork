@@ -159,3 +159,4 @@ Work branch: `claude/project-thread-hz7l4x` (the session's assigned branch, in p
 - 2026-12-10 C-067 review 247acac. PLUGIN_API 1.9. 3 new tests; test_rollback_policy, test_run_gate, test_external_auth, test_permissions pass (126).
 - 2026-12-10 C-068 review 5539879 (PR-35), 4073d83 (PR-36). 13 new tests; snapshot, rollback, group, host, gate suites pass. No real-hypervisor check yet.
 - 2026-12-10 C-069 done 2fcd5ab, 4aae326. Affected suites pass (2,764). Left open: action_rollback still calls action_host's private helpers (a move of its own), and rollback.tsx keeps its duration format (the shared formatter prints a different string).
+- 2026-12-10 Stage 5 review (Community half): pass (planning/reviews/stage-5.md). 26 findings, none critical or high: 19 fixed, 7 deferred (PR-39 to PR-44), none rejected. Local suite 5,329 passed; Playwright 13 specs green. No real-hypervisor check (no lab access).
