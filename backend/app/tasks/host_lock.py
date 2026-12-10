@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-BlockerKind = Literal["sync", "action_host", "action_group", "ai_rollback"]
+BlockerKind = Literal["sync", "action_host", "action_group", "ai_rollback", "action_rollback"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +95,10 @@ class BlockerInfo:
       host is one of its members.
     * ``ai_rollback``  — an ``AIRollback`` is restoring this host's VM to a
       snapshot the assistant took (:mod:`app.ai.remediation`).
+    * ``action_rollback`` — a confirmed rollback of an action run's host
+      run is restoring the VM (``ActionHostRun.rollback_state ==
+      'rolling_back'``, :mod:`app.tasks.action_rollback`); ``id`` is the
+      host run.
 
     ``id`` is the primary key of the blocking row (``SyncJob.id``,
     ``ActionRun.id`` or ``AIRollback.id``). ``host_id`` is the host being blocked (matters
@@ -308,6 +312,17 @@ async def check_host_busy(
     if rollback_hit is not None:
         return BlockerInfo(kind="ai_rollback", id=rollback_hit, host_id=host_id)
 
+    # 0b. A confirmed rollback of an action run's snapshot (C-004).
+    confirmed_hit = (
+        await db.execute(
+            select(ActionHostRun.id)
+            .where(ActionHostRun.host_id == host_id, ActionHostRun.rollback_state == "rolling_back")
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if confirmed_hit is not None:
+        return BlockerInfo(kind="action_rollback", id=confirmed_hit, host_id=host_id)
+
     # 1. SyncJob running on this host.
     sync_hit = (
         await db.execute(
@@ -443,6 +458,18 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
     for row in rollback_rows:
         blockers.setdefault(
             row.host_id, BlockerInfo(kind="ai_rollback", id=row.id, host_id=row.host_id)
+        )
+
+    confirmed_rows = (
+        await db.execute(
+            select(ActionHostRun.id, ActionHostRun.host_id).where(
+                ActionHostRun.host_id.in_(ordered), ActionHostRun.rollback_state == "rolling_back"
+            )
+        )
+    ).all()
+    for row in confirmed_rows:
+        blockers.setdefault(
+            row.host_id, BlockerInfo(kind="action_rollback", id=row.id, host_id=row.host_id)
         )
 
     sync_rows = (

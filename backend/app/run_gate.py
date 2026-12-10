@@ -12,15 +12,19 @@ assistant is about to make. The gate answers with a :class:`Verdict`:
 * ``defer``: the work waits. A sync or action run stays ``pending`` with
   the reason, *held* until ``retry_at`` (or a minute), and does not block
   the host's queue meanwhile; :mod:`app.tasks.run_gate_retry` sends it
-  again then, and the gate is asked again. A schedule stays due and is
-  asked again on the next tick. A full-auto assistant session parks the
+  again then, and the gate is asked again. A schedule stays due but is
+  not asked again until ``retry_at`` (or a minute). A full-auto assistant session parks the
   change for a human; at any other autonomy level it is refused.
 
 Gates are asked in registration order and the first answer that is not
 ``allow`` wins. A gate receives the open session and may read through it;
 it must not write or commit. A gate that raises refuses the run ("run gate
 failed") and is logged: failing closed is the safe direction, and removing
-the extension restores Community behaviour.
+the extension restores Community behaviour. A gate that takes longer than
+``run_gate.gate_timeout_seconds`` refuses too ("run gate timed out"). No
+gate is asked while a host's advisory lock is held, so a slow gate holds up
+only the run it is asked about; a gate that defers should name a real
+``retry_at``, since a held row is not looked at again until then.
 
 :func:`register_run_end_listener` is told when each of those ends (a sync,
 an action run, an assistant session that made a change) with a
@@ -35,6 +39,7 @@ query, and no end event is collected.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -167,9 +172,18 @@ async def check_run(db: AsyncSession, request: RunRequest) -> Verdict:
     """Ask every gate about ``request``; the first non-allow answer wins."""
     if not _registry.gates:
         return ALLOW
+    timeout = gate_timeout_seconds()
     for gate in list(_registry.gates):
         try:
-            verdict = await gate(db, request)
+            verdict = await asyncio.wait_for(gate(db, request), timeout)
+        except TimeoutError:
+            logger.error(
+                "run gate %s did not answer on %s within %ss; refusing the run",
+                _name(gate),
+                request.kind,
+                timeout,
+            )
+            return refuse("run gate timed out")
         except Exception:
             logger.exception(
                 "run gate %s failed on %s; refusing the run", _name(gate), request.kind
@@ -190,6 +204,20 @@ async def check_run(db: AsyncSession, request: RunRequest) -> Verdict:
             )
             return verdict
     return ALLOW
+
+
+#: Used when the setting cannot be read (no database in a unit test).
+DEFAULT_GATE_TIMEOUT_SECONDS = 10.0
+
+
+def gate_timeout_seconds() -> float:
+    """``run_gate.gate_timeout_seconds``, from the settings cache."""
+    try:
+        from app.settings_service import get_setting_cached_typed  # noqa: PLC0415
+
+        return float(get_setting_cached_typed("run_gate.gate_timeout_seconds"))
+    except Exception:
+        return DEFAULT_GATE_TIMEOUT_SECONDS
 
 
 def hold_until(verdict: Verdict) -> datetime:

@@ -51,6 +51,13 @@ browser at all, and where one is, that header is whatever the client sent
 the host. A message that cannot be sent for this reason is marked failed
 in the log with that explanation.
 
+The mail server and this address also serve password resets: the
+**Forgot password?** link on the sign-in page mails its link through them,
+built from `notifications.public_url`, and sends nothing while either is
+missing (see [Admin](admin.md#forgot-password)). Those emails go out
+directly and are not in the log below, because the link in them is a live
+credential and the log keeps message bodies.
+
 ### 3. What you want to hear about
 
 Under **your notifications**, tick what you want, then **Save**. This
@@ -64,6 +71,7 @@ you sign in with.
 | **Approval about to expire** | A request is still undecided `notifications.approval_expiry_warning_hours` (default 2) before it expires. Once per request; `0` turns it off. |
 | **Approval expired** | Nobody decided in time; the session continued without the change. |
 | **Actions run by alerts** | Once unbork has [judged](alerts.md#afterwards) a run an alert's `unbork_action` label started: whether the action fixed the alert, did not, or failed, and whether the alert was handed to the AI. |
+| **Action run failed** | An action run ended `failed` or `partial`, whether a [schedule](scheduled-actions.md), a person or an alert started it. One message per run: the action, the target, how it was started, the run's error, up to ten failed hosts with the reason each failed, and every host whose rollback was kept for someone to confirm (a quiesced one stays closed to users until then). Not sent for a succeeded or cancelled run. A run an alert started can also send **Actions run by alerts**; the two are separate subscriptions. |
 | **Automatic fixes** | Two messages per fix. First, when a [full-auto alert investigation](alerts.md#full-auto-safeguards) changed its host: each command it ran and whether it succeeded, the snapshot taken before each, and the opening of its report. Sent however the session ended — a session that restarted a service and then hit its time limit still restarted the service — and not sent when it changed nothing. Then, once unbork has [checked the fix](alerts.md#checking-the-fix-and-rolling-back): whether it worked, did not, or made the host worse, and whether the host was rolled back. |
 
 **Nothing in an email can approve anything.** Approving happens in

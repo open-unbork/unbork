@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models.action_run import ActionRun
 from app.models.audit_log import AuditLog
@@ -138,9 +138,11 @@ async def test_a_refusal_skips_the_fire_and_audits_it(db, gate):
     assert gate.asked == []
 
 
-async def test_a_deferral_leaves_it_due_and_the_next_tick_asks_again(db, gate):
+async def test_a_deferral_leaves_it_due_and_asks_again_once_the_hold_is_due(db, gate):
+    """C-066: a deferred fire stays due, but the gate is not asked again
+    until ``retry_at``; once it is, the next tick asks and dispatches."""
     sa_id, _, last = await _due_schedule(db)
-    gate.verdict = defer("outside the window")
+    gate.verdict = defer("outside the window", datetime.now(UTC) + timedelta(hours=2))
 
     result = await _check_due_async()
 
@@ -149,7 +151,17 @@ async def test_a_deferral_leaves_it_due_and_the_next_tick_asks_again(db, gate):
     assert await _runs(db, sa_id) == []
     assert await _last_dispatched(db, sa_id) == last
 
+    # Held: the next ticks do not ask.
     gate.verdict = ALLOW
+    assert (await _check_due_async())["deferred_gate"] == 1
+    assert len(gate.asked) == 1
+
+    await db.execute(
+        update(ScheduledAction)
+        .where(ScheduledAction.id == sa_id)
+        .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await db.commit()
     assert (await _check_due_async())["dispatched"] == 1
     assert len(await _runs(db, sa_id)) == 1
     assert len(gate.asked) == 2

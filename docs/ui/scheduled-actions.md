@@ -147,6 +147,10 @@ Per-host detail (status, output, failures) is the existing
 `/actions/runs/{runId}` route since they don't have a single host or
 group context.
 
+A scheduled run that fails has nobody watching it. Subscribe to
+**Action run failed** under [Notifications](notifications.md) to get an
+email when one ends failed or partly failed.
+
 Deleting a schedule sets `action_runs.scheduled_action_id` to NULL via
 `ON DELETE SET NULL` — run history is preserved.
 

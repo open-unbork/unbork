@@ -643,6 +643,9 @@ async def _run_builtin_ai_task_group_async(action_run_id: int) -> None:
             run.status = "failed"
             run.finished_at = datetime.now(UTC)
             await db.commit()
+            from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+            await notify_if_run_failed(db, action_run_id)
             return
 
         now = datetime.now(UTC)
@@ -700,6 +703,9 @@ async def _run_builtin_ai_task_group_async(action_run_id: int) -> None:
             run.status = "succeeded" if succeeded else "failed"
             run.finished_at = finished
         await db.commit()
+        from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+        await notify_if_run_failed(db, action_run_id)
 
 
 @celery_app.task(

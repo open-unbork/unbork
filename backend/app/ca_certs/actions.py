@@ -52,11 +52,12 @@ async def enqueue_ca_cert_action_for_host(
     """Create a SyncJob row for a CA cert deploy and dispatch it on commit.
 
     Returns the created SyncJob, or ``None`` if the action could not be
-    enqueued (host missing SSH key, or another action already running).
-    The caller is responsible for committing the surrounding transaction.
+    enqueued (host missing SSH key, host protected, or another action
+    already running). The caller is responsible for committing the
+    surrounding transaction.
     """
     host = (await db.execute(select(Host).where(Host.id == host_id))).scalar_one_or_none()
-    if not host or not host.ssh_key_id:
+    if not host or not host.ssh_key_id or host.protected:
         return None
 
     if await host_has_running_ca_cert_action(host_id, db):

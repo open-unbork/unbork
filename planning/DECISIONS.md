@@ -67,11 +67,66 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   and npm components only: those packages carry no Debian packages of
   their own. An entry in `packaging/licence-overrides.toml` corrects
   metadata and cannot accept an incompatible licence.
+- A-09. (Stage 4, C-004) The confirm and decline routes are
+  `/api/actions/runs/{id}/host-runs/{host_run_id}/rollback`, not the
+  spec's `/hosts/{host_run_id}/rollback`: `/runs/{id}/hosts/{host_id}`
+  already exists and means a host id.
+- A-10. (Stage 4, C-005) The snapshot pre-check refused by default
+  (`actions.unsnapshottable_host=refuse`), as the stage file said, with
+  `warn` as the opt-out and a readiness command for the upgrade. Dennis
+  chose `warn` as the default for the first release (D-57).
+- A-11. (Stage 4, C-005) The free-space floor is a fixed number of GB per
+  storage (`workflow.snapshot_min_free_gb`, default 2), and the stateful
+  flag does not change the pre-check: a stateful host with snapshots off
+  still runs.
+- A-12. (Stage 4, C-044) Memory snapshots are one instance setting, off
+  by default, with no per-pack or per-schedule switch; when memory cannot
+  be included the run takes a disk-only snapshot and says so; AI session
+  snapshots stay disk-only. Dennis: one setting is fine for now (D-57).
+- A-13. (Stage 4, C-007) The rollback modes read "Automatic", "Ask first"
+  and "Never" in the UI, and the edit dialog's empty choice is "Default
+  (X)" naming what the host gets. BUG-178 and BUG-179, found in the
+  PR #282 review, are filed as Medium; BUG-177 as High.
+- A-14. (Stage 4, C-016) Lifting protection asks for `settings.manage`
+  globally: none of the three admin-only permissions is about hosts, and
+  the spec's fallback is `settings.manage`. The name stays `protected`. A
+  refused job that reaches the worker ends `failed` (no new `JobStatus`).
+  `_builtin.drift_check` and `_builtin.collect_state` may run on a
+  protected host; `_builtin.sync` and the AI task built-ins may not. A
+  group run marks protected members `skipped`; a group of only protected
+  hosts is refused with 409, and its schedule is skipped and audited. The
+  sync preview still opens on a protected host, with Apply turned off, so
+  the "would differ" view has a home. Structured `{code, message}` API
+  errors now show their message in the UI instead of "[object Object]".
+- A-15. (Stage 4, C-066) PR-22 to PR-25 land as one commit, not four:
+  the four share `run_gate_points.py` and their tests, and splitting
+  them after the fact risked a commit that does not build. A gate that
+  defers without a time is held for as long as the row has waited, at
+  least a minute and at most 15 minutes. A host run is "asked again" when
+  it carries a `pending_reason` from waiting; a group-dispatched run that
+  waited already goes back through its orchestrator, which asks again. A
+  deferred schedule is held until the gate's `retry_at` (or a minute) in
+  a new column, `scheduled_actions.gate_retry_at` (migration 0066).
+- A-16. (Stage 4, C-023) The spec's five assumptions are taken as written:
+  the link lasts one hour; the email goes out directly, not through the
+  outbox; the "Forgot password?" link is always shown; unconfigured email
+  is the only off switch; a reset changes neither role nor deactivation.
+  Beyond the spec: the token is built in the background task as well as
+  the send, because the parent hashes the password hash on the request
+  path and that costs a known address tens of milliseconds an unknown one
+  does not. The token rides in the link's fragment, not its query
+  string (stage 4 review): the query string reached uvicorn's access log
+  and any proxy's. The reset page also sets `referrer: no-referrer`. A signed-in browser that opens a reset link is
+  sent to the overview, as on the other sign-in pages. The three lists of
+  public pages in the frontend are now one (`lib/auth-pages.ts`). The end
+  to end check ran on a local stack with a mail catcher, not on
+  lin-manager-2, which this session cannot reach.
 
 ## Log
 
 | Date | Decision | By |
 |---|---|---|
+| 2026-12-09 | D-57: Stage 4 review answers. D-56: option (b) now, a confirmed rollback is refused on a protected host (built in stage 4); option (a), asking the run gate, is C-067 in stage 5, before maintenance windows. Revises D-26: `actions.unsnapshottable_host` defaults to `warn`, so an upgrade changes nothing for hosts that cannot be snapshotted until `refuse` is set (A-10). Confirmed as assumed: A-12 (memory snapshots are one instance setting, for now), A-13 (BUG-177 High, BUG-178 and BUG-179 Medium), A-14, A-16. PR-35 to PR-38 accepted and scheduled in stage 5 as C-068 and C-069. A per-host "bare metal, never snapshot" flag is left to a later stage. | Dennis, in the stage 4 thread |
 | 2026-12-08 | D-55: Stage 4 approved as proposed: S-003, C-065 (PR-28), C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066 (PR-22 to PR-25), C-023. S-003 goes first so the snapshot tests prove the refactor before the phases change. C-004 and C-016 are effort L (D-27, D-28). No separate SSH hardening action: that stays in the Enterprise item Hardening baselines. | Dennis (decision card) |
 | 2026-12-08 | D-54: A quiesced host whose rollback waits for confirmation stays closed until someone confirms or declines; the unquiesce then runs with `rolled_back` or `failed`. Writes made while it waits can never be lost to the rollback (C-004). | Dennis (decision card) |
 | 2026-11-22 | D-53: C-014 is built ahead of stage 6 and before C-004, which is not on `dev` yet. It records on the run whether the host was quiesced; the rule that a quiesced run relaxes the `stateful` default to automatic rollback lands with C-004. | Dennis (decision card) |

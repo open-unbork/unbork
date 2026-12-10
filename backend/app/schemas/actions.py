@@ -24,6 +24,8 @@ class ActionDefinitionOut(BaseModel):
     version: str
     estimated_duration: str
     destructive: bool
+    #: May run on a protected host (C-016).
+    allow_on_protected: bool = False
     supports_group: bool
     supports_host: bool
     #: Whether this action makes sense across the entire fleet. Drives
@@ -105,6 +107,15 @@ class ActionHostRunOut(BaseModel):
     #: Populated when ``status='pending'`` — human-readable string naming
     #: the in-flight op holding the host. NULL otherwise.
     pending_reason: str | None = None
+    #: What became of the snapshot after a failed run (C-004), and whether
+    #: a quiesced host was left closed awaiting confirmation.
+    rollback_state: str | None = None
+    unquiesce_owed: bool = False
+    #: What a rollback discarded (C-006): when it ran, when its snapshot was
+    #: taken, and the seconds between. NULL when the host was not rolled back.
+    rolled_back_at: datetime | None = None
+    snapshot_taken_at: datetime | None = None
+    rollback_discarded_seconds: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -172,6 +183,13 @@ class HostRunEntry(BaseModel):
     reason: str | None = None
     #: The run failed here and unbork restored the pre-run snapshot.
     rolled_back: bool = False
+    #: What became of the snapshot (C-004): ``awaiting_confirmation`` waits
+    #: for a person.
+    rollback_state: str | None = None
+    #: What that rollback discarded (C-006); NULL when there was none.
+    rolled_back_at: datetime | None = None
+    snapshot_taken_at: datetime | None = None
+    rollback_discarded_seconds: int | None = None
 
 
 class ActionRunOut(BaseModel):
@@ -219,5 +237,9 @@ class ActionRunOut(BaseModel):
     first_failure: RunHostFailure | None = None
     #: Filled in by the run detail endpoint, newest first.
     investigations: list[RunInvestigationRef] = []
+    #: Group members a new run leaves out because they are protected and the
+    #: action does not declare ``allow_on_protected`` (C-016). Only in the
+    #: response that creates the run.
+    skipped_protected: list[int] = []
 
     model_config = {"from_attributes": True}

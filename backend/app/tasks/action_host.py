@@ -199,6 +199,10 @@ class _RunCtx:
     hook_spec: "_RunSpec | None" = None
     hook_inventory_json: str | None = None
     hook_extra_vars: dict | None = None
+    #: What became of the snapshot (``app.actions.rollback_policy``), and
+    #: whether a quiesced host was left closed awaiting confirmation.
+    rollback_state: str | None = None
+    unquiesce_owed: bool = False
 
 
 @dataclass
@@ -250,25 +254,68 @@ class _RunSpec:
     quiesce_playbook_path: str | None = None
     unquiesce_playbook_path: str | None = None
     quiesce_timeout: int = 300
+    #: The host's rollback policy columns (C-004), read through
+    #: ``app.actions.rollback_policy``.
+    host_stateful: bool = False
+    host_rollback_mode: str | None = None
+    #: The host is protected (C-016); only an ``allow_on_protected`` action
+    #: gets this far, and its post-run hooks are skipped.
+    host_protected: bool = False
 
 
 @dataclass
 class _Envelope:
-    """Proxmox snapshot state for this run, or an empty one when there is none."""
+    """Snapshot state for this run, or an empty one when there is none.
+
+    ``provider`` and ``vm`` come from :func:`app.snapshots.provider_for`.
+    The Proxmox fields (``client``, ``pve_node``, ``vmid``, ``vm_type``) are
+    still filled for a Proxmox machine, and an envelope built from them
+    alone (as older tests do) is served by the Proxmox provider.
+    """
 
     client: Any = None
     pve_node: str | None = None
     vmid: int | None = None
     vm_type: str = "qemu"
     snapshot_name: str | None = None
+    provider: Any = None
+    vm: Any = None
+    include_ram: bool = False
+    #: Why the host's machine could not be resolved (a mapping whose
+    #: hypervisor is no longer configured), for the pre-check to report.
+    resolve_error: str | None = None
 
     @property
     def can_snapshot(self) -> bool:
+        if self.provider is not None and self.vm is not None:
+            return True
         return self.client is not None and self.pve_node is not None and self.vmid is not None
 
     @property
     def has_snapshot(self) -> bool:
-        return self.snapshot_name is not None and self.client is not None
+        return self.snapshot_name is not None and (
+            self.client is not None or (self.provider is not None and self.vm is not None)
+        )
+
+    def provider_and_vm(self, host_id: int) -> tuple[Any, Any]:
+        """The provider and machine, built from the Proxmox fields when unset."""
+        if self.provider is not None and self.vm is not None:
+            return self.provider, self.vm
+        from app.snapshots import proxmox as proxmox_snapshots  # noqa: PLC0415
+
+        vm = proxmox_snapshots.vm_ref(
+            host_id,
+            client=self.client,
+            pve_node=self.pve_node,
+            vmid=self.vmid,
+            vm_type=self.vm_type,
+        )
+        return proxmox_snapshots.PROXMOX, vm
+
+    def handle(self, host_id: int) -> Any:
+        """The handle of this run's snapshot."""
+        provider, vm = self.provider_and_vm(host_id)
+        return provider.handle_for(vm, self.snapshot_name, include_ram=self.include_ram)
 
 
 @dataclass
@@ -491,6 +538,44 @@ async def _claim_or_defer(ctx: _RunCtx) -> bool:
     return True
 
 
+def _spec_from(
+    run: Any, host: Any, ssh_key: Any, action: Any, master_key: bytes, private_key_text: str
+) -> _RunSpec:
+    """A run spec from the loaded rows. Shared with ``app.tasks.action_rollback``."""
+    return _RunSpec(
+        host_id=host.id,
+        host_ip=host.ip_address,
+        host_hostname=host.hostname,
+        host_port=host.ssh_port or 22,
+        ssh_user=ssh_key.ssh_user or "root",
+        private_key_text=private_key_text,
+        parameters=dict(run.parameters or {}),
+        playbook_path=action.playbook_path,
+        action_key=run.action_key,
+        destructive=action.destructive,
+        roles_paths=action.roles_paths,
+        verify_playbook_path=action.verify_playbook_path,
+        verify_timeout=action.verify_timeout_seconds,
+        quiesce_playbook_path=action.quiesce_playbook_path,
+        unquiesce_playbook_path=action.unquiesce_playbook_path,
+        quiesce_timeout=action.quiesce_timeout_seconds,
+        ai_verify_prompt=action.ai_verify_prompt,
+        ai_verify_fail_closed=action.ai_verify_fail_closed,
+        playbook_timeout=action.playbook_timeout_seconds,
+        metrics_backend=action.metrics_backend,
+        snapshot_enabled=bool(run.snapshot_enabled),
+        verify_enabled=bool(run.verify_enabled),
+        auto_rollback=bool(run.auto_rollback),
+        post_run_sync=action.post_run_sync,
+        post_run_register=dict(action.post_run_register),
+        triggered_by_user_id=run.triggered_by_user_id,
+        master_key=master_key,
+        host_stateful=bool(host.stateful),
+        host_rollback_mode=host.rollback_mode,
+        host_protected=bool(host.protected),
+    )
+
+
 async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
     """Load run + host + key + action in one session, or end the run.
 
@@ -564,6 +649,18 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
             _publish_status(ctx, "failed")
             return None
 
+        if host.protected and not action.allow_on_protected:
+            # C-016 backstop: the API refused this host, so it was
+            # protected after the run was queued.
+            from app.sync.protection import ACTION_REFUSED_DETAIL  # noqa: PLC0415
+
+            hr.status = "failed"
+            hr.error_message = ACTION_REFUSED_DETAIL
+            hr.finished_at = datetime.now(UTC)
+            await db.commit()
+            _publish_status(ctx, "failed")
+            return None
+
         # Already flipped to ``running`` under the advisory lock in the claim
         # block above. Re-check rather than re-write: a cancel landing between
         # the two sessions is the one thing that can legitimately have moved
@@ -577,35 +674,7 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
             )
             return None
 
-        return _RunSpec(
-            host_id=host.id,
-            host_ip=host.ip_address,
-            host_hostname=host.hostname,
-            host_port=host.ssh_port or 22,
-            ssh_user=ssh_key.ssh_user or "root",
-            private_key_text=private_key_text,
-            parameters=dict(run.parameters or {}),
-            playbook_path=action.playbook_path,
-            action_key=run.action_key,
-            destructive=action.destructive,
-            roles_paths=action.roles_paths,
-            verify_playbook_path=action.verify_playbook_path,
-            verify_timeout=action.verify_timeout_seconds,
-            quiesce_playbook_path=action.quiesce_playbook_path,
-            unquiesce_playbook_path=action.unquiesce_playbook_path,
-            quiesce_timeout=action.quiesce_timeout_seconds,
-            ai_verify_prompt=action.ai_verify_prompt,
-            ai_verify_fail_closed=action.ai_verify_fail_closed,
-            playbook_timeout=action.playbook_timeout_seconds,
-            metrics_backend=action.metrics_backend,
-            snapshot_enabled=bool(run.snapshot_enabled),
-            verify_enabled=bool(run.verify_enabled),
-            auto_rollback=bool(run.auto_rollback),
-            post_run_sync=action.post_run_sync,
-            post_run_register=dict(action.post_run_register),
-            triggered_by_user_id=run.triggered_by_user_id,
-            master_key=master_key,
-        )
+        return _spec_from(run, host, ssh_key, action, master_key, private_key_text)
 
 
 async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
@@ -622,47 +691,31 @@ async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
     * ``auto_rollback=False``     → skip Phase E (snapshot left in place on
       failure instead of reverted).
     """
-    from sqlalchemy import select
-
-    from app.crypto import decrypt_ssh_key
     from app.db import task_session
+    from app.snapshots import SnapshotError, provider_for
 
     env = _Envelope()
     if not (spec.destructive and spec.snapshot_enabled):
         return env
 
     try:
-        from app.proxmox.client import ProxmoxClient  # noqa: PLC0415
-        from app.proxmox.models import ProxmoxNode  # noqa: PLC0415
-        from app.proxmox.vm_mapping import VMMapping  # noqa: PLC0415
-
         async with task_session() as db:
-            vm_mapping = (
-                await db.execute(select(VMMapping).where(VMMapping.host_id == spec.host_id))
-            ).scalar_one_or_none()
-            if vm_mapping is not None:
-                env.pve_node = vm_mapping.pve_node_name
-                env.vmid = vm_mapping.vmid
-                env.vm_type = vm_mapping.vm_type
-                proxmox_node = (
-                    await db.execute(
-                        select(ProxmoxNode).where(ProxmoxNode.id == vm_mapping.proxmox_node_id)
-                    )
-                ).scalar_one()
-                token_secret = decrypt_ssh_key(proxmox_node.encrypted_token_secret, spec.master_key)
-                env.client = ProxmoxClient(
-                    api_url=proxmox_node.api_url,
-                    token_id=proxmox_node.token_id,
-                    token_secret=token_secret,
-                    verify_ssl=proxmox_node.verify_ssl,
-                    ca_cert_pem=proxmox_node.ca_cert_pem,
-                )
-    except ImportError:
-        logger.debug(
-            "action_host: proxmox modules not available; "
-            "snapshot steps will be skipped for action_run %d",
-            ctx.action_run_id,
-        )
+            found = await provider_for(db, spec.host_id)
+    except SnapshotError as exc:
+        env.resolve_error = str(exc)
+        return env
+    if found is None:
+        return env
+    env.provider, env.vm = found
+    from app.snapshots.precheck import include_memory  # noqa: PLC0415
+
+    env.include_ram = include_memory()
+    if env.vm.kind == "proxmox":
+        # Kept for the log lines, the quiesce decision and older tests.
+        env.client = env.vm.ref["client"]
+        env.pve_node = env.vm.ref["pve_node"]
+        env.vmid = env.vm.ref["vmid"]
+        env.vm_type = env.vm.ref["vm_type"]
     return env
 
 
@@ -679,6 +732,14 @@ def _write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
         if not private_key_text.endswith("\n"):
             fh.write("\n")
     os.chmod(ssh_key_path, 0o600)
+
+
+def _key_tempfile(prefix: str) -> str:
+    """An empty file for a private key, on tmpfs when there is one."""
+    key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
+    fd, path = tempfile.mkstemp(dir=key_dir, prefix=prefix, suffix=".key")
+    os.close(fd)
+    return path
 
 
 async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool:
@@ -709,6 +770,46 @@ async def _preflight_ok(ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str) -> bool
         return False
     _log_step(ctx, "[preflight] host reachable")
     return True
+
+
+async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
+    """Refuse a destructive run on a host that cannot be snapshotted (C-005).
+
+    Asked only when the run will snapshot (destructive, snapshots on, not a
+    dry run), after preflight and before the quiesce and Phase A, so a
+    refusal costs nothing. With ``actions.unsnapshottable_host=warn`` the
+    reasons are logged and the run goes on as it did before the check.
+    Returns False when the run was refused and has ended.
+    """
+    from app.snapshots import precheck  # noqa: PLC0415
+
+    if env.resolve_error is not None:
+        result = precheck.PrecheckResult(ok=False, reasons=(env.resolve_error,))
+    elif env.can_snapshot:
+        result = await precheck.check_vm(*env.provider_and_vm(spec.host_id))
+    else:
+        result = await precheck.check_vm(None, None)
+    if result.ok:
+        for note in result.notes:
+            _log_step(ctx, f"[snapshot] note: {note}")
+        return True
+    if precheck.unsnapshottable_policy() == precheck.WARN:
+        _log_step(
+            ctx,
+            f"[snapshot] not possible: {result.describe()} "
+            "(actions.unsnapshottable_host=warn: running without a rollback point)",
+        )
+        if env.can_snapshot and env.resolve_error is None:
+            # A mapped VM the check refused: the attempt in Phase A decides,
+            # as it did before the check.
+            return True
+        env.provider = env.vm = env.client = None
+        return True
+    _log_step(ctx, f"[snapshot] not possible: {result.describe()}")
+    await _finish_early(
+        ctx, "failed", error=precheck.refusal(spec.host_hostname, result), include_output=True
+    )
+    return False
 
 
 async def _build_inventory(
@@ -791,9 +892,9 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
                 "[snapshot] skipped — snapshot_enabled=false (no rollback available on failure)",
             )
         elif spec.destructive:
-            # Destructive action but no Proxmox VM mapping — snapshot-wrap is
-            # skipped. Surface this in the log so users know no rollback is
-            # possible for this run.
+            # Only reached with actions.unsnapshottable_host=warn: the
+            # pre-check refuses this host otherwise. Surface it in the log so
+            # users know no rollback is possible for this run.
             _log_step(
                 ctx,
                 "[snapshot] skipped — host has no Proxmox VM mapping "
@@ -801,23 +902,23 @@ async def _phase_a_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> boo
             )
         return True
 
-    from app.workflows.steps.snapshot import (  # noqa: PLC0415
-        create_snapshot,
-        snapshot_lock_wait_seconds,
-    )
+    from app.workflows.steps.snapshot import snapshot_lock_wait_seconds  # noqa: PLC0415
 
+    provider, vm = env.provider_and_vm(spec.host_id)
     try:
-        env.snapshot_name = await create_snapshot(
-            env.client,
-            env.pve_node,
-            env.vmid,
-            ctx.action_run_id,
-            env.vm_type,
-            spec.action_key,
+        handle = await provider.create(
+            vm,
+            label=spec.action_key,
+            run_id=ctx.action_run_id,
+            name_prefix="unbork",
+            include_ram=env.include_ram,
             lock_wait_seconds=snapshot_lock_wait_seconds(),
-            on_lock_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
+            on_wait=lambda msg: _log_step(ctx, f"[snapshot] {msg}"),
         )
-        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {env.pve_node}/{env.vmid}")
+        env.snapshot_name = handle.name
+        env.include_ram = handle.include_ram
+        with_memory = " (with memory)" if handle.include_ram else ""
+        _log_step(ctx, f"[snapshot] created {env.snapshot_name} on {vm.label}{with_memory}")
         async with task_session() as db:
             hr = (
                 await db.execute(select(ActionHostRun).where(ActionHostRun.id == ctx.host_run_id))
@@ -1261,10 +1362,35 @@ async def _verify_with_builtin_checks(
 
 
 async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, success: bool) -> bool:
-    """Roll the snapshot back on failure. Returns whether the VM was reverted."""
+    """Roll the snapshot back on failure. Returns whether the VM was reverted.
+
+    Honours the host's rollback mode (C-004): only ``auto`` reverts here.
+    """
+    from app.actions import rollback_policy as rp  # noqa: PLC0415
+
     if not success and env.has_snapshot and spec.auto_rollback:
-        return await _rollback(ctx, spec, env)
+        policy = rp.rollback_policy(
+            spec.host_stateful, spec.host_rollback_mode, quiesced=ctx.quiesced
+        )
+        if policy.source == "quiesced":
+            _log_step(
+                ctx,
+                f"[rollback] {spec.host_hostname} is stateful; the run quiesced it, so "
+                "nothing written in the window is lost: rolling back automatically",
+            )
+        if not policy.automatic:
+            first, advice = rp.not_run_lines(spec.host_hostname, policy, env.snapshot_name)
+            _log_step(ctx, first)
+            _log_step(ctx, advice)
+            ctx.rollback_state = (
+                rp.AWAITING_CONFIRMATION if policy.mode.value == "confirm" else rp.KEPT
+            )
+            return False
+        rolled_back = await _rollback(ctx, spec, env)
+        ctx.rollback_state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
+        return rolled_back
     if not success and env.snapshot_name is not None and not spec.auto_rollback:
+        ctx.rollback_state = rp.KEPT
         # Snapshot present but auto_rollback=False — leave it in place so the
         # operator can inspect/revert manually. Logged so the run output
         # reflects the choice rather than silently keeping it.
@@ -1274,6 +1400,29 @@ async def _phase_e_rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, suc
             f"(snapshot {env.snapshot_name} retained for manual recovery)",
         )
     return False
+
+
+def _stays_closed(ctx: _RunCtx) -> bool:
+    """A quiesced host whose rollback waits for confirmation stays closed (D-54)."""
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION  # noqa: PLC0415
+
+    return ctx.quiesced and not ctx.unquiesce_done and ctx.rollback_state == AWAITING_CONFIRMATION
+
+
+def _with_rollback_note(
+    error_msg: str | None, ctx: _RunCtx, spec: _RunSpec, env: _Envelope
+) -> str | None:
+    """Append what happened to the snapshot when the host was not reverted."""
+    from app.actions import rollback_policy as rp  # noqa: PLC0415
+
+    if ctx.rollback_state not in (rp.AWAITING_CONFIRMATION, rp.KEPT) or not env.snapshot_name:
+        return error_msg
+    if not spec.auto_rollback:
+        return error_msg
+    policy = rp.rollback_policy(spec.host_stateful, spec.host_rollback_mode, quiesced=ctx.quiesced)
+    note = rp.not_run_lines(spec.host_hostname, policy, env.snapshot_name)[1]
+    note = note.removeprefix("[rollback] ")
+    return f"{error_msg}. {note}" if error_msg else note
 
 
 async def _phase_f_cleanup(
@@ -1304,32 +1453,48 @@ async def _phase_ef_rollback_or_cleanup(
     await _phase_f_cleanup(ctx, spec, env, success=success, rolled_back=rolled_back)
 
 
-async def _rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
-    """Revert the VM to the run's snapshot. Returns whether it succeeded."""
+async def _rollback(
+    ctx: _RunCtx,
+    spec: _RunSpec,
+    env: _Envelope,
+    *,
+    trigger: str = "automatic",
+    user_id: int | None = None,
+) -> bool:
+    """Revert the VM to the run's snapshot. Returns whether it succeeded.
+
+    Either way, says what the rollback discarded in the output and the
+    audit log (C-006). *trigger* is ``automatic`` (the run's own Phase E)
+    or ``confirmed`` (a person confirmed it, with *user_id*); an automatic
+    rollback is recorded against the user who started the run.
+    """
     from sqlalchemy import select
 
+    from app.actions import rollback_record
     from app.db import task_session
     from app.models.host import Host
-    from app.workflows.steps.rollback import rollback_to_snapshot  # noqa: PLC0415
+    from app.snapshots.recover import rollback_and_recover  # noqa: PLC0415
 
     _log_step(ctx, f"[rollback] restoring {env.snapshot_name}")
+    handle = env.handle(spec.host_id)
+    started = datetime.now(UTC)
+    succeeded = False
+    error: str | None = None
     try:
+        provider, _vm = env.provider_and_vm(spec.host_id)
         async with task_session() as db:
             host = (await db.execute(select(Host).where(Host.id == spec.host_id))).scalar_one()
-            rb = await rollback_to_snapshot(
-                env.client,
-                env.pve_node,
-                env.vmid,
-                env.snapshot_name,
-                host,
-                ctx.ssh_key_path,
-                db,
-                vm_type=env.vm_type,
+            rb = await rollback_and_recover(
+                provider,
+                handle,
+                host=host,
+                ssh_key_path=ctx.ssh_key_path,
+                db=db,
             )
             await db.commit()
         _log_step(ctx, f"[rollback] success={rb.get('success')} {rb.get('error', '')}".strip())
-        # The snapshot is deleted by _phase_f_cleanup, after the unquiesce.
-        return bool(rb.get("success"))
+        succeeded = bool(rb.get("success"))
+        error = rb.get("error") or None
     except Exception as exc:
         logger.exception(
             "action_host: rollback failed for action_run %d host %d: %s",
@@ -1338,7 +1503,37 @@ async def _rollback(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) -> bool:
             exc,
         )
         _log_step(ctx, f"[rollback] ERROR: {exc}")
-        return False
+        error = str(exc)
+    record = rollback_record.build_record(
+        host_id=spec.host_id,
+        hostname=spec.host_hostname,
+        snapshot_name=env.snapshot_name or "",
+        handle=handle,
+        rolled_back_at=started,
+        memory_restored=env.include_ram,
+        trigger="confirmed" if trigger == "confirmed" else "automatic",
+        succeeded=succeeded,
+        error=error,
+    )
+    for line in rollback_record.summary_lines(record):
+        _log_step(ctx, line)
+    try:
+        async with task_session() as db:
+            await rollback_record.record_rollback(
+                db,
+                record,
+                action_run_id=ctx.action_run_id,
+                host_run_id=ctx.host_run_id,
+                action_key=spec.action_key,
+                user_id=user_id if trigger == "confirmed" else spec.triggered_by_user_id,
+            )
+            await db.commit()
+    except Exception:
+        logger.exception(
+            "action_host: could not record the rollback of host run %d", ctx.host_run_id
+        )
+    # The snapshot is deleted by _phase_f_cleanup, after the unquiesce.
+    return succeeded
 
 
 async def _delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:
@@ -1347,12 +1542,9 @@ async def _delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note
     The action already reached its outcome; an orphan snapshot is cosmetic
     and will be reaped by the periodic cleanup task.
     """
-    from app.workflows.steps.cleanup import delete_snapshot  # noqa: PLC0415
-
     try:
-        await delete_snapshot(
-            env.client, env.pve_node, env.vmid, env.snapshot_name, vm_type=env.vm_type
-        )
+        provider, _vm = env.provider_and_vm(spec.host_id)
+        await provider.delete(env.handle(spec.host_id))
         _log_step(ctx, f"[cleanup] snapshot {env.snapshot_name} {note}")
     except Exception as exc:
         logger.warning(
@@ -1384,6 +1576,13 @@ async def _phase_g_persist(
     from app.db import task_session
     from app.models.action_run import ActionHostRun
 
+    if (
+        success
+        and not dry_run
+        and spec.host_protected
+        and (spec.post_run_sync or spec.post_run_register)
+    ):
+        _log_step(ctx, "[post-run] skipped: host is protected")
     final_output = "\n".join(ctx.step_log)
     async with task_session() as db:
         hr = (
@@ -1395,6 +1594,8 @@ async def _phase_g_persist(
         hr.output = final_output
         if not success and error_msg is not None:
             hr.error_message = error_msg
+        hr.rollback_state = ctx.rollback_state
+        hr.unquiesce_owed = ctx.unquiesce_owed
         final_status = hr.status
         await db.commit()
 
@@ -1685,12 +1886,16 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         # FileNotFoundError before the try was entered: private_data_dir
         # leaked, the ActionHostRun stayed "queued" forever, and dispatch-next
         # never fired — wedging that host's queue.
-        key_dir = "/dev/shm" if Path("/dev/shm").is_dir() else None
-        fd, ssh_key_path = tempfile.mkstemp(dir=key_dir, prefix="unbork-action-", suffix=".key")
-        os.close(fd)
+        ssh_key_path = _key_tempfile("unbork-action-")
         ctx.ssh_key_path = ssh_key_path
 
         if await _cancelled_before_start(ctx):
+            return
+        # A host that kept this run waiting may have kept it past what the
+        # run gate allowed: ask again, before the host's lock (C-066).
+        from app.tasks.run_gate_points import gate_waited_host_run  # noqa: PLC0415
+
+        if not await gate_waited_host_run(ctx.action_run_id, ctx.host_run_id):
             return
         if not await _claim_or_defer(ctx):
             return
@@ -1714,6 +1919,14 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         timeout = effective_playbook_timeout(spec.playbook_timeout)
 
         _publish_status(ctx, "running", host_id=spec.host_id)
+
+        if (
+            spec.destructive
+            and spec.snapshot_enabled
+            and not dry_run
+            and not await _snapshot_precheck_ok(ctx, spec, env)
+        ):
+            return
 
         if _should_quiesce(spec, env, dry_run=dry_run):
             quiesce_error = _phase_q_quiesce(
@@ -1778,6 +1991,17 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
             outcome = "rolled_back"
         else:
             outcome = "failed"
+        if not success and ctx.rollback_state is not None:
+            error_msg = _with_rollback_note(error_msg, ctx, spec, env)
+        if _stays_closed(ctx):
+            # D-54: writes made while the rollback waits would be lost to
+            # it, so the host stays closed until someone confirms or
+            # declines; that reopens it.
+            ctx.unquiesce_done = True
+            ctx.unquiesce_owed = True
+            _log_step(
+                ctx, "[quiesce] host stays closed until the rollback is confirmed or declined"
+            )
         unquiesced, unquiesce_error = await _unquiesce_if_needed(ctx, outcome=outcome)
         if not unquiesced:
             if success:

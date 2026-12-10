@@ -245,6 +245,7 @@ class ProxmoxClient:
         description: str = "",
         *,
         vm_type: str = "qemu",
+        vmstate: bool = False,
     ) -> str:
         """Create a VM/container snapshot and return the task UPID.
 
@@ -254,14 +255,19 @@ class ProxmoxClient:
             name: Snapshot name.
             description: Optional human-readable description.
             vm_type: ``"qemu"`` for VMs, ``"lxc"`` for containers.
+            vmstate: Save the VM's memory too (``qemu`` only; a container
+                has no memory snapshot and the flag is not sent for one).
 
         POST /api2/json/nodes/{pve_node}/{vm_type}/{vmid}/snapshot
         """
         guest = "lxc" if vm_type == "lxc" else "qemu"
+        body: dict[str, Any] = {"snapname": name, "description": description}
+        if vmstate and guest == "qemu":
+            body["vmstate"] = 1
         return await self._request(
             "POST",
             f"/api2/json/nodes/{pve_node}/{guest}/{vmid}/snapshot",
-            json={"snapname": name, "description": description},
+            json=body,
         )
 
     async def delete_snapshot(

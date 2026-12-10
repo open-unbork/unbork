@@ -49,6 +49,8 @@ PUBLIC = {
     ("GET", "/api/auth/providers"),  # the login page, before sign-in
     ("POST", "/api/auth/register"),  # first account only
     ("POST", "/api/auth/jwt/login"),
+    ("POST", "/api/auth/forgot-password"),  # before sign-in; same 202 for any address
+    ("POST", "/api/auth/reset-password"),  # before sign-in; needs the emailed token
     ("POST", "/api/auth/jwt/logout"),  # any session may end itself
     ("GET", "/api/auth/csrf-token"),  # any session
     ("GET", "/api/users/me"),  # any session, incl. one that must change password

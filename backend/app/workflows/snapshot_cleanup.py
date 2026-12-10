@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.actions.rollback_policy import HELD_STATES
 from app.crypto.encryption import decrypt_ssh_key
 from app.crypto.key_management import get_master_key
 from app.models.action_run import ActionHostRun, ActionRun
@@ -98,9 +99,12 @@ async def find_orphaned_snapshots(
     now = datetime.now(tz=UTC)
 
     # Snapshots held by active host-runs (do not delete).
+    # A snapshot whose rollback waits for confirmation, or is being
+    # restored, is held too (C-004), whatever its age.
     active_result = await db.execute(
         select(ActionHostRun.snapshot_name).where(
-            ActionHostRun.status.in_(_ACTIVE_STATUSES),
+            ActionHostRun.status.in_(_ACTIVE_STATUSES)
+            | ActionHostRun.rollback_state.in_(HELD_STATES),
             ActionHostRun.snapshot_name.isnot(None),
         )
     )

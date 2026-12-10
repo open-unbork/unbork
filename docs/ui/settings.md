@@ -14,7 +14,10 @@ Settings has five sections, each a tab with its own URL
 | **System** | Logging and retention, the [Prometheus export](../metrics-export.md) and [About](#about). |
 
 The settings in the sections below are stored in the database and take
-effect immediately — no config file edit or restart.
+effect without a config file edit or restart. Each process keeps a value
+for up to 60 seconds, so a run started within a minute of a change may
+still use the old value: after switching, for example, memory snapshots
+on before an important run, wait a minute before starting it.
 
 > **Note:** Infrastructure settings (database URL, TLS, secrets, rate
 > limits, discovery's largest scan range, terminal session caps) are set in
@@ -83,6 +86,8 @@ Two of them cover what comes *in* to unbork:
 
 | Setting | Key | Default | Range | Description |
 |---------|-----|---------|-------|-------------|
+| Hosts that cannot be snapshotted | `actions.unsnapshottable_host` | `warn` | `warn` / `refuse` | What a destructive run with snapshots on does with a host that cannot be snapshotted (no VM mapping, storage that cannot snapshot, too little free space, a hypervisor that does not answer). `warn` logs the reasons and runs it without a rollback point, as before this setting existed; `refuse` fails that host before its playbook starts. See [Hosts that cannot be snapshotted](actions.md#hosts-that-cannot-be-snapshotted). |
+| Run gate timeout | `run_gate.gate_timeout_seconds` | `10` | 1 – 300 sec | How long an installed extension's run gate (such as maintenance windows) may take to answer before the run it was asked about is refused with "run gate timed out". The gate is asked outside the host's lock, so a slow gate holds up only the run it was asked about. No effect without such an extension. |
 | Preflight reachability check | `actions.preflight_enabled` | `1` (on) | `0` / `1` | When enabled, every per-host action run first performs a bounded SSH liveness probe. A genuinely unreachable host fails in ~25 s with a clear `host unreachable (preflight)` error instead of tying up a worker for the full playbook timeout. Set to `0` to disable if the probe is too aggressive for flaky hosts. |
 
 ### Scheduling
@@ -96,6 +101,9 @@ Two of them cover what comes *in* to unbork:
 | Setting | Key | Default | Range | Description |
 |---------|-----|---------|-------|-------------|
 | Snapshot Max Age | `workflow.snapshot_max_age_hours` | `24` | 1 – 168 hours | A pre-run snapshot that is still on its VM after its action run (a failed host whose snapshot was kept, or a delete that failed) is removed by the hourly cleanup once it is this many hours old. A successful run deletes its own snapshot straight away. |
+| Snapshot Memory | `workflow.snapshot_include_memory` | `0` (off) | `0` / `1` | When on, the snapshot taken before a destructive run also saves the VM's memory, so a rollback returns a running machine with its processes intact. It takes as long as writing the memory to storage, needs that much free space on the state storage, and pauses the VM briefly. A container, a stopped VM, a VM with PCI passthrough or one without enough state storage gets a disk-only snapshot, and the run log says why. See [Keeping the VM's memory in the snapshot](actions.md#keeping-the-vms-memory-in-the-snapshot). |
+| Memory Snapshot Wait | `workflow.snapshot_memory_timeout_minutes` | `15` | 1 – 120 minutes | How long a snapshot that includes memory may take before the host fails. A disk-only snapshot keeps its 2-minute wait. |
+| Snapshot Free Space | `workflow.snapshot_min_free_gb` | `2` | 0 – 10240 GB | Before a destructive run with snapshots on, each VM disk's storage must have at least this much free space, or the host is refused before anything runs on it (see [Hosts that cannot be snapshotted](actions.md#hosts-that-cannot-be-snapshotted)). Thin storage gives no estimate of a snapshot's size, so this is a floor, not a guarantee. `0` turns the space check off. |
 | Locked VM Wait | `workflow.snapshot_lock_wait_minutes` | `30` | 0 – 240 minutes | How long the pre-run snapshot of a destructive action keeps retrying (every 30 seconds) while Proxmox reports the VM as locked, usually by a running backup. Each wait is logged in the run output; if the lock is still held after this long, that host fails before anything runs on it. `0` fails on the first lock. The wait is added to the action's time budget. |
 
 ### Alert intake
@@ -298,6 +306,31 @@ Two actions sit in the head:
   snapshot a failed run kept for you stays at least that long. AI
   sessions' `unbork-ai-` snapshots are left to their own retention
   setting by both.
+
+### API token privileges
+
+The token a node is added with needs these Proxmox privileges, on `/` or
+on every VM and storage unbork works with:
+
+| Privilege | What unbork does with it |
+|---|---|
+| `VM.Audit` | Reads a VM's configuration and status. |
+| `VM.GuestAgent.Audit` | Asks the guest agent for a VM's addresses, which is how **Discover VM mappings** finds the VM behind a host. |
+| `VM.Snapshot` | Takes and deletes the snapshot before a destructive action or an assistant change. |
+| `VM.Snapshot.Rollback` | Rolls a VM back to that snapshot. |
+| `VM.PowerMgmt` | Starts a VM that a rollback left stopped. |
+| `Datastore.Audit` | Reads the storage behind a VM's disks: whether it can snapshot, and how much space is free. |
+
+The built-in roles `PVEVMAdmin` and `PVEDatastoreUser` cover them all:
+
+```bash
+pveum acl modify / --tokens 'root@pam!unbork' --roles PVEVMAdmin,PVEDatastoreUser
+```
+
+Without `Datastore.Audit` Proxmox lists no storage, so the check before a
+destructive run cannot judge whether the storage can snapshot or has
+enough room. It lets the run go on and says so in the run log:
+`[snapshot] note: storage … not checked`.
 
 ### TLS verification
 

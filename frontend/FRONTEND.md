@@ -187,7 +187,7 @@ app/layout.tsx              — Fonts, Providers (theme, query client, auth, toa
 
 ### AppShell Pattern
 
-`components/app-shell.tsx` checks the current pathname. Auth routes (`/login`, `/register`) render children bare. Everything else renders the rail, the current zone's pane and a content column. Account things — email, change password, About, log out — live behind the avatar at the foot of the rail (`components/shell/account-menu.tsx`), where they cannot be mistaken for navigation.
+`components/app-shell.tsx` checks the current pathname. Auth routes (`lib/auth-pages.ts`: `/login`, `/register`, `/forgot-password`, `/reset-password`) render children bare. Everything else renders the rail, the current zone's pane and a content column. Account things — email, change password, About, log out — live behind the avatar at the foot of the rail (`components/shell/account-menu.tsx`), where they cannot be mistaken for navigation.
 
 ### The unbork kit (`components/ld`)
 

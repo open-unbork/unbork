@@ -47,6 +47,11 @@ QUEUED_ORPHAN_THRESHOLD_SECONDS = 3600
 
 _TERMINAL_HOST_STATUSES = ("succeeded", "failed", "skipped", "cancelled")
 
+#: A confirmed rollback reverts the VM, waits for SSH and may run the
+#: unquiesce playbook. Two hours is far past any of that on a live worker;
+#: past it the task is gone and the host is held busy for nothing.
+ROLLBACK_DEADLINE_SECONDS = 7200
+
 
 def _aware(dt: datetime | None) -> datetime | None:
     if dt is not None and dt.tzinfo is None:
@@ -117,6 +122,53 @@ async def _sweep_stale_host_runs(now: datetime) -> tuple[list[int], list[int]]:
         if host_id is not None:
             dispatched += await _release_hosts([host_id], exclude_action_run_id=parent_run_id)
 
+    return swept, dispatched
+
+
+async def _sweep_stale_rollbacks(now: datetime) -> tuple[list[int], list[int]]:
+    """Pass 1b: end confirmed rollbacks whose task never finished.
+
+    ``rolling_back`` holds the host (``check_host_busy``) and only the
+    rollback task's ``finally`` moves it on. A worker killed mid-rollback,
+    or a message the broker lost, left the host busy for good, with every
+    later op on it ``pending``. A row with no start time (confirmed before
+    0067) counts from its host run's end.
+    """
+    from sqlalchemy import func
+
+    from app.actions.rollback_policy import ROLLBACK_FAILED, ROLLING_BACK
+    from app.models.action_run import ActionHostRun
+
+    cutoff = now - timedelta(seconds=ROLLBACK_DEADLINE_SECONDS)
+    swept: list[int] = []
+    dispatched: list[int] = []
+    async with task_session() as db:
+        rows = (
+            await db.execute(
+                update(ActionHostRun)
+                .where(
+                    ActionHostRun.rollback_state == ROLLING_BACK,
+                    func.coalesce(ActionHostRun.rollback_started_at, ActionHostRun.finished_at)
+                    < cutoff,
+                )
+                .values(
+                    rollback_state=ROLLBACK_FAILED,
+                    output=func.concat(
+                        func.coalesce(ActionHostRun.output, ""),
+                        "\n[rollback] ERROR: the rollback did not finish within "
+                        f"{ROLLBACK_DEADLINE_SECONDS}s; its worker is presumed dead. "
+                        "Check the VM before using it; swept by action_sweeper.",
+                    ),
+                )
+                .returning(ActionHostRun.id, ActionHostRun.host_id)
+                .execution_options(synchronize_session=False)
+            )
+        ).all()
+        await db.commit()
+    for host_run_id, host_id in rows:
+        swept.append(host_run_id)
+        if host_id is not None:
+            dispatched += await _release_hosts([host_id], exclude_action_run_id=None)
     return swept, dispatched
 
 
@@ -274,6 +326,14 @@ async def _sweep_stale_runs(now: datetime) -> tuple[list[int], list[int], list[i
         if held:
             dispatched += await _release_hosts(held, exclude_action_run_id=run_id)
 
+    # After every release, so a notification never holds a host (BUG-117).
+    if finalised or failed:
+        from app.notifications.service import notify_if_run_failed  # noqa: PLC0415
+
+        async with task_session() as db:
+            for run_id in (*finalised, *failed):
+                await notify_if_run_failed(db, run_id)
+
     return finalised, failed, resumed, dispatched
 
 
@@ -377,6 +437,9 @@ async def _sweep_stale_action_runs_async() -> dict:
     now = datetime.now(UTC)
 
     host_runs_swept, dispatched = await _sweep_stale_host_runs(now)
+    rollbacks_swept, rollback_dispatched = await _sweep_stale_rollbacks(now)
+    host_runs_swept += rollbacks_swept
+    dispatched += rollback_dispatched
     runs_finalised, runs_failed, runs_resumed, released = await _sweep_stale_runs(now)
     dispatched += released
 

@@ -15,6 +15,7 @@ from app.models.host import Host
 from app.models.ssh_key import SSHKey
 from app.models.sync_job import SyncJob
 from app.models.user import User
+from app.sync.protection import refuse_protected_host
 
 router = APIRouter(prefix="/hosts-mgmt", tags=["hosts-sync"])
 
@@ -77,6 +78,7 @@ async def trigger_hosts_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     """Trigger /etc/hosts sync for a single host."""
     # Check host exists

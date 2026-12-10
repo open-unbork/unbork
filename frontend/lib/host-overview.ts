@@ -28,14 +28,16 @@ export const HOST_FINISHED = new Set(["succeeded", "failed", "cancelled", "skipp
 
 /** The colour of one host-run square: a rollback is its own colour, since
  *  the host ended where it started. */
-export function hostRunTone(r: Pick<HostRunEntry, "status" | "rolled_back">): Tone {
+export function hostRunTone(r: Pick<HostRunEntry, "status" | "rolled_back" | "rollback_state">): Tone {
   if (r.status === "succeeded") return "ok"
+  if (r.status === "failed" && r.rollback_state === "awaiting_confirmation") return "warn"
   if (r.status === "failed") return r.rolled_back ? "hold" : "danger"
   if (r.status === "cancelled" || r.status === "skipped") return "idle"
   return "sync"
 }
 
-export function hostRunWord(r: Pick<HostRunEntry, "status" | "rolled_back">): string {
+export function hostRunWord(r: Pick<HostRunEntry, "status" | "rolled_back" | "rollback_state">): string {
+  if (r.status === "failed" && r.rollback_state === "awaiting_confirmation") return "awaiting rollback confirmation"
   if (r.status === "failed" && r.rolled_back) return "rolled back"
   if (r.status === "succeeded") return "ok"
   return r.status
@@ -119,7 +121,10 @@ export function hostRunToItem(r: HostRunEntry, hostId: number, schedule: Schedul
     kind,
     status,
     title: r.target_kind === "host" ? name : `${name} via ${r.target_label}`,
-    detail: r.status === "failed" ? `${r.rolled_back ? "rolled back to the snapshot · " : ""}${hostRunReason(r)}` : "",
+    detail:
+      r.status === "failed"
+        ? `${r.rollback_state === "awaiting_confirmation" ? "awaiting rollback confirmation · " : r.rolled_back ? "rolled back to the snapshot · " : ""}${hostRunReason(r)}`
+        : "",
     who: r.scheduled_action_id ? "schedule" : r.alert_event_id ? "alert" : r.triggered_by_user_id ? "user" : "system",
     href: `/hosts/${hostId}/actions/runs/${r.action_run_id}`,
     hostId,

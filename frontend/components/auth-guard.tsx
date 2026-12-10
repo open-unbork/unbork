@@ -3,13 +3,12 @@
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
-
-const PUBLIC_PATHS = ['/login', '/register']
+import { isAuthPage } from '@/lib/auth-pages'
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, loading } = useAuth()
-  const isPublic = PUBLIC_PATHS.some(p => pathname.startsWith(p))
+  const isPublic = isAuthPage(pathname)
 
   useEffect(() => {
     if (loading) return

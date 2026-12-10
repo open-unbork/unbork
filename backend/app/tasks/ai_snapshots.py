@@ -61,10 +61,7 @@ async def _prune_ai_snapshots() -> dict:
     from app.ai.snapshots import SnapshotFailed, resolve_target  # noqa: PLC0415
     from app.db import task_session  # noqa: PLC0415
     from app.settings_service import get_setting_typed  # noqa: PLC0415
-    from app.workflows.steps.cleanup import (  # noqa: PLC0415
-        delete_snapshot,
-        is_missing_snapshot_error,
-    )
+    from app.workflows.steps.cleanup import is_missing_snapshot_error  # noqa: PLC0415
 
     deleted = 0
     failed = 0
@@ -117,23 +114,18 @@ async def _prune_ai_snapshots() -> dict:
                 call.snapshot_pruned_at = datetime.now(UTC)
                 continue
 
+            provider, vm = target.provider_and_vm(call.target_host_id)
             try:
-                await delete_snapshot(
-                    target.client,
-                    target.pve_node,
-                    target.vmid,
-                    call.snapshot_name,
-                    vm_type=target.vm_type,
-                )
+                await provider.delete(provider.handle_for(vm, call.snapshot_name))
             except Exception as exc:
                 if is_missing_snapshot_error(exc):
                     # Already removed, by hand or by a rollback that had to
                     # clear it out of the way. Marked, or the sweep would
                     # try it and log it every day for ever (BUG-170).
                     logger.info(
-                        "ai_snapshots: %r on vmid %s is already gone; marking it pruned",
+                        "ai_snapshots: %r on %s is already gone; marking it pruned",
                         call.snapshot_name,
-                        target.vmid,
+                        vm.label,
                     )
                     call.snapshot_pruned_at = datetime.now(UTC)
                     gone += 1
@@ -144,9 +136,9 @@ async def _prune_ai_snapshots() -> dict:
                 # the datastore, and forgetting one silently is worse than
                 # a warning a day.
                 logger.warning(
-                    "ai_snapshots: could not delete %r on vmid %s: %s",
+                    "ai_snapshots: could not delete %r on %s: %s",
                     call.snapshot_name,
-                    target.vmid,
+                    vm.label,
                     exc,
                 )
                 failed += 1

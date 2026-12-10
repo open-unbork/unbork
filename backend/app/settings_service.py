@@ -166,6 +166,73 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
             "against the run's time budget, which grows by the same amount."
         ),
     },
+    "workflow.snapshot_include_memory": {
+        "type": "int",
+        "default": 0,
+        "min": 0,
+        "max": 1,
+        "description": "Include a VM's memory in the snapshot taken before a destructive run",
+        "help": (
+            "When on, the snapshot also saves the VM's memory, so a rollback brings the "
+            "machine back running with its processes intact instead of as if it had lost "
+            "power. The cost: taking the snapshot lasts as long as writing the VM's memory to "
+            "storage, needs that much free space on the state storage, and pauses the VM "
+            "briefly. A container, a stopped VM, a VM with PCI passthrough or one without "
+            "enough state storage gets a disk-only snapshot, and the run log says why."
+        ),
+    },
+    "workflow.snapshot_memory_timeout_minutes": {
+        "type": "int",
+        "default": 15,
+        "min": 1,
+        "max": 120,
+        "description": "Minutes to wait for a snapshot that includes memory",
+        "help": (
+            "How long a snapshot with memory may take before the host fails. Writing several "
+            "GB of memory to storage takes minutes; a disk-only snapshot keeps its 2-minute "
+            "wait."
+        ),
+    },
+    "workflow.snapshot_min_free_gb": {
+        "type": "int",
+        "default": 2,
+        "min": 0,
+        "max": 10240,
+        "description": "Free space a VM's storage needs before a destructive run snapshots it",
+        "help": (
+            "Before a destructive action with snapshots on, unbork asks the hypervisor whether "
+            "each VM can be snapshotted. A disk storage with less free space than this many GB "
+            "refuses the host, with the reason in the run, before anything runs on it. Thin "
+            "storage gives no estimate of a snapshot's size, so this is a floor, not a "
+            "guarantee. 0 turns the space check off."
+        ),
+    },
+    "actions.unsnapshottable_host": {
+        "type": "string",
+        "default": "warn",
+        "choices": ["refuse", "warn"],
+        "description": "What a destructive run does with a host that cannot be snapshotted",
+        "help": (
+            "warn (the default): a destructive action with snapshots on logs why a host "
+            "cannot be snapshotted (no VM mapping, storage that cannot snapshot, too little "
+            "free space or a hypervisor that does not answer) and runs it without a rollback "
+            "point. refuse: that host fails before its playbook starts, so nothing runs on a "
+            "host that could not be rolled back. "
+            "To run one action without a snapshot on purpose, turn snapshots off for that run."
+        ),
+    },
+    "run_gate.gate_timeout_seconds": {
+        "type": "int",
+        "default": 10,
+        "min": 1,
+        "max": 300,
+        "description": "Seconds an extension's run gate may take to answer",
+        "help": (
+            "An installed extension (such as maintenance windows) is asked before each sync, "
+            "action run and schedule fire. A gate that has not answered in this time refuses "
+            'the run with "run gate timed out". No effect without such an extension.'
+        ),
+    },
     TIMEZONE_SETTING: {
         "type": "string",
         "default": "UTC",

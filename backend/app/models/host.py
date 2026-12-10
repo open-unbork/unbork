@@ -23,6 +23,14 @@ class FirewallBackend(enum.StrEnum):
     unknown = "unknown"
 
 
+class RollbackMode(enum.StrEnum):
+    """How a failed destructive run is rolled back on a host (C-004)."""
+
+    auto = "auto"
+    confirm = "confirm"
+    never = "never"
+
+
 class SyncStatus(enum.StrEnum):
     pending = "pending"
     in_sync = "in_sync"
@@ -72,6 +80,14 @@ class Host(Base):
     )
     unbork_source_ip: Mapped[str | None] = mapped_column(String(50), nullable=True)
     drift_check_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Holds data a rollback would lose (a database, a mail store). Read only
+    #: through ``app.actions.rollback_policy.effective_rollback_mode``.
+    stateful: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    #: ``auto``, ``confirm`` or ``never``; NULL means the default.
+    rollback_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    #: unbork never writes desired configuration here (C-016). Read through
+    #: ``app.sync.protection``.
+    protected: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_drift_check_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

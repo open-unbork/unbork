@@ -21,13 +21,15 @@ import tempfile
 from datetime import UTC, datetime
 
 from app.db import with_task_engine
+from app.sync.protection import HostProtected
 from app.tasks import celery_app
 
 
 async def _claim_or_defer(job_id: int, host_id: int) -> bool:
     """Take the host for this deploy, or leave the job ``pending``.
 
-    The same gate as the sync orchestrator's: under the host's advisory
+    The same gate as the sync orchestrator's: an installed run gate is
+    asked first, outside the lock (C-066); then, under the host's advisory
     lock, claim when nothing else is running there and flip the job to
     ``running`` in that transaction. A busy host gets the blocker stamped
     on the job and is retried by the host queue when it frees up. A job
@@ -43,11 +45,12 @@ async def _claim_or_defer(job_id: int, host_id: int) -> bool:
         acquire_host_lock,
         check_host_busy,
         format_pending_reason,
-        release_host_queue,
     )
-    from app.tasks.run_gate_points import gate_sync_job
+    from app.tasks.run_gate_points import gate_sync_before_claim
 
     async with task_session() as db:
+        if not await gate_sync_before_claim(db, job_id, host_id, modules=("ca_certs",)):
+            return False
         await acquire_host_lock(db, host_id)
         job = (await db.execute(select(SyncJob).where(SyncJob.id == job_id))).scalar_one_or_none()
         if job is None or enum_str(job.status) != JobStatus.pending:
@@ -57,17 +60,10 @@ async def _claim_or_defer(job_id: int, host_id: int) -> bool:
             job.pending_reason = await format_pending_reason(db, blocker)
             await db.commit()
             return False
-        gated = not await gate_sync_job(db, job_id, modules=("ca_certs",))
-        if not gated:
-            job.status = JobStatus.running
-            job.started_at = datetime.now(UTC)
-            job.pending_reason = None
-            await db.commit()
-    if gated:
-        # Refused or held by an extension's run gate (S-002): the host is
-        # free, so it goes to the next op in its queue.
-        await release_host_queue(host_id, after=f"job_id={job_id}", exclude_sync_job_id=job_id)
-        return False
+        job.status = JobStatus.running
+        job.started_at = datetime.now(UTC)
+        job.pending_reason = None
+        await db.commit()
     return True
 
 
@@ -105,6 +101,9 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
         async def _prepare():
             async with task_session() as db:
                 host = (await db.execute(select(Host).where(Host.id == host_id))).scalar_one()
+                # C-016 backstop: protected after the deploy was queued.
+                if host.protected:
+                    raise HostProtected(host_id)
 
                 ssh_key = (
                     await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
@@ -210,6 +209,8 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
         except Exception:
             pass
 
+        if isinstance(e, HostProtected):
+            return {"job_id": job_id, "status": "failed", "refused": "host_protected"}
         raise
 
     finally:

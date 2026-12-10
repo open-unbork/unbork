@@ -13,8 +13,7 @@ import { AccountMenu } from "@/components/shell/account-menu"
 import { ForcedPasswordChange } from "@/components/shell/forced-password-change"
 import { useShellCounts } from "@/components/shell/use-shell-counts"
 import { zoneDef, zoneForPath } from "@/components/shell/zones"
-
-const AUTH_ROUTES = ["/login", "/register"]
+import { isAuthPage as isAuthPath } from "@/lib/auth-pages"
 
 /** Below this the pane overlays the content instead of sitting beside it. */
 const NARROW = 1180
@@ -30,7 +29,7 @@ const MOBILE = 640
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const isAuthPage = AUTH_ROUTES.some((r) => pathname.startsWith(r))
+  const isAuthPage = isAuthPath(pathname)
   const { user } = useAuth()
   const { resolvedTheme, setTheme } = useTheme()
   const w = useViewportWidth()

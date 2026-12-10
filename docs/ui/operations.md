@@ -106,7 +106,7 @@ action packs, SSH keys, settings…), sync and action runs (ad-hoc and
 scheduled), discovery, assistant commands, and terminal sessions.
 
 Most entries are a plain verb on a typed object — `create`, `update` or
-`delete` of a `host`, a `host_group`, a `package_rule`, a `firewall_rule`, a
+`delete` of a `host_group`, a `package_rule`, a `firewall_rule`, a
 `scan_config` (plus `reorder` of a group's firewall rules and `update` of
 its `firewall_policy`) —
 and the rest name a domain event: `sync_triggered` / `sync_completed` /
@@ -116,6 +116,11 @@ and the rest name a domain event: `sync_triggered` / `sync_completed` /
 extension refused it, with its reason), `gitops.import.firewall`, `ai_command`,
 `session_start` / `session_end`, `trust_host_key`.
 
+Hosts have their own names: `host_created` (the new host's settings and
+groups), `host_updated` (only the fields that changed, before and after,
+with the hostname) and `host_deleted` (the settings it had). No SSH key
+material is ever in them; `ssh_key_id` names the key.
+
 Every action run has one `action_run.started` entry, written when the run
 is created, whose `origin` says where it came from (`api`, `run_now`,
 `schedule` or `alert`; `assistant` is reserved for runs the assistant
@@ -123,6 +128,17 @@ will start) and whose user is whoever started it
 (a schedule's owner for a scheduled run, nobody for an alert). It records
 the action, the target and the names of the parameters, never their
 values. Cancelling a run writes `action_run.cancelled`.
+
+A host that a run rolled back gets one `action_rollback` entry against
+the run: the snapshot restored, when it was taken, when the rollback ran,
+the seconds of writes discarded in between, whether memory was restored,
+`trigger` (`automatic`, or `confirmed` with the confirming user) and
+whether it succeeded. Changing a host's stateful flag or rollback mode
+writes `host_rollback_policy_changed`; confirming or declining a kept
+rollback writes `action_rollback_confirmed` / `action_rollback_declined`.
+Protecting a host or lifting its protection writes
+`host_protection_changed`; a sync refused because the host is protected
+ends with a `sync_completed` entry whose outcome is `refused_protected`.
 
 Sync events come in pairs: `sync_triggered` (at API entry — records the
 operator's intent and the requested `module_filter`) and `sync_completed` or

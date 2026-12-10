@@ -8,8 +8,63 @@ The format follows [Keep a Changelog]; unbork follows
 
 ## [Unreleased]
 
+### Added
+
+- Password reset by email: a "Forgot password?" link on the login page
+  sends a single-use link that expires after one hour. Needs SMTP and the
+  public URL to be configured.
+- Hosts can be marked protected: unbork still inventories and watches
+  them, refuses every configuration sync and every action that does not
+  opt in, and lets the assistant only read on them. Only an admin can lift
+  protection. Pack manifests gain `allow_on_protected`.
+- Creating, editing and deleting a host is recorded in the audit log
+  (`host_created`, `host_updated`, `host_deleted`).
+- Hosts can be marked stateful and given a rollback mode (auto, confirm,
+  never). A failed destructive run no longer reverts a stateful host on its
+  own: it keeps the snapshot and waits for someone to confirm or decline
+  the rollback on the run page. A run that quiesced the host still rolls
+  back automatically; a quiesced host awaiting confirmation stays closed
+  until then.
+- Rollback snapshots can include the VM's memory
+  (`workflow.snapshot_include_memory`), so a rollback returns a running
+  machine with its processes intact. A rollback now starts the VM only
+  when Proxmox has not resumed it already.
+- Hosts show a stateful badge and a rollback mode in their settings; the
+  run page asks for confirmation before reverting a stateful host and
+  shows what a rollback discarded. A host's Overview can check whether a
+  snapshot is possible now.
+- New notification event "Action run failed": an email when an action run
+  ends failed or partly failed, including scheduled runs.
+- A rollback now records what it discarded: the run output and the audit
+  log (`action_rollback`) state the snapshot's time and how much write
+  time on the host was thrown away.
+
+### Changed
+
+- Run gates are asked outside the host lock, with a timeout
+  (`run_gate.gate_timeout_seconds`), and again when an action run had to
+  wait for its host. A held sync, run or schedule is not asked again, and
+  costs no task, until its hold is due.
+- Confirming a kept rollback is refused on a protected host, since it
+  reverts the VM; declining still works.
+- Before a destructive action with snapshots on, unbork asks whether each
+  host can be snapshotted (no VM mapping, unsupported storage, too little
+  free space). By default (`actions.unsnapshottable_host` = `warn`) the
+  run log says why and the host runs as before; `refuse` fails it before
+  its playbook starts. `python -m app.actions.snapshot_readiness` lists
+  the enabled schedules `refuse` would stop; see the upgrade guide.
+- Snapshots, rollbacks and snapshot cleanup go through a provider
+  interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
+  is unchanged. Extension API 1.8 adds `register_snapshot_provider`.
+
 ### Fixed
 
+- The Add Proxmox node dialog said a token with VM.Snapshot and VM.Audit
+  was enough. Finding a VM, rolling back and reading storage need more;
+  the dialog now names the roles, and the settings guide lists every
+  privilege and why. A token that cannot see a VM's storage no longer
+  skips the storage and free-space checks in silence: the run log says
+  `[snapshot] note: storage … not checked`.
 - A Proxmox task that finishes with warnings (`WARNINGS: 1`, such as a
   `qmstart` warning about an EFI disk without the 2023 Microsoft
   certificates) counts as done. A rollback that restored and started the VM

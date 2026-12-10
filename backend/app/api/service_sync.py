@@ -15,6 +15,7 @@ from app.models.user import User
 from app.services.collector import collect_service_states
 from app.services.diff import compute_service_diff
 from app.services.merge import get_effective_services
+from app.sync.protection import refuse_protected_host
 
 router = APIRouter(prefix="/services", tags=["service-sync"])
 
@@ -95,6 +96,7 @@ async def trigger_service_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     """Trigger service sync for a single host."""
     # Check host exists

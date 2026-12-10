@@ -125,6 +125,36 @@ export interface Host {
   kernel_release: string | null
   os_facts_collected_at: string | null
   ssh_host_key_entry: string | null
+  /** Holds data a rollback would lose (C-004). */
+  stateful: boolean
+  /** The stored mode; null is the default, which `effective_rollback_mode`
+   *  resolves (confirm when stateful, else auto). */
+  rollback_mode: RollbackMode | null
+  effective_rollback_mode: RollbackMode
+  /** unbork never writes configuration here (C-016). */
+  protected: boolean
+}
+
+export type RollbackMode = "auto" | "confirm" | "never"
+
+/** What became of a failed host run's snapshot (C-004). */
+export type RollbackState =
+  | "rolled_back"
+  | "rollback_failed"
+  | "awaiting_confirmation"
+  | "kept"
+  | "rolling_back"
+  | "declined"
+
+/** GET /api/hosts/{id}/snapshot-check — could a destructive run snapshot it now. */
+export interface SnapshotCheck {
+  ok: boolean
+  reasons: string[]
+  provider: string | null
+  free_bytes: number | null
+  can_include_ram: boolean
+  /** actions.unsnapshottable_host: what a destructive run does when ok is false. */
+  policy: "refuse" | "warn"
 }
 
 export interface HostSummary extends Host {
@@ -833,6 +863,8 @@ export interface ActionDefinition {
   version: string
   estimated_duration: string
   destructive: boolean
+  /** May run on a protected host (C-016). */
+  allow_on_protected?: boolean
   supports_group: boolean
   supports_host: boolean
   /** Whether the action makes sense across the entire fleet. Drives the
@@ -894,10 +926,21 @@ export interface ActionHostRun {
   /** Populated when status='pending' — human-readable string naming
    *  the in-flight op holding the host. NULL otherwise. */
   pending_reason: string | null
+  /** What became of the snapshot after a failed run (C-004). */
+  rollback_state?: RollbackState | null
+  /** Quiesced and left closed until the rollback is confirmed or declined. */
+  unquiesce_owed?: boolean
+  /** What a rollback discarded (C-006); null when there was none. */
+  rolled_back_at?: string | null
+  snapshot_taken_at?: string | null
+  rollback_discarded_seconds?: number | null
 }
 
 export interface ActionRun {
   id: number
+  /** Only on the response that creates a group run: protected members it
+   *  leaves out because the action does not opt in (C-016). */
+  skipped_protected?: number[]
   action_key: string
   action_version: string
   host_id: number | null
@@ -964,6 +1007,11 @@ export interface HostRunEntry {
   reason: string | null
   /** Failed here, and unbork restored the pre-run snapshot. */
   rolled_back: boolean
+  /** What became of the snapshot (C-004); `awaiting_confirmation` waits for a person. */
+  rollback_state?: RollbackState | null
+  rolled_back_at?: string | null
+  snapshot_taken_at?: string | null
+  rollback_discarded_seconds?: number | null
 }
 
 /** GET /api/groups/{id}/module-status — one cell of a group's health matrix. */

@@ -133,3 +133,21 @@ Work branch: `claude/project-thread-noz19h` (the session's assigned branch, in p
 ## 2026-12-08 Stage 4 planned
 
 Branch `claude/project-thread-qtuq6p`, from `dev` at `766dcc1`. Nothing of stage 4 was on `dev`. Dennis approved the stage (D-55) and the quiesce rule (D-54). S-003 moved first; C-065 (PR-28) and C-066 (PR-22 to PR-25) added; C-004, C-005, C-012 and C-016 specs updated for D-26, D-27, D-28, D-53 and D-54. C-015 set to review (built in the private pack). Stage 3 statuses are left to #315.
+
+## 2026-12-09 Stage 4 started
+
+Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in place of `roadmap/stage-4`). Base: `b387d77` (dev after #316). Entry criterion: Dennis said to start ("Yes", 2026-12-09). Real-host tests use the VMs named tester (800) and tester2 (801), which Dennis counts as "test" hosts.
+- 2026-12-09 S-003 review f4122b8. Snapshot tests unchanged and green; snapshot_cleanup.py keeps _request (its test fake). Real-host log comparison not yet run.
+- 2026-12-09 C-065 done 027f7b5. PR-28 marked done.
+- 2026-12-09 C-004 review c505f13. Confirm path is host-runs/{host_run_id}. Real-host check on tester pending.
+- 2026-12-09 C-005 review 5d47307. Default is refuse (assumption in DECISIONS). Real-host check pending.
+- 2026-12-09 C-044 review 6d2a2d2. Real-host memory rollback on tester pending.
+- 2026-12-09 C-006 done 4fc217f. Migration 0064.
+- 2026-12-09 C-012 done 0b9bda1. Mail-catcher check on a running stack not done (no lab access).
+- 2026-12-09 C-007 review 1dad65f. Playwright hosts, run-rollback-confirm and run-log pass (17). Screenshots not refreshed (no lab).
+- 2026-12-09 C-016 review ae45ee6. Migration 0065. 40 backend tests, Playwright hosts/sync pass. Real-host check on a test host pending (no lab access).
+- 2026-12-09 C-066 review 49dca0c. One commit for PR-22 to PR-25 (A-15). Migration 0066. 14 new tests; 3 existing gate tests updated for the new retry semantics.
+- 2026-12-09 C-023 review d54fe6f. 18 backend tests, Playwright auth 12/12. End to end on a local stack with a mail catcher (request, link from the caught mail, reset, sign in, second use refused, audit row); not on lin-manager-2 (A-16).
+- 2026-12-09 Stage 4 review: pass (planning/reviews/stage-4.md). 31 findings: 18 fixed, 13 deferred (PR-35 to PR-38, BUG-180 to BUG-182, D-56), none rejected. Local suite 5,310 passed. Real-host checks not run (no lab access).
+- 2026-12-09 Stage 4 real-hypervisor checks on tester2 (VM 801) from lin-manager-2: C-044, S-003, C-005 pass. Token privilege hint fixed in ae52598.
+- 2026-12-09 Stage 4 answers (D-57): D-56 (b) built (confirm refused on protected hosts); unsnapshottable_host default warn; C-067 to C-069 added to stage 5.

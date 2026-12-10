@@ -26,14 +26,14 @@ stages:
     items: [S-007, C-052, C-001, C-002, C-003]
   - stage: 4
     goal: "Rollback you can trust"
-    base_commit: null
-    status: todo
+    base_commit: b387d77
+    status: review
     items: [S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023]
   - stage: 5
     goal: "Governance and the directory"
     base_commit: null
     status: todo
-    items: [S-006]
+    items: [S-006, C-067, C-068, C-069]
   - stage: 6
     goal: "Day-two operations"
     base_commit: null
@@ -85,8 +85,8 @@ items:
     depends_on: []
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-065-audit-host-create-edit-and-delete.md
     notes: "PR-28 (D-52), scheduled by D-55: C-004 and C-016 add audit rows on host edits, so the general one comes first."
   - id: C-066
@@ -99,10 +99,55 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-066-run-gate-follow-ups.md
     notes: "PR-22 to PR-25 (D-52), scheduled by D-55: must land before the first Enterprise gate (maintenance windows, E-003, stage 5)."
+  - id: C-067
+    title: "Confirmed rollbacks ask the run gate"
+    edition: community
+    source: proposed
+    tier: P1
+    score: 5.0
+    stage: 5
+    depends_on: [C-004, C-066]
+    autonomy: B
+    effort: S
+    status: todo
+    branch: null
+    spec: items/C-067-confirmed-rollbacks-ask-the-run-gate.md
+    notes: "D-56 (a), scheduled by D-57: before the first Enterprise gate (maintenance windows, E-003). (b) shipped in stage 4."
+
+  - id: C-068
+    title: "Snapshot checks and the gate retry under load"
+    edition: community
+    source: proposed
+    tier: P1
+    score: 4.0
+    stage: 5
+    depends_on: [C-005, C-066]
+    autonomy: B
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-068-snapshot-checks-and-gate-retry-under-load.md
+    notes: "PR-35 and PR-36, scheduled by D-57."
+
+  - id: C-069
+    title: "Stage 4 tidy-up: one rollback decision helper and small cleanups"
+    edition: community
+    source: proposed
+    tier: P2
+    score: 3.0
+    stage: 5
+    depends_on: [C-004, C-067]
+    autonomy: A
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-069-stage-4-tidy-up.md
+    notes: "PR-37 and PR-38, scheduled by D-57."
+
   - id: S-012
     title: "Copyright holder line in LICENSE"
     edition: shared
@@ -519,8 +564,8 @@ items:
     depends_on: []
     autonomy: B
     effort: L
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-004-rollback-policy-stateful-flag-and-rollback-mode.md
     notes: "Automatic rollback of a database host silently discards writes; data integrity comes first, and three later items build on the flag. Effort L by D-27; takes over C-014 step 6 (D-53) and the quiesce rule of D-54."
   - id: S-003
@@ -533,10 +578,10 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/S-003-snapshot-provider-interface-with-proxmox-as-the.md
-    notes: "Snapshot calls are spread over three executors today; C-005 and every other snapshot source want one interface. Behaviour must not change."
+    notes: "Snapshot calls are spread over three executors today; C-005 and every other snapshot source want one interface. Behaviour must not change. Stage 4: built; snapshot_cleanup.py keeps its _request call (its unchanged test fakes only _request)."
   - id: C-005
     title: "Check that a snapshot is possible before a destructive run"
     edition: community
@@ -547,8 +592,8 @@ items:
     depends_on: [C-004, S-003]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-005-check-that-a-snapshot-is-possible-before.md
     notes: "Refusing before the run is safer than discovering mid-run that no rollback point exists."
   - id: C-044
@@ -561,8 +606,8 @@ items:
     depends_on: [S-003]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-044-keep-the-vm-s-memory-in-the.md
     notes: "Asked for by Dennis; D-19 confirmed a backup never holds RAM, so this is the only route to memory restore."
   - id: C-006
@@ -575,8 +620,8 @@ items:
     depends_on: [C-004]
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-006-log-what-a-rollback-discarded.md
     notes: "Small, and turns an invisible data loss into an auditable one."
   - id: C-007
@@ -589,8 +634,8 @@ items:
     depends_on: [C-004, C-005, C-006]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-007-rollback-safety-in-the-ui-and-docs.md
     notes: "The flag is useless if operators cannot see or set it; the three bugs from closed PR #282 never reached BUGS.md."
   - id: C-016
@@ -603,8 +648,8 @@ items:
     depends_on: [C-065]
     autonomy: B
     effort: L
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-016-protected-hosts-a-per-host-never-write.md
     notes: "One group mistake away from breaking a Proxmox node. Effort L by D-28: also refuses action runs unless the manifest opts in, and holds the assistant to reads."
   - id: C-012
@@ -617,8 +662,8 @@ items:
     depends_on: []
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-wq7ahr
     spec: items/C-012-notify-on-action-run-failure.md
     notes: "A scheduled patch run that fails silently defeats the product; the board names it a prerequisite for unattended work."
   - id: C-023
@@ -631,8 +676,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-wq7ahr
     spec: items/C-023-password-reset-by-email.md
     notes: "Table stakes for local accounts now that roles shipped; account-recovery flow, so reviewed."
   - id: S-006

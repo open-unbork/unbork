@@ -104,6 +104,9 @@ it writes the host record rather than a module row.
 ## What a check does not do
 
 - It does not change the host. A drift verdict is a status, not a repair.
+- It still runs on a [protected host](hosts.md#protected-hosts). There a
+  difference reads *would differ (protected)* and the page offers no sync,
+  since unbork does not write to that host.
 - It does not run while the host is busy. A drift sweep that meets a
   running sync or action run skips that host for the tick and picks it up on
   the next one, rather than queueing behind it.

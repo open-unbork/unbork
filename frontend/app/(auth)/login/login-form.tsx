@@ -1,11 +1,12 @@
 "use client"
 
 import { useState, useEffect, useRef, FormEvent } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AuthCard, AuthChecking, AuthHeading } from "@/components/auth-background"
 import { BrandWordmark } from "@/components/brand-wordmark"
 import { AuthError } from "@/components/auth-error"
-import { Field } from "@/components/ld"
+import { Banner, Field } from "@/components/ld"
 import { classifyAuthError, classifyExternalLoginError, type AuthErrorInfo } from "@/lib/auth-errors"
 import { API_BASE } from "@/lib/api"
 
@@ -50,6 +51,11 @@ export function LoginForm() {
     if (typeof window === "undefined") return null
     const code = new URLSearchParams(window.location.search).get("sso_error")
     return code ? classifyExternalLoginError(code) : null
+  })
+  // The reset page sends the browser here with ?reset=done (C-023).
+  const [resetDone] = useState(() => {
+    if (typeof window === "undefined") return false
+    return new URLSearchParams(window.location.search).get("reset") === "done"
   })
   const [loading, setLoading] = useState(false)
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null)
@@ -169,6 +175,9 @@ export function LoginForm() {
         )}
 
         <form onSubmit={handleSubmit} action="" method="post" className="flex flex-col gap-3" aria-busy={loading} noValidate>
+          {resetDone && !authError && (
+            <Banner tone="ok">Your password is changed. Sign in with the new one.</Banner>
+          )}
           <AuthError ref={errorRef} error={authError} id="login-error" />
 
           {passwordProviders.length > 0 && (
@@ -241,13 +250,19 @@ export function LoginForm() {
             </span>
           </Field>
 
+          {!directory && (
+            <Link href="/forgot-password" className="-mt-1 self-end text-[11.5px] text-text-2">
+              Forgot password?
+            </Link>
+          )}
+
           <button type="submit" className="btn btn-primary mt-1 w-full justify-center py-[7px]" aria-disabled={loading}>
             {loading ? "Signing in…" : "Sign In"}
           </button>
         </form>
 
         <p className="m-0 text-center text-[11.5px] text-text-3">
-          Locked out? Another admin can reset your password from <span className="text-text-2">Settings → Access → Users</span>.
+          No email? Another admin can reset your password from <span className="text-text-2">Settings → Access → Users</span>.
         </p>
       </div>
     </AuthCard>

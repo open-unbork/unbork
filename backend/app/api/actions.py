@@ -22,6 +22,7 @@ from app.auth.permissions import (
     require_on,
     row_scope,
     visible_filter,
+    visible_host_ids,
 )
 from app.db import get_db
 from app.grafana.models import GrafanaInstance
@@ -42,6 +43,12 @@ from app.schemas.actions import (
     RunInvestigateBody,
     RunInvestigationOut,
     RunInvestigationRef,
+)
+from app.sync.protection import (
+    ROLLBACK_REFUSED_DETAIL,
+    action_target_refusal,
+    is_protected,
+    protected_http_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,6 +80,7 @@ def _definition_to_out(defn) -> ActionDefinitionOut:
         version=defn.version,
         estimated_duration=defn.estimated_duration,
         destructive=defn.destructive,
+        allow_on_protected=defn.allow_on_protected,
         supports_group=defn.supports_group,
         supports_host=defn.supports_host,
         supports_fleet=defn.supports_fleet,
@@ -102,6 +110,27 @@ async def list_actions(
 ):
     """Return all registered actions from the catalog."""
     return [_definition_to_out(defn) for defn in ACTION_REGISTRY.values()]
+
+
+@router.get("/snapshot-readiness")
+async def snapshot_readiness(
+    user: User = Depends(require("actions.run", scope=anywhere)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Enabled schedules the snapshot pre-check would refuse, by host (C-005).
+
+    Each enabled schedule of a destructive action with snapshots on, and
+    those of its target hosts that cannot be snapshotted now, with the
+    reasons. Only hosts the user may see are checked. ``python -m
+    app.actions.snapshot_readiness`` prints the same list.
+    """
+    from dataclasses import asdict  # noqa: PLC0415
+
+    from app.actions.snapshot_readiness import blocked_schedules  # noqa: PLC0415
+    from app.snapshots.precheck import unsnapshottable_policy  # noqa: PLC0415
+
+    found = await blocked_schedules(db, host_ids=await visible_host_ids(user))
+    return {"policy": unsnapshottable_policy(), "schedules": [asdict(f) for f in found]}
 
 
 @router.post("/refresh")
@@ -151,13 +180,27 @@ async def create_run(
     )
     stored_parameters = await _stored_parameters(db, body, action)
     await _require_target(db, body)
+    skipped_protected = await _refuse_protected_target(db, body, action)
     await _refuse_duplicate_run(db, body)
     run_id = await _insert_run(db, body, action, stored_parameters, user)
     _dispatch_run(run_id)
 
     # Reload to return fresh state (host_runs will be empty at this point)
     run = await db.get(ActionRun, run_id)
-    return ActionRunOut.model_validate(run)
+    out = ActionRunOut.model_validate(run)
+    out.skipped_protected = skipped_protected
+    return out
+
+
+async def _refuse_protected_target(db: AsyncSession, body: RunCreateBody, action) -> list[int]:
+    """C-016: 409 when the action may not run on the target; else the
+    protected group members the run leaves out (the orchestrator skips them)."""
+    refusal, skipped = await action_target_refusal(
+        db, action, host_id=body.host_id, group_id=body.group_id
+    )
+    if refusal is not None:
+        raise protected_http_error(refusal)
+    return skipped
 
 
 def _runnable_action(body: RunCreateBody):
@@ -494,6 +537,10 @@ async def list_host_runs(
             # Only a failed row needs its log read, and then only a window.
             case((failed, func.substring(ActionHostRun.output, FAILURE_WINDOW_SQL)), else_=None),
             case((failed, func.strpos(ActionHostRun.output, _ROLLED_BACK) > 0), else_=False),
+            ActionHostRun.rolled_back_at,
+            ActionHostRun.snapshot_taken_at,
+            ActionHostRun.rollback_discarded_seconds,
+            ActionHostRun.rollback_state,
         )
         .join(ActionRun, ActionRun.id == ActionHostRun.action_run_id)
         .where(ActionHostRun.host_id == host_id)
@@ -528,7 +575,11 @@ async def list_host_runs(
             exit_code=rc,
             error_message=err,
             reason=failure_reason(window),
-            rolled_back=bool(rolled),
+            rolled_back=bool(rolled) or rolled_at is not None,
+            rolled_back_at=rolled_at,
+            snapshot_taken_at=taken_at,
+            rollback_discarded_seconds=discarded,
+            rollback_state=rollback_state,
         )
         for (
             hr_id,
@@ -548,6 +599,10 @@ async def list_host_runs(
             err,
             window,
             rolled,
+            rolled_at,
+            taken_at,
+            discarded,
+            rollback_state,
         ) in rows
     ]
 
@@ -855,6 +910,144 @@ async def cancel_run(
         logger.debug("could not publish the cancel", exc_info=True)
 
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# POST / DELETE /actions/runs/{id}/host-runs/{host_run_id}/rollback (C-004)
+# ---------------------------------------------------------------------------
+
+
+async def _take_rollback_decision(db: AsyncSession, hr: ActionHostRun, new_state: str) -> None:
+    """Move ``hr`` out of ``awaiting_confirmation``, or 409 if someone was first.
+
+    Confirm and decline both read the state before acting. Without this
+    compare-and-set, a confirm and a decline sent together both went
+    through: the host was reverted while marked declined (so not busy), or
+    a decline was overwritten by a revert.
+    """
+    from sqlalchemy import update
+
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+
+    values: dict = {"rollback_state": new_state}
+    if new_state == "rolling_back":
+        values["rollback_started_at"] = datetime.now(UTC)
+    moved = (
+        await db.execute(
+            update(ActionHostRun)
+            .where(
+                ActionHostRun.id == hr.id,
+                ActionHostRun.rollback_state == AWAITING_CONFIRMATION,
+            )
+            .values(**values)
+            .returning(ActionHostRun.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).scalar_one_or_none()
+    if moved is None:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Another person already decided this rollback.")
+
+
+async def _awaiting_host_run(db: AsyncSession, run_id: int, host_run_id: int) -> ActionHostRun:
+    from app.actions.rollback_policy import AWAITING_CONFIRMATION
+
+    hr = await db.get(ActionHostRun, host_run_id)
+    if hr is None or hr.action_run_id != run_id:
+        raise HTTPException(status_code=404, detail="Host run not found")
+    if hr.rollback_state != AWAITING_CONFIRMATION:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This host run is not awaiting a rollback (state: {hr.rollback_state}).",
+        )
+    if hr.host_id is None:
+        raise HTTPException(status_code=409, detail="The host has been deleted.")
+    return hr
+
+
+@router.post("/runs/{id}/host-runs/{host_run_id}/rollback", status_code=202)
+async def confirm_rollback(
+    id: int,
+    host_run_id: int,
+    user: User = Depends(require("actions.run", scope=row_scope(ActionHostRun, "host_run_id"))),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revert a host whose rollback mode kept the snapshot for confirmation.
+
+    Claims the host the way any op does: under its advisory lock, only
+    when nothing else runs on it. ``rolling_back`` holds it until the
+    rollback task ends.
+    """
+    from app.actions.rollback_policy import ROLLING_BACK
+    from app.audit.logger import log_action
+    from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
+
+    hr = await _awaiting_host_run(db, id, host_run_id)
+    if await is_protected(db, hr.host_id):
+        # D-56 (b): a rollback reverts the whole VM, a write like any other.
+        raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
+    await acquire_host_lock(db, hr.host_id)
+    blocker = await check_host_busy(db, hr.host_id)
+    if blocker is not None:
+        raise HTTPException(status_code=409, detail=await format_pending_reason(db, blocker))
+    await _take_rollback_decision(db, hr, ROLLING_BACK)
+    await log_action(
+        db,
+        action="action_rollback_confirmed",
+        entity_type="action_run",
+        entity_id=id,
+        user_id=user.id,
+        after_state={
+            "host_run_id": hr.id,
+            "host_id": hr.host_id,
+            "hostname": hr.hostname,
+            "snapshot_name": hr.snapshot_name,
+        },
+    )
+    await db.commit()
+
+    from app.tasks import celery_app
+
+    celery_app.send_task("app.tasks.action_rollback.run_confirmed_rollback", args=[hr.id, user.id])
+    return {"ok": True, "rollback_state": ROLLING_BACK}
+
+
+@router.delete("/runs/{id}/host-runs/{host_run_id}/rollback")
+async def decline_rollback(
+    id: int,
+    host_run_id: int,
+    user: User = Depends(require("actions.run", scope=row_scope(ActionHostRun, "host_run_id"))),
+    db: AsyncSession = Depends(get_db),
+):
+    """Keep the host as the failed run left it. The snapshot stays for the reaper.
+
+    A host the run left quiesced is reopened (``unbork_run_outcome=failed``).
+    """
+    from app.actions.rollback_policy import DECLINED
+    from app.audit.logger import log_action
+
+    hr = await _awaiting_host_run(db, id, host_run_id)
+    await _take_rollback_decision(db, hr, DECLINED)
+    owed = bool(hr.unquiesce_owed)
+    await log_action(
+        db,
+        action="action_rollback_declined",
+        entity_type="action_run",
+        entity_id=id,
+        user_id=user.id,
+        after_state={
+            "host_run_id": hr.id,
+            "host_id": hr.host_id,
+            "hostname": hr.hostname,
+            "snapshot_name": hr.snapshot_name,
+        },
+    )
+    await db.commit()
+    if owed:
+        from app.tasks import celery_app
+
+        celery_app.send_task("app.tasks.action_rollback.run_declined_rollback", args=[hr.id])
+    return {"ok": True, "rollback_state": DECLINED}
 
 
 # ---------------------------------------------------------------------------

@@ -1,11 +1,9 @@
 """Rollback step: restore a VM to its pre-update snapshot after a failed run."""
 
-import asyncio
 import logging
-import time
 from typing import Any
 
-from app.ssh_utils import ssh_connect_host
+from app.snapshots.recover import mark_out_of_sync, wait_for_host
 
 logger = logging.getLogger(__name__)
 
@@ -53,86 +51,10 @@ async def rollback_to_snapshot(
         wait times out or any step raises an unexpected exception.
     """
     try:
-        # ------------------------------------------------------------------
-        # 1. Roll back to the snapshot
-        # ------------------------------------------------------------------
-        logger.info(
-            "rollback: restoring vmid %d on %s to snapshot %r",
-            vmid,
-            pve_node,
-            snapshot_name,
+        await revert_and_start(proxmox_client, pve_node, vmid, snapshot_name, vm_type=vm_type)
+        return await wait_for_host(
+            host, ssh_key_path, db, timeout=_SSH_WAIT_TIMEOUT, interval=_SSH_POLL_INTERVAL
         )
-        upid: str = await proxmox_client.rollback_snapshot(
-            pve_node, vmid, snapshot_name, vm_type=vm_type
-        )
-        await proxmox_client.wait_for_task(pve_node, upid)
-        logger.info(
-            "rollback: rollback task completed for vmid %d on %s",
-            vmid,
-            pve_node,
-        )
-
-        # ------------------------------------------------------------------
-        # 2. Start the VM (Proxmox rollback leaves the VM stopped)
-        # ------------------------------------------------------------------
-        logger.info(
-            "rollback: starting vmid %d on %s after rollback",
-            vmid,
-            pve_node,
-        )
-        upid = await proxmox_client.start_vm(pve_node, vmid, vm_type=vm_type)
-        await proxmox_client.wait_for_task(pve_node, upid)
-        logger.info(
-            "rollback: VM start task completed for vmid %d on %s",
-            vmid,
-            pve_node,
-        )
-
-        # ------------------------------------------------------------------
-        # 3. Poll SSH until the host responds (max _SSH_WAIT_TIMEOUT seconds)
-        # ------------------------------------------------------------------
-        deadline = time.monotonic() + _SSH_WAIT_TIMEOUT
-        ssh_recovered = False
-
-        while time.monotonic() < deadline:
-            await asyncio.sleep(_SSH_POLL_INTERVAL)
-            try:
-                async with ssh_connect_host(
-                    host,
-                    db,
-                    client_keys=[ssh_key_path],
-                    connect_timeout=8,
-                ):
-                    pass
-                ssh_recovered = True
-                logger.info(
-                    "rollback: SSH recovered for host %s after rollback",
-                    host.ip_address,
-                )
-                break
-            except Exception:
-                logger.debug(
-                    "rollback: SSH not yet reachable for host %s, retrying...",
-                    host.ip_address,
-                )
-
-        if not ssh_recovered:
-            error_msg = (
-                f"SSH did not recover within {_SSH_WAIT_TIMEOUT}s after rollback "
-                f"for host {host.ip_address}"
-            )
-            logger.error("rollback: %s", error_msg)
-            # Still mark host out_of_sync and commit before returning failure
-            await _mark_out_of_sync(host, db)
-            return {"success": False, "error": error_msg}
-
-        # ------------------------------------------------------------------
-        # 4. Mark host as out_of_sync
-        # ------------------------------------------------------------------
-        await _mark_out_of_sync(host, db)
-
-        return {"success": True}
-
     except Exception as exc:
         logger.exception(
             "rollback: unexpected error during rollback for host %s: %s",
@@ -142,18 +64,78 @@ async def rollback_to_snapshot(
         return {"success": False, "error": str(exc)}
 
 
-async def _mark_out_of_sync(host: Any, db: Any) -> None:
-    """Set the host sync_status to out_of_sync and flush to the DB.
+async def revert_and_start(
+    proxmox_client: Any,
+    pve_node: str,
+    vmid: int,
+    snapshot_name: str,
+    *,
+    vm_type: str = "qemu",
+    start: bool = True,
+) -> None:
+    """Roll a guest back to ``snapshot_name`` and start it; the Proxmox half.
 
-    Args:
-        host: Host ORM object.
-        db: Active async SQLAlchemy session.
+    Raises on a failed task. The provider-neutral half (waiting for SSH,
+    marking the host out of sync) is :func:`app.snapshots.recover.wait_for_host`.
     """
-    from app.models.host import SyncStatus
-
-    host.sync_status = SyncStatus.out_of_sync
-    await db.flush()
-    logger.debug(
-        "rollback: host %s marked out_of_sync",
-        getattr(host, "ip_address", "unknown"),
+    logger.info(
+        "rollback: restoring vmid %d on %s to snapshot %r",
+        vmid,
+        pve_node,
+        snapshot_name,
     )
+    upid: str = await proxmox_client.rollback_snapshot(
+        pve_node, vmid, snapshot_name, vm_type=vm_type
+    )
+    await proxmox_client.wait_for_task(pve_node, upid)
+    logger.info(
+        "rollback: rollback task completed for vmid %d on %s",
+        vmid,
+        pve_node,
+    )
+    if not start:
+        return
+
+    # A rollback to a disk-only snapshot leaves the guest stopped; one to a
+    # snapshot that holds memory resumes it, and starting a running guest is
+    # an error. Ask, rather than trust what the snapshot was taken with: a
+    # handle rebuilt from a stored name does not know.
+    status = await _guest_status(proxmox_client, pve_node, vmid, vm_type)
+    if status == "running":
+        logger.info(
+            "rollback: vmid %d on %s is running after rollback (memory restored); not starting it",
+            vmid,
+            pve_node,
+        )
+        return
+    logger.info(
+        "rollback: starting vmid %d on %s after rollback",
+        vmid,
+        pve_node,
+    )
+    upid = await proxmox_client.start_vm(pve_node, vmid, vm_type=vm_type)
+    await proxmox_client.wait_for_task(pve_node, upid)
+    logger.info(
+        "rollback: VM start task completed for vmid %d on %s",
+        vmid,
+        pve_node,
+    )
+
+
+async def _guest_status(proxmox_client: Any, pve_node: str, vmid: int, vm_type: str) -> str | None:
+    """The guest's status after a rollback, or ``None`` when it cannot be read.
+
+    ``None`` starts the guest, as every rollback did before memory
+    snapshots: a guest whose status is unknown is most likely stopped.
+    """
+    try:
+        answer = await proxmox_client.get_vm_status(pve_node, vmid, vm_type=vm_type)
+    except Exception as exc:
+        logger.info("rollback: could not read the status of vmid %d: %s", vmid, exc)
+        return None
+    return str((answer or {}).get("status") or "") or None
+
+
+async def _mark_out_of_sync(host: Any, db: Any) -> None:
+    """Set the host sync_status to out_of_sync and flush to the DB."""
+    await mark_out_of_sync(host, db)

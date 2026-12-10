@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.models.sync_job import SyncJob
+from app.sync.protection import is_protected
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,10 @@ async def queue_post_run_sync(
     ``db`` session owns commit timing.
     """
     from app.tasks.host_sync_orchestrator import _MODULE_TYPE_MAPPING
+
+    if await is_protected(db, host_id):
+        logger.info("[post-run] skipped: host is protected (host=%d)", host_id)
+        return []
 
     queued: list[int] = []
     for module in modules:
@@ -145,6 +150,9 @@ async def dispatch_post_run_register(
     from app.actions.register_schemas import CREATE_SCHEMAS, MODELS
 
     if not declarations:
+        return {}
+    if await is_protected(db, host_id):
+        logger.info("[post-run] skipped: host is protected (host=%d)", host_id)
         return {}
 
     inserted: dict[str, int] = {}

@@ -411,7 +411,8 @@ core would meet a revision it cannot locate and refuse to start.
 
 The contract (`PLUGIN_API`, whose comment lists each version) is the
 permission hooks above, three directory sign-in hooks and the hooks listed
-after them, none of which Community uses itself:
+after them. Community uses only one itself: it registers its Proxmox
+snapshot provider through `register_snapshot_provider` (1.8).
 
 - `app/auth/external.py`: `register_login_provider_source()` puts buttons
   on the login page through the public `GET /api/auth/providers`
@@ -441,11 +442,16 @@ after them, none of which Community uses itself:
   It answers `allow`, `refuse(reason)` (the run
   ends `failed` with "Refused: ..."; a schedule skips the fire and audits
   it) or `defer(reason, retry_at)` (the run stays `pending`, held as
-  above; a schedule stays due; a full-auto assistant session parks for a
+  above; a schedule stays due but is not asked again until its
+  `gate_retry_at`; a full-auto assistant session parks for a
   human; an approval session's call is asked when it is approved and about
-  to run). An action run is asked once, when its orchestrator picks it
-  up, not again after waiting for a busy host. A gate that raises
-  refuses. `register_run_end_listener(fn)` is
+  to run). An action run is asked when its orchestrator picks it up, and
+  again at a host's claim when that host kept it waiting
+  (`gate_waited_host_run`). No gate is asked while a host's advisory lock
+  is held: claims ask first, then lock and re-check the host. A gate that
+  raises, or takes longer than `run_gate.gate_timeout_seconds`, refuses.
+  The retry task (`app/tasks/run_gate_retry.py`) asks about due held rows
+  itself and sends only what is allowed. `register_run_end_listener(fn)` is
   told, after commit, when each sync, action run and changing assistant
   session ends. With nothing registered neither does any work.
 - `app/tasks/extensions.py` (1.5): `register_task_module(module, queue=)`
@@ -478,6 +484,18 @@ after them, none of which Community uses itself:
   (`GET /api/ai/provider-types`). A stored provider of that type is never
   deleted or changed; it shows `refused_reason`. A policy that raises
   refuses every type.
+
+- `app/snapshots` (1.8): every snapshot, rollback and snapshot delete
+  the action executors and the assistant make goes through a
+  `SnapshotProvider` (`resolve`, `capabilities`, `create`, `rollback`,
+  `delete`, `list`, `status`, `handle_for`). `register_snapshot_provider()`
+  adds one; `provider_for(db, host_id)` asks them in registration order
+  and the first that resolves the host serves it, Proxmox
+  (`app/snapshots/proxmox.py`) first. Waiting for SSH after a rollback and
+  marking the host `out_of_sync` are provider-neutral
+  (`app/snapshots/recover.py`). `tests/test_snapshot_provider.py` fails
+  when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
+  around the interface.
 
 The frontend seam is `frontend/lib/extensions.ts`: lists of extra Settings
 sections and Users-page edit panels, empty in Community. The Enterprise

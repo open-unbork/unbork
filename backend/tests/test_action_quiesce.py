@@ -26,6 +26,11 @@ from sqlalchemy import select
 
 from app.models.action_run import ActionHostRun, ActionRun
 from tests.conftest import create_group, create_host, create_ssh_key
+from tests.snapshot_capable import (
+    SnapshotCapable,
+    refuse_on_unsnapshottable,
+    warn_on_unsnapshottable,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -158,7 +163,7 @@ def timeline():
 
 @pytest.fixture
 def fake_proxmox(timeline):
-    class _Client:
+    class _Client(SnapshotCapable):
         def __init__(self, *args, **kwargs):  # noqa: ARG002
             pass
 
@@ -493,7 +498,10 @@ async def test_unquiesce_runs_once_even_when_it_fails_after_a_failure(db, timeli
 )
 async def test_no_snapshot_means_no_hooks(db, timeline, fake_proxmox, kwargs):
     run_id, hr_id = await _host_run(db, **kwargs)
-    await _run_host(run_id, hr_id)
+    # An unmapped host is refused by default (C-005); with warn it runs
+    # without a snapshot, and so without hooks.
+    with warn_on_unsnapshottable():
+        await _run_host(run_id, hr_id)
 
     assert "quiesce" not in timeline.names()
     assert "unquiesce" not in timeline.names()
@@ -560,7 +568,8 @@ async def test_group_success_quiesces_mapped_members_around_the_window(
     from app.tasks.action_group import _run_action_group_async
 
     run_id = await _group_run(db, unmapped=("g-h3",))
-    await _run_action_group_async(run_id)
+    with warn_on_unsnapshottable():
+        await _run_action_group_async(run_id)
 
     names = timeline.names()
     assert names.index("quiesce") < names.index("snapshot") < names.index("playbook")
@@ -576,6 +585,21 @@ async def test_group_success_quiesces_mapped_members_around_the_window(
     rows = await _member_rows(db, run_id)
     assert {r.status for r in rows.values()} == {"succeeded"}
     assert "[unquiesce] exit=0" in rows["g-h1"].output
+
+
+async def test_a_refused_member_is_never_quiesced(db, timeline, fake_proxmox, released):
+    from app.tasks.action_group import _run_action_group_async
+
+    run_id = await _group_run(db, unmapped=("g-h3",))
+    with refuse_on_unsnapshottable():
+        await _run_action_group_async(run_id)
+
+    assert set(timeline.calls("quiesce")[0][2]) == {"g-h1", "g-h2"}
+    assert set(timeline.calls("playbook")[0][2]) == {"g-h1", "g-h2"}
+    rows = await _member_rows(db, run_id)
+    assert rows["g-h3"].status == "failed"
+    assert rows["g-h3"].error_message.startswith("Refused: no snapshot is possible for g-h3")
+    assert rows["g-h1"].status == "succeeded"
 
 
 async def test_group_member_failing_quiesce_is_reopened_and_dropped(db, timeline, fake_proxmox):

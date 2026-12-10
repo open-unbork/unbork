@@ -19,6 +19,7 @@ from app.models.user import User
 from app.resolver.collector import collect_resolver_state
 from app.resolver.diff import compute_resolver_diff
 from app.resolver.merge import get_effective_resolver
+from app.sync.protection import refuse_protected_host
 
 router = APIRouter(prefix="/resolver", tags=["resolver-sync"])
 
@@ -88,6 +89,7 @@ async def trigger_resolver_sync(
     host_id: int,
     user: User = Depends(require("sync.run")),
     db: AsyncSession = Depends(get_db),
+    _unprotected: None = Depends(refuse_protected_host),
 ):
     host_result = await db.execute(select(Host).where(Host.id == host_id))
     host = host_result.scalar_one_or_none()

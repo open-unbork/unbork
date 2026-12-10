@@ -67,6 +67,7 @@ celery_app.conf.update(
         # sync backlog in long_running cannot hold an action run back.
         # The orchestrator publishes to it explicitly (CHILD_QUEUE).
         "app.tasks.action_host.*": {"queue": "actions"},
+        "app.tasks.action_rollback.*": {"queue": "actions"},
         "app.tasks.action_group.*": {"queue": "actions"},
         "app.tasks.builtin_dispatchers.*": {"queue": "actions"},
         "app.tasks.scheduled_action_schedule.*": {"queue": "long_running"},
@@ -332,6 +333,7 @@ BASE_TASK_MODULES = [
     "app.tasks.drift_sweep",
     "app.tasks.action_orchestrator",
     "app.tasks.action_host",
+    "app.tasks.action_rollback",
     # BUG-127: the orchestrator dispatches run_action_group by name
     # (send_task), and nothing else a worker imports pulls this module in.
     "app.tasks.action_group",

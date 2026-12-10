@@ -1,10 +1,11 @@
 import ipaddress
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.hosts_mgmt.schemas import HOSTNAME_RE
-from app.models.host import FirewallBackend, SyncStatus
+from app.models.host import FirewallBackend, RollbackMode, SyncStatus
 from app.schemas._shared import validate_linux_username
 
 
@@ -68,6 +69,12 @@ class HostCreate(BaseModel):
     #: already deciding to manage the host, not a default flipped under
     #: everyone. See ``docs/ui/drift-detection.md``.
     drift_check_enabled: bool = False
+    #: Rollback policy (C-004). ``rollback_mode`` None or ``"default"`` is
+    #: the default: ``confirm`` when stateful, else ``auto``.
+    stateful: bool = False
+    rollback_mode: RollbackMode | Literal["default"] | None = None
+    #: Never write configuration to this host (C-016).
+    protected: bool = False
 
     @field_validator("hostname")
     @classmethod
@@ -94,6 +101,11 @@ class HostUpdate(BaseModel):
     firewall_backend: FirewallBackend | None = None
     group_ids: list[int] | None = None
     drift_check_enabled: bool | None = None
+    stateful: bool | None = None
+    #: ``"default"`` clears a stored mode (None means "leave it").
+    rollback_mode: RollbackMode | Literal["default"] | None = None
+    #: Turning it off needs an admin (D-28).
+    protected: bool | None = None
 
     @field_validator("hostname")
     @classmethod
@@ -140,7 +152,18 @@ class HostResponse(BaseModel):
     os_facts_collected_at: datetime | None
     ssh_host_key_entry: str | None
     group_ids: list[int] = []
+    stateful: bool = False
+    rollback_mode: str | None = None
+    protected: bool = False
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_rollback_mode(self) -> str:
+        """The mode that applies when no quiesce relaxes it."""
+        from app.actions.rollback_policy import rollback_policy  # noqa: PLC0415
+
+        return rollback_policy(self.stateful, self.rollback_mode).mode.value

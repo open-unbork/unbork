@@ -359,6 +359,13 @@ async def _trigger_group_sync(
         logger.info("GitOps: no hosts in group %d, skipping sync", group_id)
         return []
 
+    # C-016: a protected member is imported for, never written to.
+    from app.sync.protection import split_protected  # noqa: PLC0415
+
+    host_ids, shielded = await split_protected(db, host_ids)
+    for host_id in shielded:
+        logger.info("GitOps: host %d in group %d is protected; not syncing it", host_id, group_id)
+
     canonical_to_db = {canonical: db_name for db_name, canonical in _DB_TO_CANONICAL.items()}
 
     async def _stage(host_id: int, module_type: str, module_filter: list[str] | None):

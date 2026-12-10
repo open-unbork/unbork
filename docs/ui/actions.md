@@ -522,6 +522,10 @@ supports_host: true          # can target a single host?
 supports_fleet: false        # can target every host in the inventory?
                              # Conservative default; flip to true only for
                              # truly fleet-wide work (drift checks, etc.).
+allow_on_protected: false    # may it run on a protected host? Leave false
+                             # unless the action only reads (a report).
+                             # A group run skips protected members unless
+                             # this is true. See hosts.md, "Protected hosts".
 playbook_timeout_seconds: 1800  # optional; floor for the main playbook's
                              # wall-clock budget. Effective timeout is
                              # max(this, the global ansible.playbook_timeout
@@ -592,15 +596,27 @@ are working examples of every field.
 
 Set `destructive: true` on the manifest when the action mutates host
 state in a way that's hard to undo (reboots, package upgrades, config
-rewrites). For destructive actions, **if the host has a Proxmox VM
-mapping**, unbork automatically:
+rewrites). For a destructive action with **Snapshot** on, unbork:
 
-1. Takes a Proxmox snapshot named `unbork-<run_id>-<timestamp>`.
-2. Runs the playbook.
-3. Runs a post-run SSH + services + packages health check.
-4. On success, deletes the snapshot.
-5. On failure, rolls the VM back to the snapshot, starts it, waits for
-   SSH, and marks the host as `out_of_sync`.
+1. Checks that the host can be snapshotted, and refuses it before
+   anything runs when it cannot ([below](#hosts-that-cannot-be-snapshotted)).
+2. Takes a Proxmox snapshot named `unbork-<run_id>-<timestamp>`, with the
+   VM's memory when that is turned on ([below](#keeping-the-vms-memory-in-the-snapshot)).
+3. Runs the playbook.
+4. Runs the action's verify playbook, or a built-in SSH + services +
+   packages health check.
+5. On success, deletes the snapshot.
+6. On failure, does what the host's **rollback mode** says
+   ([below](#rollback-mode-hosts-that-hold-data)): rolls the VM back,
+   waits for SSH, marks the host `out_of_sync` and deletes the snapshot;
+   or keeps the snapshot and waits for a person; or keeps it.
+7. After a rollback, records what it discarded
+   ([below](#what-a-rollback-discarded)).
+
+A snapshot that is kept (waiting for confirmation, mode `never`, or a
+failed rollback) is removed by the hourly cleanup after
+`workflow.snapshot_max_age_hours`, except one that still waits for
+confirmation.
 
 If Proxmox reports the VM as locked when the snapshot is taken (most
 often because a scheduled backup is running), unbork waits and retries
@@ -610,14 +626,151 @@ lock to clear …` line. If the lock hasn't cleared after
 **Settings › Workflows › Minutes to wait for a locked VM** (default 30,
 `0` turns the wait off), that host fails before anything runs on it.
 
-Destructive actions on hosts **without** a VM mapping still execute —
-you'll see a `[snapshot] skipped — host has no Proxmox VM mapping (no
-rollback available on failure)` line in the run log, and the playbook
-runs without the safety net. This is a deliberate choice: the action
-system works on bare metal too.
+#### Hosts that cannot be snapshotted
+
+Before a destructive run with snapshots on starts (and before any
+quiesce), unbork asks the hypervisor whether each host can be snapshotted
+now. It cannot when:
+
+- it has no VM mapping (bare metal, or a VM unbork doesn't know);
+- its VM mapping points at a Proxmox node unbork no longer has;
+- the Proxmox node does not answer;
+- the VM has no disks, or a disk is on storage that cannot snapshot it
+  (iSCSI, or a raw image on LVM, directory, NFS or CIFS storage; a
+  container on directory storage);
+- a disk's storage has less free space than **Settings › Workflows ›
+  Free space a VM's storage needs** (`workflow.snapshot_min_free_gb`,
+  default 2 GB, `0` turns this check off).
+
+A storage type unbork doesn't know counts as possible: the snapshot
+attempt decides.
+
+By default (**Settings › Actions › What a destructive run does with a
+host that cannot be snapshotted**, `actions.unsnapshottable_host` =
+`warn`) such a host still runs, without a rollback point, and the run log
+says why. Set it to `refuse` to fail the host before anything runs on it;
+the run log and the host run's error then say why:
+
+```
+[snapshot] not possible: host has no VM mapping
+Refused: no snapshot is possible for web-3 (host has no VM mapping). Run with snapshots turned off to proceed without a rollback point.
+```
+
+In a group run only the refused members fail; the others run.
+The **rollback point** panel on a host's Overview asks the same question
+before you run anything: press **check**
+(`GET /api/hosts/{id}/snapshot-check`).
+
+With `refuse`, a schedule or alert action can still run a destructive
+action on such a host on purpose: turn its **Snapshot** switch off. The
+run then has no rollback point, and its log says so. A run started from
+the **Run** dialog has no such switch yet.
 
 Non-destructive actions never trigger snapshot wrapping regardless of
 VM mapping.
+
+#### Keeping the VM's memory in the snapshot
+
+By default the snapshot holds the VM's disks only, so a rollback brings
+the machine back as if it had lost power: it boots again, and anything
+that was running starts from scratch. With **Settings › Workflows ›
+Include a VM's memory in the snapshot** (`workflow.snapshot_include_memory`)
+turned on, the snapshot also saves the VM's memory, and a rollback returns
+a running machine with its processes intact. Proxmox resumes the VM
+itself, so unbork does not start it; it still waits for SSH.
+
+What it costs:
+
+- Taking the snapshot lasts as long as writing the VM's memory to storage
+  (seconds per GB), and the VM is paused briefly while it is written.
+  Services with short timeouts may notice.
+- It needs as much free space as the VM has memory, on the VM's state
+  storage (`vmstate_storage`, else the first disk's storage), on top of
+  the free-space floor.
+- The wait for the snapshot task is
+  `workflow.snapshot_memory_timeout_minutes` (default 15) instead of two
+  minutes.
+
+After a memory rollback the guest's clock is behind until time sync
+corrects it, and its open network connections are gone. A verify
+playbook that compares times may need to allow for that.
+
+A container, a stopped VM, a VM with PCI passthrough (`hostpci*`) or one
+without enough state storage gets a disk-only snapshot instead. The run
+goes on and its log says why:
+
+```
+[snapshot] memory not included: VM 101 has PCI passthrough (hostpci0)
+[snapshot] created unbork-42-1765280000 on pve1/101
+```
+
+A snapshot that holds memory is logged as
+`[snapshot] created unbork-42-1765280000 on pve1/101 (with memory)`.
+
+#### Rollback mode: hosts that hold data
+
+Step 6 throws away everything written on the host since the snapshot. On a
+host that holds data (a database, a mail store, a file share) that may be
+worse than the failed upgrade. Each host therefore has a **rollback mode**,
+set in the host's edit dialog and shown on its Overview tab (see [Hosts](hosts.md#rollback-policy)):
+
+| Mode | A failed destructive run… |
+|------|---------------------------|
+| `auto` | rolls the VM back, as described above. The default for a host not marked stateful. |
+| `confirm` | keeps the snapshot and waits. The host run ends `failed` with **awaiting confirmation**; a person confirms or declines the rollback on the run page. The default for a host marked **stateful**. |
+| `never` | keeps the snapshot and never rolls back. Restore it in Proxmox by hand if you need to. |
+
+A host that is not rolled back says so in its run log:
+
+```
+[rollback] not run: db-1 has rollback_mode=confirm (stateful); snapshot unbork-42-1765280000 kept
+[rollback] Rollback of db-1 waits for confirmation: confirm or decline it on the run page. Snapshot unbork-42-1765280000 is kept until then.
+```
+
+The run page shows such a host with a warning that names the snapshot and
+how old it is, and two buttons: **Roll back now** (after a confirmation
+that repeats the age) and **Keep current state**. Someone without
+permission to run actions on the host sees the warning and no buttons.
+The host's runs list shows the run as *awaiting rollback confirmation*.
+
+**Confirm** (`POST /api/actions/runs/{id}/host-runs/{host_run_id}/rollback`)
+claims the host like any other operation, rolls it back, starts it, waits
+for SSH and deletes the snapshot; nothing else runs on the host meanwhile.
+**Decline** (`DELETE` on the same path) leaves the host as the run left
+it. Both need `actions.run` on the host and write an audit entry
+(`action_rollback_confirmed`, `action_rollback_declined`). The hourly
+snapshot cleanup never deletes a snapshot that awaits confirmation.
+On a [protected host](hosts.md#protected-hosts) **Confirm** is refused
+(`409 host_protected`), since reverting the VM writes to it; lift the
+protection first, or decline.
+
+A run that [quiesced](#quiesce-hooks-for-stateful-applications) a stateful
+host wrote nothing a rollback could lose, so for that run the stateful
+default becomes `auto` and the host rolls back on its own. A mode you set
+explicitly is kept: a quiesced host whose mode is `confirm` stays **closed**
+until the rollback is confirmed or declined, and is reopened then (the
+unquiesce playbook gets `unbork_run_outcome` `rolled_back` or `failed`).
+
+The assistant follows the same modes: it never rolls back a `never` host,
+and its automatic rollback after a fix made things worse only touches
+`auto` hosts.
+
+#### What a rollback discarded
+
+A rollback takes the host back to the moment its snapshot was taken, so
+everything written to it since then is gone, not only the failed run's
+changes. unbork does not know what those writes were, only how long the
+window was, and says that after every rollback:
+
+```
+[rollback] db-1 is back at 2026-12-09 10:00:00 UTC. Everything written to it in the 14m32s since then was discarded, including this run's changes.
+[rollback] the machine was started fresh from the snapshot's disks.
+```
+
+The same goes into one `action_rollback` audit entry per host (see
+[Operations](operations.md)), and the run's host rows carry
+`rolled_back_at`, `snapshot_taken_at` and `rollback_discarded_seconds`.
+A rollback that failed says it discarded nothing.
 
 ### Custom verification (pack-supplied)
 

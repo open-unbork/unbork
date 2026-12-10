@@ -29,6 +29,7 @@ import { CaCertsTab } from "./_tabs/config/ca-certs"
 import { ResolverTab } from "./_tabs/config/resolver"
 import { EditHostDialog } from "./_dialogs/edit-host"
 import { SyncPreviewDialog, type SyncPreviewState } from "./_dialogs/sync-preview"
+import { PROTECTED_HINT, ProtectedTag, StatefulTag } from "@/components/rollback"
 
 type HostTab = "overview" | "groups" | "rules" | "services" | "hosts-file" | "users" | "cron-jobs" | "packages" | "ca-certs" | "dns" | "actions" | "schedules" | "metrics"
 
@@ -226,7 +227,7 @@ export default function HostDetailPage() {
     <>
       <PageHead
         crumbs={[{ label: "fleet", href: "/hosts" }, { label: "hosts", href: "/hosts" }]}
-        title={host ? <><span>{host.hostname}</span> <Status s={host.sync_status} /></> : hostLoading ? "Loading…" : `Host #${id}`}
+        title={host ? <><span>{host.hostname}</span> <Status s={host.sync_status} /> <StatefulTag host={host} /> <ProtectedTag host={host} /></> : hostLoading ? "Loading…" : `Host #${id}`}
         sub={host ? <>{host.ip_address} · {host.os_pretty_name ?? "not collected"} · last sync {ageLabel(host.last_sync_at)}</> : undefined}
         actions={
           host && (
@@ -246,8 +247,8 @@ export default function HostDetailPage() {
                   <button type="button" className="btn btn-sm btn-ghost" disabled={collecting || !host.ssh_key_id} title={host.ssh_key_id ? "Collect current state for all modules" : "No SSH key assigned"} onClick={handleCollectAll}>
                     {collecting ? "collecting…" : "collect all"}
                   </button>
-                  <button type="button" className="btn btn-sm" disabled={!host.ssh_key_id || !!syncPreview} title={host.ssh_key_id ? "Preview and sync all modules to this host" : "No SSH key assigned"} onClick={openSyncAllPreview}>
-                    sync all
+                  <button type="button" className="btn btn-sm" disabled={!host.ssh_key_id || !!syncPreview} title={!host.ssh_key_id ? "No SSH key assigned" : host.protected ? "Protected: shows what would differ; nothing is applied" : "Preview and sync all modules to this host"} onClick={openSyncAllPreview}>
+                    {host.protected ? "differences" : "sync all"}
                   </button>
                   {!host.ssh_host_key_entry && (
                     <button type="button" className="btn btn-sm btn-ghost text-warn" disabled={trustingKey} onClick={() => setTrustKeyOpen(true)}>
@@ -310,6 +311,7 @@ export default function HostDetailPage() {
         </div>
       </PageHead>
 
+      {host?.protected && <Banner tone="warn" flush>{PROTECTED_HINT} Only an admin can lift it.</Banner>}
       {errorDetail != null && <Banner tone="danger" flush>Sync check encountered errors. {errorDetail}</Banner>}
 
       {primaryTab === "overview" && (
@@ -383,6 +385,7 @@ export default function HostDetailPage() {
           applyError={applyError}
           onClose={closeSyncPreview}
           onApply={syncPreview.scope === "all" ? applyBulkSync : applyModuleSync}
+          protectedHost={!!host?.protected}
         />
       )}
     </>

@@ -26,6 +26,8 @@ interface ActionRunDialogProps {
   open: boolean
   onClose: () => void
   hostOsCodename?: string | null
+  /** The target host is protected (C-016). */
+  hostProtected?: boolean
   /**
    * When opened from a target rather than from an action ("Run action…"
    * on a host or group), the dialog also picks the action: pass every
@@ -84,7 +86,7 @@ export function formValuesFromRun(action: ActionDefinition, run: ActionRun): { v
 
 const NO_PARAMS: Record<string, unknown> = {}
 
-export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOsCodename, actions, onPickAction, targetLabel, rerunOf }: ActionRunDialogProps) {
+export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOsCodename, hostProtected, actions, onPickAction, targetLabel, rerunOf }: ActionRunDialogProps) {
   const canRun = useCan("actions.run")
   const router = useRouter()
   const { trackRun } = useActionTray()
@@ -227,7 +229,12 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
         json: body,
       })
       trackRun(run)
-      toast.success("Action started")
+      const skipped = run.skipped_protected?.length ?? 0
+      toast.success(
+        skipped
+          ? `Action started; ${skipped} protected ${skipped === 1 ? "host is" : "hosts are"} left out`
+          : "Action started",
+      )
       onClose()
       // Navigate to run page
       const base = scope === "host" ? `/hosts/${targetId}` : `/groups/${targetId}`
@@ -240,7 +247,9 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
     }
   }
 
-  const blocked = submitting || !!action.unresolved || missingDestination || !canRun
+  // The API refuses it too; saying so here saves a round trip.
+  const refusedProtected = scope === "host" && !!hostProtected && !action.allow_on_protected
+  const blocked = submitting || !!action.unresolved || missingDestination || !canRun || refusedProtected
   const current = scope === "host" ? hostOsCodename : groupSingleCodename
 
   return (
@@ -309,6 +318,13 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
         <div className="text-[11.5px] text-text-2">
           This action takes the application offline for the whole run.
         </div>
+      )}
+
+      {refusedProtected && (
+        <Banner tone="warn">
+          This host is protected, and <span className="mono">{action.key}</span> does not declare{" "}
+          <span className="mono">allow_on_protected</span>, so it does not run here.
+        </Banner>
       )}
 
       {action.unresolved && (

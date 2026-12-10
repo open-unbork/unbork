@@ -91,6 +91,15 @@ class ActionManifest(BaseModel):
     version: str
     estimated_duration: str
     destructive: bool = False
+    allow_on_protected: bool = Field(
+        default=False,
+        description=(
+            "Whether the action may run on a protected host (one unbork never "
+            "writes configuration to). Leave it False unless the action only "
+            "reads, such as a report. A group run leaves protected members "
+            "out unless this is True."
+        ),
+    )
     supports_group: bool = True
     supports_host: bool = True
     supports_fleet: bool = Field(

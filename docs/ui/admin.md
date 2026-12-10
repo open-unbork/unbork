@@ -126,6 +126,22 @@ everything except changing their password is refused. The user is not
 notified; tell them out of band. New accounts are viewers unless a role is
 chosen.
 
+### Forgot password
+
+**Forgot password?** under the password field on the sign-in page asks for
+an email address and always gives the same answer, whether or not an
+account has that address. If one does, and it is active and has a local
+password, unbork mails it a link to **Choose a new password**. The link
+works once and for one hour. Setting a password through it signs nobody in,
+ends every session the account had, and writes a `password_reset` row to
+the audit log. It does not change the account's role or re-activate it.
+
+It needs the mail server and `notifications.public_url` (see
+[Email notifications](notifications.md)); without them nothing is sent and
+the server logs a warning. Leaving email unconfigured is how to turn it off.
+Accounts that sign in through a directory get no email. The admin reset on
+the Users page and the command line below work either way.
+
 ### Changing your own password
 
 Use **Change password…** in the account menu behind the avatar at the foot

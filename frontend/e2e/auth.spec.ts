@@ -94,3 +94,38 @@ test.describe("Logout", () => {
     await expect(page).toHaveURL(/\/login/)
   })
 })
+
+test.describe("Password reset (C-023)", () => {
+  const SENT = "If that address has an account with a password, a link is on its way."
+
+  test("the login page links to it", async ({ page }) => {
+    await page.goto("/login")
+    await page.getByRole("link", { name: "Forgot password?" }).click()
+    await expect(page).toHaveURL(/\/forgot-password/)
+    await expect(page.getByRole("heading", { name: "Forgot password" })).toBeVisible()
+  })
+
+  test("any address gets the same answer", async ({ page }) => {
+    for (const address of [TEST_EMAIL, "nobody-here@example.com"]) {
+      await page.goto("/forgot-password")
+      await page.locator("#forgot-email").fill(address)
+      await page.getByRole("button", { name: "Send reset link" }).click()
+      await expect(page.getByText(SENT)).toBeVisible()
+    }
+  })
+
+  test("a bad token says the link is no longer valid", async ({ page }) => {
+    await page.goto("/reset-password#token=not-a-real-token")
+    await page.locator("#new-password").fill("A-new-password-1!")
+    await page.locator("#confirm-password").fill("A-new-password-1!")
+    await page.getByRole("button", { name: "Set new password" }).click()
+    await expect(page.getByText("This link is no longer valid. Ask for a new one.").first()).toBeVisible()
+    await expect(page.getByRole("link", { name: "Ask for a new link" })).toBeVisible()
+  })
+
+  test("no token at all offers a new link", async ({ page }) => {
+    await page.goto("/reset-password")
+    await expect(page.getByRole("link", { name: "Ask for a new link" })).toBeVisible()
+    await expect(page).toHaveURL(/\/reset-password/)
+  })
+})

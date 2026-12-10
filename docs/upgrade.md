@@ -76,6 +76,30 @@ told and allowed to run.
 One exception: a fix that closes a security hole may refuse something
 that used to work, in any release. Its upgrade notes say so.
 
+### Upgrading past 2.0.0: refusing hosts that cannot be snapshotted
+
+Before a destructive action with snapshots on, unbork now asks whether
+each host can be snapshotted: no VM mapping, storage that cannot
+snapshot, less free space than `workflow.snapshot_min_free_gb`, or a
+Proxmox node that does not answer. By default
+(`actions.unsnapshottable_host` = `warn`) nothing changes for such a
+host: the run log says why it was not snapshotted, and it runs without a
+rollback point, as before.
+
+Set `actions.unsnapshottable_host` to `refuse` to fail those hosts before
+their playbook starts. A schedule that runs a destructive action on
+bare-metal or unmapped hosts then starts failing on those hosts.
+
+List the schedules `refuse` would stop, with the hosts and reasons,
+before you change it:
+
+```bash
+python -m app.actions.snapshot_readiness
+```
+
+`GET /api/actions/snapshot-readiness` answers the same. For each one,
+map the hosts to their VMs or turn snapshots off for the schedule.
+
 ### Upgrading to 2.0.0: the rename
 
 2.0.0 is the first release under the name unbork. Every name an operator

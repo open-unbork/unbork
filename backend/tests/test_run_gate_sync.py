@@ -167,7 +167,18 @@ async def test_a_deferral_holds_the_job_without_blocking_the_host(db, gate, sent
     assert await dispatch_next_pending_for_host(db, host_id, exclude_sync_job_id=later_id) is None
 
 
-async def test_the_retry_task_sends_a_due_held_job_and_the_gate_is_asked_again(db, gate, sent):
+async def _make_due(db, model, row_id):
+    await db.execute(
+        update(model)
+        .where(model.id == row_id)
+        .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await db.commit()
+
+
+async def test_the_retry_task_asks_before_it_sends_a_due_held_job(db, gate, sent):
+    """C-066: a due row is asked about in the retry task; only an allow
+    costs a send, and the claim asks once more."""
     from app.tasks.run_gate_retry import _retry_held_async
 
     host_id = (await create_host(db)).id
@@ -176,23 +187,25 @@ async def test_the_retry_task_sends_a_due_held_job_and_the_gate_is_asked_again(d
     await _claim(db, held_id, host_id)
     sent.clear()
 
-    # Not due: nothing is sent.
+    # Not due: nothing is sent, and the gate is not asked.
+    assert await _retry_held_async() == {"syncs": 0, "action_runs": 0}
+    assert (sent, len(gate.asked)) == ([], 1)
+
+    # Due, but the gate still defers: held again, nothing sent.
+    await _make_due(db, SyncJob, held_id)
     assert await _retry_held_async() == {"syncs": 0, "action_runs": 0}
     assert sent == []
+    assert len(gate.asked) == 2
+    assert (await _fresh(db, held_id)).gate_retry_at > datetime.now(UTC) + timedelta(minutes=50)
 
-    await db.execute(
-        update(SyncJob)
-        .where(SyncJob.id == held_id)
-        .values(gate_retry_at=datetime.now(UTC) - timedelta(seconds=1))
-    )
-    await db.commit()
+    # Due and allowed: sent, and the claim asks again.
+    await _make_due(db, SyncJob, held_id)
+    gate.verdict = ALLOW
     assert await _retry_held_async() == {"syncs": 1, "action_runs": 0}
     assert sent == [held_id]
     assert (await _fresh(db, held_id)).gate_retry_at is None
-
-    gate.verdict = ALLOW
     assert await _claim(db, held_id, host_id) is True
-    assert len(gate.asked) == 2
+    assert len(gate.asked) == 4
 
 
 async def test_the_inner_sync_of_builtin_sync_is_not_asked(db, gate, sent):

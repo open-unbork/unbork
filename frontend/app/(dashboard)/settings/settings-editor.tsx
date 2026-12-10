@@ -133,7 +133,7 @@ const CATEGORIES: Record<string, Category> = {
   },
   actions: {
     label: "Actions",
-    keys: ["actions.preflight_enabled"],
+    keys: ["actions.preflight_enabled", "actions.unsnapshottable_host", "run_gate.gate_timeout_seconds"],
   },
   scheduling: {
     label: "Scheduling",
@@ -141,7 +141,13 @@ const CATEGORIES: Record<string, Category> = {
   },
   workflow: {
     label: "Workflows",
-    keys: ["workflow.snapshot_max_age_hours", "workflow.snapshot_lock_wait_minutes"],
+    keys: [
+      "workflow.snapshot_max_age_hours",
+      "workflow.snapshot_lock_wait_minutes",
+      "workflow.snapshot_min_free_gb",
+      "workflow.snapshot_include_memory",
+      "workflow.snapshot_memory_timeout_minutes",
+    ],
   },
   alerts: {
     label: "Alert intake",

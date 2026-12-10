@@ -241,6 +241,75 @@ actions on this host run without snapshot protection. To map every host in
 one pass, use **Discover VM mappings** on the
 [Hypervisors](settings.md#proxmox-settings) page.
 
+### Rollback policy
+
+Two settings say what a failed [destructive action](actions.md#rollback-mode-hosts-that-hold-data)
+may do to this host:
+
+- **Stateful**: the host holds data a rollback would lose. A stateful host
+  is not rolled back automatically unless the run quiesced it.
+- **Rollback mode**: `auto` (roll back on failure), `confirm` (keep the
+  snapshot and wait for a person), `never` (keep it), or *default*, which is
+  `confirm` for a stateful host and `auto` for any other.
+
+Set both under **Rollback** in the host's **edit** dialog: the
+**Stateful** checkbox and a **rollback mode** of *Default* (which names
+what it resolves to for this host), *Automatic*, *Ask first* or *Never*.
+They need permission to edit this host's configuration. A stateful host
+carries a **stateful** chip next to its name in the host list and on its
+page (its title gives the rollback mode), and the host list has a
+**stateful** filter. The **rollback point** panel on the Overview shows
+the mode and, when you press **check**, whether a destructive run could
+snapshot the host now, or why not.
+
+The API fields are `stateful` and `rollback_mode` (`"default"` clears a
+stored mode) on `PUT /api/hosts/{id}`; responses also carry
+`effective_rollback_mode`. Changing either writes a
+`host_rollback_policy_changed` audit entry.
+
+### Protected hosts
+
+A protected host is one unbork watches but never writes to. Use it for a
+host whose configuration someone else owns, or one that must not change
+while it is being investigated.
+
+What is refused on a protected host:
+
+- Every configuration sync: the **sync** buttons, **Sync all**, a plan
+  applied from **Plans**, a group sync, GitOps, a sync an action queues
+  after it runs (`post_run_sync`, `post_run_register`) and `_builtin.sync`.
+  A request for this host is answered `409 host_protected` and no job is
+  created; a group sync leaves the host out and lists it under
+  `skipped_protected`. A job queued before the host was protected ends
+  `failed` with *Host is protected: unbork does not write configuration
+  to it.* when it reaches the worker, and nothing runs.
+- CA certificate deploys, including the automatic one when the host joins
+  a group that has certificates.
+- Actions, unless the pack's manifest declares `allow_on_protected: true`
+  (see [the manifest reference](actions.md)). A group run leaves the
+  protected members out (their rows read *skipped*); a run on the host
+  alone, or on a group where every member is protected, is refused. A due
+  schedule that would be refused is skipped and audited as
+  `scheduled_action.protected_skipped`.
+- Confirming a kept rollback: it reverts the whole VM. Declining still
+  works.
+- Changes by the assistant: on a protected host its SSH tool runs only
+  commands it classifies as read-only, in every approval mode, and takes no
+  snapshot.
+
+What still works: facts collection, state collection, drift checks (a
+difference reads *would differ (protected)*, with no sync button),
+`_builtin.drift_check` and `_builtin.collect_state`, metrics, the terminal,
+and the sync preview, which shows the differences with **Apply** turned
+off.
+
+Set it with **Protected** in the host's **edit** dialog. Turning it on
+needs permission to edit this host's configuration; turning it off needs
+an admin. A protected host carries a **protected** chip next to its name
+and a banner on its page. The API field is `protected` on
+`POST /api/hosts` and `PUT /api/hosts/{id}`; every change writes a
+`host_protection_changed` audit entry.
+
 ---
 
 ## Discovery

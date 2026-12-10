@@ -15,6 +15,7 @@ export async function mockRun(
     parameters = {},
     parallelism = 1,
     actionVersion = "1.0",
+    hostRun = {},
   }: {
     id?: number
     log: string
@@ -25,6 +26,8 @@ export async function mockRun(
     parameters?: Record<string, unknown>
     parallelism?: number
     actionVersion?: string
+    /** Merged into every host run, e.g. a rollback state. */
+    hostRun?: Record<string, unknown>
   },
 ) {
   const hostRuns = Array.from({ length: hosts }, (_, i) => ({
@@ -39,6 +42,7 @@ export async function mockRun(
     error_message: null,
     snapshot_name: null,
     pending_reason: null,
+    ...hostRun,
   }))
   const run = {
     id,

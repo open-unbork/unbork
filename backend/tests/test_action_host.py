@@ -27,6 +27,7 @@ from sqlalchemy import select
 
 from app.models.action_run import ActionHostRun, ActionRun
 from tests.conftest import create_host, create_ssh_key
+from tests.snapshot_capable import SnapshotCapable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -85,7 +86,7 @@ def bypass_preflight():
         yield
 
 
-class _FakeProxmoxClient:
+class _FakeProxmoxClient(SnapshotCapable):
     """In-memory stand-in mirroring ``test_action_group.py``'s helper."""
 
     def __init__(self) -> None:

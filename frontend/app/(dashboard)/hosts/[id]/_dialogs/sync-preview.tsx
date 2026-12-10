@@ -19,12 +19,15 @@ export function SyncPreviewDialog({
   applyError,
   onClose,
   onApply,
+  protectedHost = false,
 }: {
   preview: SyncPreviewState
   applying: boolean
   applyError: string | null
   onClose: () => void
   onApply: () => void
+  /** The host is protected (C-016): the diff is shown, nothing is applied. */
+  protectedHost?: boolean
 }) {
   const noChanges = !!preview.diffs && !preview.loading && !preview.error && !preview.diffs.some((d) => d.has_changes)
 
@@ -37,7 +40,13 @@ export function SyncPreviewDialog({
         <>
           <button type="button" className="btn ml-auto" disabled={applying} onClick={onClose}>{noChanges ? "Close" : "Cancel"}</button>
           {!noChanges && (
-            <button type="button" className="btn btn-primary" disabled={applying || preview.loading || !!preview.error || !preview.diffs} onClick={onApply}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={protectedHost || applying || preview.loading || !!preview.error || !preview.diffs}
+              title={protectedHost ? "Protected: unbork does not write configuration to this host" : undefined}
+              onClick={onApply}
+            >
               {applying ? "Applying…" : "Apply changes"}
             </button>
           )}
@@ -49,6 +58,11 @@ export function SyncPreviewDialog({
       {preview.diffs && !preview.loading && (
         <div className="flex flex-col gap-2">
           {noChanges && <Banner tone="ok">Everything is already in sync.</Banner>}
+          {protectedHost && !noChanges && (
+            <Banner tone="warn">
+              These would differ (protected). unbork does not write configuration to a protected host, so nothing here can be applied.
+            </Banner>
+          )}
           {[...preview.diffs]
             .sort((a, b) => Number(b.has_changes) - Number(a.has_changes))
             .map((d) => (

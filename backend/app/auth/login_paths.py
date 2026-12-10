@@ -17,7 +17,11 @@ Part of the plugin contract versioned by ``app.auth.permissions.PLUGIN_API``.
 
 from __future__ import annotations
 
-_CORE = ("/api/auth/jwt/login", "/api/auth/register")
+#: ``/api/auth/forgot-password`` takes no password but names an account
+#: (``email``) and makes the server send it mail, so it gets the same
+#: per-account budget. ``/api/auth/reset-password`` names no account; the
+#: general API limiter covers it.
+_CORE = ("/api/auth/jwt/login", "/api/auth/register", "/api/auth/forgot-password")
 
 _paths: set[str] = set(_CORE)
 

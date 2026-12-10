@@ -31,6 +31,7 @@ from app.models.host import Host
 from app.models.host_group import HostGroup
 from app.models.sync_job import SyncJob
 from app.models.user import User
+from app.sync.protection import refuse_if_protected, split_protected
 
 router = APIRouter(prefix="/ca-certs", tags=["ca-cert-actions"])
 
@@ -84,6 +85,7 @@ async def deploy_ca_certs_to_host(
     host = (await db.execute(select(Host).where(Host.id == host_id))).scalar_one_or_none()
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
+    refuse_if_protected(host)
     if not host.ssh_key_id:
         raise HTTPException(status_code=400, detail="Host has no SSH key assigned")
     if await host_has_running_ca_cert_action(host_id, db):
@@ -114,10 +116,11 @@ async def deploy_ca_certs_to_group(
         raise HTTPException(status_code=404, detail="Group not found")
 
     host_ids = await group_member_ids_or_400(db, group_id)
+    writable, shielded = await split_protected(db, host_ids)
 
     triggered = 0
     skipped = 0
-    for hid in host_ids:
+    for hid in writable:
         job = await enqueue_ca_cert_action_for_host(
             hid,
             db,
@@ -130,7 +133,12 @@ async def deploy_ca_certs_to_group(
             triggered += 1
 
     await db.commit()
-    return {"triggered": triggered, "skipped": skipped, "total_hosts": len(host_ids)}
+    return {
+        "triggered": triggered,
+        "skipped": skipped,
+        "skipped_protected": shielded,
+        "total_hosts": len(host_ids),
+    }
 
 
 # ---------------------------------------------------------------------------
