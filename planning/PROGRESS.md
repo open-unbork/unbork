@@ -151,3 +151,7 @@ Work branch: `claude/project-thread-wq7ahr` (the session's assigned branch, in p
 - 2026-12-09 Stage 4 review: pass (planning/reviews/stage-4.md). 31 findings: 18 fixed, 13 deferred (PR-35 to PR-38, BUG-180 to BUG-182, D-56), none rejected. Local suite 5,310 passed. Real-host checks not run (no lab access).
 - 2026-12-09 Stage 4 real-hypervisor checks on tester2 (VM 801) from lin-manager-2: C-044, S-003, C-005 pass. Token privilege hint fixed in ae52598.
 - 2026-12-09 Stage 4 answers (D-57): D-56 (b) built (confirm refused on protected hosts); unsnapshottable_host default warn; C-067 to C-069 added to stage 5.
+
+## 2026-12-10 Stage 5 started
+
+Work branch: `claude/project-thread-hz7l4x` (the session's assigned branch, in place of `roadmap/stage-5`). Base: `f4bf0f2` (dev after #322). Entry criterion: Dennis said to start ("Go ahead with stage 5", 2026-12-10).
