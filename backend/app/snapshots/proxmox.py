@@ -229,30 +229,10 @@ class ProxmoxSnapshotProvider:
     # -- resolving ----------------------------------------------------------
 
     async def resolve(self, db: Any, host_id: int) -> VMRef | None:
-        from app.proxmox.models import ProxmoxNode  # noqa: PLC0415
-        from app.proxmox.vm_mapping import VMMapping  # noqa: PLC0415
-
-        mapping = (
-            await db.execute(select(VMMapping).where(VMMapping.host_id == host_id))
-        ).scalar_one_or_none()
-        if mapping is None:
-            return None
-        node = (
-            await db.execute(select(ProxmoxNode).where(ProxmoxNode.id == mapping.proxmox_node_id))
-        ).scalar_one_or_none()
-        if node is None:
-            raise SnapshotError(
-                f"Host {host_id} maps to VM {mapping.vmid}, but its Proxmox node is no "
-                f"longer configured in unbork."
-            )
-        return vm_ref(
-            host_id,
-            client=client_for(node),
-            pve_node=mapping.pve_node_name,
-            vmid=mapping.vmid,
-            vm_type=mapping.vm_type,
-            node_name=node.name,
-        )
+        found = (await self.resolve_many(db, [host_id]))[host_id]
+        if isinstance(found, SnapshotError):
+            raise found
+        return found
 
     async def resolve_many(
         self, db: Any, host_ids: list[int]
