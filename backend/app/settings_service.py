@@ -382,12 +382,16 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
         "default": 1,
         "min": 0,
         "max": 1,
-        "description": "Apply the token limit to chats as well as autonomous sessions.",
+        "description": (
+            "Apply the token limit to chats and manual investigations as well as autonomous "
+            "sessions."
+        ),
         "help": (
-            "While off, ai.max_tokens_total binds only sessions nobody is watching: scheduled "
-            "tasks, alert investigations and AI verification. A chat someone started from the "
-            "Assistant page then runs until the assistant finishes or another limit is reached "
-            "(turns, commands, the wall clock, the daily and monthly budgets)."
+            "While off, ai.max_tokens_total binds only sessions unbork starts on its own: "
+            "scheduled tasks, alert investigations started by intake, and AI verification. A "
+            "chat, an Investigate with AI on a run or host, or an alert's Investigate button then "
+            "runs until the assistant finishes or another limit is reached (turns, commands, the "
+            "wall clock, the daily and monthly budgets)."
         ),
     },
     "ai.wall_clock_seconds": {

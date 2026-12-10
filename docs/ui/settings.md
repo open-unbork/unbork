@@ -187,7 +187,7 @@ what it established, so the work is not wasted.
 | Max Iterations | `ai.max_iterations` | `15` | 1 – 100 | Model turns in one session. A full-auto alert session gets at least `ai.alert_max_commands` plus five. |
 | Max Commands | `ai.max_commands` | `20` | 1 – 200 | Shell commands across all hosts in one session. |
 | Max Tokens | `ai.max_tokens_total` | `200000` | 1000 – 5000000 | Prompt + completion tokens in one session, follow-ups included. |
-| Chat Token Limit | `ai.chat_token_limit` | `1` (on) | 0 – 1 | Apply Max Tokens to chats too. Off, it binds only autonomous sessions (scheduled tasks, alert investigations, AI verification); a chat is still bounded by the other caps and the budgets. |
+| Chat Token Limit | `ai.chat_token_limit` | `1` (on) | 0 – 1 | Apply Max Tokens to chats and manually started investigations too. Off, it binds only autonomous sessions (scheduled tasks, alert investigations started by intake, AI verification); the others are still bounded by the other caps and the budgets. |
 | Wall Clock | `ai.wall_clock_seconds` | `900` | 30 – 21600 s | Run time for one session. Time spent waiting for an approval does not count. |
 
 **Alert investigation.** Recording alerts is [Alert intake](#alert-intake),

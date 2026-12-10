@@ -1,7 +1,9 @@
 """``ai.chat_token_limit``: the token cap for autonomous sessions only.
 
-Off, a chat has no token cap. Scheduled tasks, alert investigations and
-verify steps, which nobody watches, keep ``ai.max_tokens_total``.
+Off, a session a person started (a chat, or an alert investigation from
+the Investigate button) has no token cap. Scheduled tasks, alert
+investigations started by intake and verify steps keep
+``ai.max_tokens_total``.
 """
 
 from __future__ import annotations
@@ -35,8 +37,14 @@ async def _set(db, key: str, value: str) -> None:
     invalidate_cache(key)
 
 
-def _session(mode: str, autonomy: str = "read_only") -> AISession:
-    return AISession(mode=mode, autonomy_level=autonomy, mission="m", action_run_id=None)
+def _session(mode: str, autonomy: str = "read_only", user_id: int | None = None) -> AISession:
+    return AISession(
+        mode=mode,
+        autonomy_level=autonomy,
+        mission="m",
+        action_run_id=None,
+        created_by_user_id=user_id,
+    )
 
 
 AUTONOMOUS = [
@@ -65,6 +73,22 @@ class TestCaps:
         await _set(db, "ai.max_tokens_total", "5000")
         caps = await LoopCaps.for_session(db, _session(mode, autonomy))
         assert caps.max_tokens_total == 5000
+
+    @pytest.mark.parametrize("autonomy", ["read_only", "approval", "full_auto"])
+    async def test_off_a_manual_alert_investigation_has_none(self, db, autonomy) -> None:
+        """The alert's Investigate button records who pressed it."""
+        await _set(db, "ai.chat_token_limit", "0")
+        caps = await LoopCaps.for_session(db, _session("alert_investigation", autonomy, 1))
+        assert caps.max_tokens_total is None
+
+    async def test_off_a_manual_full_auto_alert_keeps_its_tighter_caps(self, db) -> None:
+        await _set(db, "ai.chat_token_limit", "0")
+        caps = await LoopCaps.for_session(db, _session("alert_investigation", "full_auto", 1))
+        assert caps.max_commands == 15
+
+    async def test_by_default_a_manual_alert_investigation_keeps_the_cap(self, db) -> None:
+        caps = await LoopCaps.for_session(db, _session("alert_investigation", "read_only", 1))
+        assert caps.max_tokens_total == 200_000
 
     async def test_off_a_chat_keeps_its_other_caps(self, db) -> None:
         await _set(db, "ai.chat_token_limit", "0")

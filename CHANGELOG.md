@@ -12,8 +12,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 - `ai.chat_token_limit` (Settings → AI, on by default): turned off, the
   per-session token limit (`ai.max_tokens_total`) binds only autonomous
-  sessions (scheduled tasks, alert investigations, AI verification). Chats
-  are still bounded by turns, commands, the wall clock and the budgets.
+  sessions (scheduled tasks, alert investigations started by intake, AI
+  verification). Chats and manually started investigations are still
+  bounded by turns, commands, the wall clock and the budgets.
 - Frontend extension seam: an extension can add navigation entries, pages
   and panels on host and group pages. A Community install looks exactly as
   before.
