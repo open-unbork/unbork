@@ -8,7 +8,7 @@ import { useApiMutation } from "@/lib/mutations"
 import { shortAgo } from "@/lib/fleet"
 import { can, ROLE_INFO, useAuth, type Role } from "@/lib/auth"
 import type { AdminUser } from "@/lib/types"
-import { userPanels } from "@/lib/extensions"
+import { userPanels } from "@/lib/extension-lists"
 import { Banner, Confirm, Empty, Field, Filter, Modal, PageHead, Table, Tag, type Sort } from "@/components/ld"
 
 const CRUMBS = [

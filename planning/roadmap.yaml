@@ -690,8 +690,8 @@ items:
     depends_on: [C-061]
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-hz7l4x
     spec: items/S-006-frontend-extension-seam-navigation-entries-pages-host.md
     notes: "Extensions can add a Settings tab and nothing else; additive type change."
   - id: C-017

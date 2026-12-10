@@ -1,5 +1,6 @@
 "use client"
 
+import { HostExtensionPanels } from "@/components/extension-panels"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -346,6 +347,7 @@ export function OverviewTab({ hostId, host, groups, goTab }: { hostId: number; h
       </div>
 
       <AlertsSection hostId={hostId} />
+      <HostExtensionPanels host={host} />
     </div>
   )
 }

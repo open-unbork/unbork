@@ -12,8 +12,9 @@ import { MODULES } from "@/lib/modules"
 import { showError, showSuccess } from "@/lib/toast"
 import type { Host, HostGroup } from "@/lib/types"
 import { Kbd } from "@/components/ld"
-import { canAnywhere, useAuth } from "@/lib/auth"
-import { zonesFor } from "./zones"
+import { can, canAnywhere, useAuth } from "@/lib/auth"
+import { pages, settingsSections } from "@/lib/extension-lists"
+import { zonesFor, zoneDef } from "./zones"
 
 interface Entry {
   group: "destinations" | "config" | "hosts" | "groups" | "verbs"
@@ -62,13 +63,26 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     const go = (href: string) => () => router.push(href)
     const out: Entry[] = []
 
+    const listed = new Set<string>()
     for (const z of zonesFor(user)) {
       for (const it of z.items) {
+        listed.add(it.href)
         out.push({ group: "destinations", label: `${z.label} · ${it.label}`, keywords: [z.label, it.label], run: go(it.href), defaultVisible: true })
       }
     }
     for (const [k, label] of SETTINGS_SECTIONS) {
       out.push({ group: "destinations", label: `Settings · ${label}`, keywords: ["settings", label], run: go(`/settings?section=${k}`), defaultVisible: true })
+    }
+    // What an extension adds; Community has none. A Settings section is
+    // checked everywhere (`can`), as the Settings page shows it.
+    for (const x of settingsSections) {
+      if (x.permission && !can(user, x.permission)) continue
+      out.push({ group: "destinations", label: `Settings · ${x.label}`, keywords: ["settings", x.label], run: go(`/settings?section=${x.key}`), defaultVisible: true })
+    }
+    for (const p of pages) {
+      if (listed.has(`/ext?page=${p.key}`)) continue // already there as a nav entry
+      const zone = zoneDef(p.zone).label
+      out.push({ group: "destinations", label: `${zone} · ${p.title}`, keywords: [zone, p.title], run: go(`/ext?page=${p.key}`), defaultVisible: true, permission: p.permission })
     }
 
     // Module × group: a module's desired state is edited on the group's

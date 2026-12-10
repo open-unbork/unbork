@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { usePathname } from "next/navigation"
+import { Suspense, useCallback, useEffect, useState } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
 import { can, useAuth } from "@/lib/auth"
 import { useViewportWidth } from "@/hooks/use-viewport"
@@ -12,7 +12,7 @@ import { Palette } from "@/components/shell/palette"
 import { AccountMenu } from "@/components/shell/account-menu"
 import { ForcedPasswordChange } from "@/components/shell/forced-password-change"
 import { useShellCounts } from "@/components/shell/use-shell-counts"
-import { zoneDef, zoneForPath } from "@/components/shell/zones"
+import { zoneDef, zoneForPath, type ZoneKey } from "@/components/shell/zones"
 import { isAuthPage as isAuthPath } from "@/lib/auth-pages"
 
 /** Below this the pane overlays the content instead of sitting beside it. */
@@ -35,8 +35,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const w = useViewportWidth()
   const mobile = w < MOBILE
   const narrow = w < NARROW
-  const zone = zoneForPath(pathname)
-  const hasPane = zoneDef(zone).items.length > 0
+  // An extension page (`/ext?page=`) names its zone in the query, which
+  // only a Suspense-wrapped child may read in a static export.
+  const onExtPage = /^\/ext\/?$/.test(pathname)
+  const [extZone, setExtZone] = useState<ZoneKey | null>(null)
+  const zone = onExtPage ? (extZone ?? "overview") : zoneForPath(pathname)
+  const hasPane = zoneDef(zone, user).items.length > 0
 
   // The pane is open beside the content when there is room and closed
   // when there is not; the operator's toggle overrides that, but the
@@ -128,7 +132,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <header className="flex shrink-0 items-center gap-[9px] border-b border-line bg-surface px-3 py-[9px]">
             {/* eslint-disable-next-line @next/next/no-img-element -- static svg, no optimisation needed */}
             <img src="/logo.svg" alt="unbork" width={22} height={22} className="block" />
-            <span className="text-[12.5px] font-semibold">{zoneDef(zone).label}</span>
+            <span className="text-[12.5px] font-semibold">{zoneDef(zone, user).label}</span>
             <button type="button" className="btn btn-sm btn-ghost ml-auto" onClick={() => setPalette(true)} aria-label="Search">
               search
             </button>
@@ -145,7 +149,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {mobile && <MobileRail zone={zone} counts={counts} />}
+      {onExtPage && (
+        <Suspense fallback={null}>
+          <ExtZoneProbe pathname={pathname} onZone={setExtZone} />
+        </Suspense>
+      )}
       <Palette open={palette} onClose={() => setPalette(false)} />
     </div>
   )
+}
+
+/** Reports the zone of the extension page in `?page=` to the shell. */
+function ExtZoneProbe({ pathname, onZone }: { pathname: string; onZone: (z: ZoneKey) => void }) {
+  const search = useSearchParams()
+  const zone = zoneForPath(pathname, search.toString())
+  useEffect(() => onZone(zone), [zone, onZone])
+  return null
 }

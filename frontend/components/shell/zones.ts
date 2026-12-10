@@ -12,6 +12,7 @@
  * every module × group pair to keep that one keystroke away.
  */
 import { canAnywhere, type User } from "@/lib/auth"
+import { findPage, navItems } from "@/lib/extension-lists"
 
 export type ZoneKey = "overview" | "fleet" | "ops" | "assistant" | "settings"
 
@@ -104,9 +105,19 @@ export const ZONE_DEFS: ZoneDef[] = [
   },
 ]
 
-/** The zones this user's role can use. A zone without a permission is everyone's. */
+/** A zone with the extension entries (`navItems`) this user may see appended. */
+function withExtensions(z: ZoneDef, user: User | null): ZoneDef {
+  const extra = navItems.filter((n) => n.zone === z.k && (!n.permission || canAnywhere(user, n.permission)))
+  return extra.length ? { ...z, items: [...z.items, ...extra.map(({ label, href }) => ({ label, href }))] } : z
+}
+
+/**
+ * The zones this user's role can use. A zone without a permission is
+ * everyone's. Each carries the extension entries this user may see after
+ * Community's own.
+ */
 export function zonesFor(user: User | null): ZoneDef[] {
-  return ZONE_DEFS.filter((z) => !z.permission || canAnywhere(user, z.permission))
+  return ZONE_DEFS.filter((z) => !z.permission || canAnywhere(user, z.permission)).map((z) => withExtensions(z, user))
 }
 
 /** Settings sits at the bottom of the rail, not as a peer of the work. */
@@ -150,7 +161,13 @@ const ROUTE_ZONES: [string, ZoneKey][] = [
   ["/notifications", "settings"],
 ]
 
-export function zoneForPath(pathname: string): ZoneKey {
+/**
+ * `search` matters only on `/ext`, where the page named by `?page=` says
+ * which zone it belongs to.
+ */
+export function zoneForPath(pathname: string, search?: string): ZoneKey {
+  const path = withoutTrailingSlash(pathname)
+  if (path === "/ext") return findPage(new URLSearchParams(search ?? "").get("page"))?.zone ?? "overview"
   let best: [string, ZoneKey] | null = null
   for (const entry of ROUTE_ZONES) {
     const [prefix] = entry
@@ -161,8 +178,14 @@ export function zoneForPath(pathname: string): ZoneKey {
   return best ? best[1] : "overview"
 }
 
-export function zoneDef(k: ZoneKey): ZoneDef {
-  return k === "settings" ? SETTINGS_ZONE : (ZONE_DEFS.find((z) => z.k === k) ?? ZONE_DEFS[0])
+/**
+ * A zone's definition. With `user`, its items include the extension
+ * entries that user may see; without, Community's own only.
+ */
+export function zoneDef(k: ZoneKey, user?: User | null): ZoneDef {
+  if (k === "settings") return SETTINGS_ZONE
+  const z = ZONE_DEFS.find((d) => d.k === k) ?? ZONE_DEFS[0]
+  return user === undefined ? z : withExtensions(z, user)
 }
 
 /** `/overview/` → `/overview`. `trailingSlash: true` gives every pathname one; item hrefs have none. */
@@ -172,7 +195,7 @@ function withoutTrailingSlash(path: string): string {
 
 /**
  * Which pane item is the current page. Compares path, then the
- * `view`/`tab`/`section` param an item names. `siblings` are the pane's
+ * `view`/`tab`/`section`/`page` param an item names. `siblings` are the pane's
  * other items: an item with no query is its path's default view, so it
  * gives way only to a sibling on the same path that names the view shown.
  */
@@ -192,7 +215,7 @@ export function itemIsActive(
     return !siblings.some((s) => s !== item && s.href.includes("?") && itemIsActive(s, pathname, search))
   }
   const itemParams = new URLSearchParams(itemQuery)
-  for (const key of ["view", "tab", "section"]) {
+  for (const key of ["view", "tab", "section", "page"]) {
     const want = itemParams.get(key)
     if (want !== null) return search.get(key) === want
   }

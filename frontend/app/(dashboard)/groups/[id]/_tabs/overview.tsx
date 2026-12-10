@@ -9,6 +9,7 @@ import { countStatuses, plural, shortAgo, untilLabel, type Tone } from "@/lib/fl
 import { MODULES, moduleByAnyName, type ModuleDef, type ModuleId } from "@/lib/modules"
 import { isOrphaned, scheduleName, tallyLabel, useSchedules } from "@/lib/overview"
 import { Panel, RunStatus, Spark, Tag } from "@/components/ld"
+import { GroupExtensionPanels } from "@/components/extension-panels"
 import { MetricsDestinationsPanel } from "@/components/metrics-destinations-panel"
 import { toneVar } from "@/components/ld/tone"
 import type { ActionDefinition, ActionRun, DriftTrendSeries, GroupSummary, HostGroup, HostSummary, MemberModuleStatus, ScheduledAction, SyncRateSeries } from "@/lib/types"
@@ -166,6 +167,7 @@ export function GroupOverview({
       <RunsPanel id={id} coming={coming} runs={runs} catalog={catalog} members={total} onAll={() => onTab("activity")} />
 
       <SettingsBar group={group} settings={settings} />
+      <GroupExtensionPanels group={group} />
     </div>
   )
 }

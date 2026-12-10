@@ -8,7 +8,7 @@ import { can, ROLE_INFO, useAuth, type User } from "@/lib/auth"
 import { shortAgo } from "@/lib/fleet"
 import type { AIProvider, AIUsageSummary, AlertIntakeStatus, EmailSettings, GitRepository, GrafanaInstance, MetricsStatus, ProxmoxNode, SSHKey } from "@/lib/types"
 import { MetricsScrapeCard } from "@/components/metrics-scrape-card"
-import { settingsSections } from "@/lib/extensions"
+import { settingsSections } from "@/lib/extension-lists"
 import { useFeatures } from "@/lib/features"
 import { Dot, PageHead, Panel, Tabs, type Tone } from "@/components/ld"
 

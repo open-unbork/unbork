@@ -53,9 +53,14 @@ export const PermissionScopeContext = createContext<string[] | null>(null)
  * the API refuses the request regardless.
  */
 export function useCan(permission: string): boolean {
+  return useCanCheck()(permission)
+}
+
+/** `useCan` for a list: the check itself, to call once per entry. */
+export function useCanCheck(): (permission: string) => boolean {
   const { user } = useContext(AuthContext)
   const scoped = useContext(PermissionScopeContext)
-  return can(user, permission) || !!scoped?.includes(permission)
+  return (permission) => can(user, permission) || !!scoped?.includes(permission)
 }
 
 /** What each role is for, in the words the Users page shows. */

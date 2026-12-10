@@ -497,10 +497,14 @@ snapshot provider through `register_snapshot_provider` (1.8).
   when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
   around the interface.
 
-The frontend seam is `frontend/lib/extensions.ts`: lists of extra Settings
-sections and Users-page edit panels, empty in Community. The Enterprise
+The frontend seam is `frontend/lib/extensions.ts`, six lists empty in
+Community: Settings sections, Users-page edit panels, navigation entries,
+pages (served at `/ext?page=<key>`), and panels on the host and group
+Overview tabs (`frontend/FRONTEND.md`, "Extension seam"). The Enterprise
 build copies this frontend, adds its files and replaces that one module.
-Change its types only additively, and keep it the one place Community
+Its types live in `lib/extension-types.ts`; change them only additively.
+Pages read the lists through `lib/extension-lists.ts`, which reads a list a
+replacement module lacks as empty, and it stays the one place Community
 pages read extension UI from.
 
 ### About / version surface

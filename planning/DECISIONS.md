@@ -121,6 +121,15 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   public pages in the frontend are now one (`lib/auth-pages.ts`). The end
   to end check ran on a local stack with a mail catcher, not on
   lin-manager-2, which this session cannot reach.
+- A-17. (Stage 5, S-006) The spec's three assumptions are taken as
+  written: an extension page lives at `/ext?page=<key>`, panels are
+  sections at the foot of the Overview tab (no new tabs), and
+  `PLUGIN_API` is not bumped. Beyond the spec: the seam's types moved to
+  `lib/extension-types.ts` (re-exported by `lib/extensions.ts`), because a
+  replacement module written for an older Community lacks the new types
+  as well as the new lists, and the helper must still name them; checked
+  with the stage 4 copy of `extensions.ts`. The shell reads `?page=` in a
+  Suspense-wrapped child, as the static export requires.
 
 ## Log
 

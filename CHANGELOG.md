@@ -10,6 +10,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- Frontend extension seam: an extension can add navigation entries, pages
+  and panels on host and group pages. A Community install looks exactly as
+  before.
 - Password reset by email: a "Forgot password?" link on the login page
   sends a single-use link that expires after one hour. Needs SMTP and the
   public URL to be configured.
