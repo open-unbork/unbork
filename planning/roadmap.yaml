@@ -27,12 +27,12 @@ stages:
   - stage: 4
     goal: "Rollback you can trust"
     base_commit: b387d77
-    status: review
+    status: done
     items: [S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023]
   - stage: 5
     goal: "Governance and the directory"
     base_commit: f4bf0f2
-    status: in_progress
+    status: review
     items: [S-006, C-067, C-068, C-069]
   - stage: 6
     goal: "Day-two operations"

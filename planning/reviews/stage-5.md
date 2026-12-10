@@ -95,3 +95,31 @@ CI is the reference.
 ## Verdict
 
 **Pass.** No critical or high finding is open. Deferred: PR-39 to PR-44.
+
+## Stage report
+
+| Item | Status | Commits |
+|---|---|---|
+| S-006 Frontend extension seam | review | `0351f87`, `21a5ea9` |
+| C-067 Confirmed rollbacks ask the run gate | review | `247acac`, `808aab4`, `1fa4cb5` |
+| C-068 Snapshot checks and the gate retry under load | review | `5539879`, `4073d83`, `808aab4`, `4516071`, `1f33ca5` |
+| C-069 Stage 4 tidy-up | done | `2fcd5ab`, `4aae326`, `21a5ea9`, `4b87836` |
+
+Exit criteria:
+
+- [x] Backend: pytest green apart from the two failures that were already
+  there; ruff, ruff format and bandit (with the baseline) clean.
+- [x] Frontend: tsc clean; ESLint 0 errors and 10 warnings, as before;
+  Vitest 53 passed.
+- [x] `docs/` and `CHANGELOG.md` updated (extension seam, run gate kind
+  `rollback`, large-group checks, readiness cache, key-file fallback). No
+  `BUGS.md` entry was fixed here.
+- [x] `roadmap.yaml` and `PROGRESS.md` up to date. Stage 4 is set to done
+  (its pull request was merged).
+- [x] Behaviours verified as listed above, by tests; none on a real
+  hypervisor.
+- [x] `/review-stage 5` done, no critical or high finding open.
+
+Nothing is blocked. The Enterprise half of the stage needs this branch on
+`dev` first: its CI builds against Community's `dev`, and E-003 needs
+`PLUGIN_API` 1.9.
