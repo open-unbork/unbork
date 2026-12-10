@@ -549,6 +549,22 @@ class TestSlowGate:
         }
         assert sent == []
 
+    async def test_the_claim_has_a_partial_index_on_both_tables(self, db, sent):
+        """PR-42: the claim walks held rows by (gate_retry_at, id); both
+        tables carry a partial index for it (migration 0068)."""
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT indexname, indexdef FROM pg_indexes "
+                    "WHERE indexname IN ('ix_sync_jobs_gate_held', 'ix_action_runs_gate_held')"
+                )
+            )
+        ).all()
+        assert {name for name, _ in rows} == {"ix_sync_jobs_gate_held", "ix_action_runs_gate_held"}
+        for _name, definition in rows:
+            assert "(gate_retry_at, id)" in definition
+            assert "WHERE (gate_retry_at IS NOT NULL)" in definition
+
     async def test_a_claim_never_takes_more_than_a_batch(self, db, sent):
         from app.tasks import run_gate_retry
 

@@ -158,6 +158,13 @@ class ActionRun(Base):
             "target_kind IN ('host', 'group', 'fleet')",
             name="ck_action_runs_target_kind",
         ),
+        # The run gate retry task's claim walks held rows in this order (0068).
+        Index(
+            "ix_action_runs_gate_held",
+            "gate_retry_at",
+            "id",
+            postgresql_where=text("gate_retry_at IS NOT NULL"),
+        ),
     )
 
 

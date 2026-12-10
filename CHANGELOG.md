@@ -68,6 +68,8 @@ The format follows [Keep a Changelog]; unbork follows
   default temp directory (0600, deleted after use) where `/dev/shm` is
   missing, as action runs already did, instead of failing. The first such
   write logs a warning.
+- Migration 0068 adds partial indexes on `sync_jobs` and `action_runs`
+  for rows a run gate holds, which the retry task claims every minute.
 
 ### Fixed
 

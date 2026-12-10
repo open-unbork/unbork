@@ -393,8 +393,8 @@ Found in the stage 5 review (performance, low). The retry task's claim
 (`ORDER BY gate_retry_at, id ... FOR UPDATE SKIP LOCKED`) scans `sync_jobs`
 and `action_runs`, which only grow; it runs every minute while a gate is
 installed. Add partial indexes `(gate_retry_at, id) WHERE gate_retry_at IS
-NOT NULL` on both, in an additive migration. Community, S. Status: open
-(stage 5).
+NOT NULL` on both, in an additive migration. Community, S. Status: accepted
+2026-12-10, built in stage 5 (C-068, migration 0068).
 
 ## PR-43 Group pre-check deadline for very large groups
 Found in the stage 5 review (correctness, low). `GROUP_DEADLINE` is a fixed
