@@ -985,8 +985,9 @@ async def confirm_rollback(
     person confirms again later.
     """
     from app.actions.rollback_policy import ROLLING_BACK
+    from app.api.rollback_gate import gate_rollback
     from app.audit.logger import log_action
-    from app.run_gate import RunRequest, check_run
+    from app.run_gate import RunRequest
     from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
 
     hr = await _awaiting_host_run(db, id, host_run_id)
@@ -995,7 +996,7 @@ async def confirm_rollback(
         raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
     # D-56 (a): an extension (maintenance windows) may refuse or defer it.
     run = await db.get(ActionRun, id)
-    verdict = await check_run(
+    await gate_rollback(
         db,
         RunRequest(
             kind="rollback",
@@ -1005,32 +1006,11 @@ async def confirm_rollback(
             action_run_id=id,
             action_host_run_id=hr.id,
         ),
+        audit_prefix="action_rollback",
+        entity_type="action_run",
+        entity_id=id,
+        after_state={"host_run_id": hr.id, "host_id": hr.host_id, "hostname": hr.hostname},
     )
-    if not verdict.allowed:
-        # Recorded like a refused sync or schedule fire: who tried to revert
-        # which VM, and why the gate said no.
-        await log_action(
-            db,
-            action=f"action_rollback.gate_{verdict.outcome}",
-            entity_type="action_run",
-            entity_id=id,
-            user_id=user.id,
-            after_state={
-                "host_run_id": hr.id,
-                "host_id": hr.host_id,
-                "hostname": hr.hostname,
-                "reason": verdict.reason,
-                "retry_at": verdict.retry_at.isoformat() if verdict.retry_at else None,
-            },
-        )
-        await db.commit()
-    if verdict.outcome == "refuse":
-        raise HTTPException(status_code=409, detail=f"Refused: {verdict.reason}")
-    if verdict.outcome == "defer":
-        detail = f"Deferred: {verdict.reason}"
-        if verdict.retry_at is not None:
-            detail += f" (confirm again after {verdict.retry_at.isoformat()})"
-        raise HTTPException(status_code=409, detail=detail)
     await acquire_host_lock(db, hr.host_id)
     blocker = await check_host_busy(db, hr.host_id)
     if blocker is not None:

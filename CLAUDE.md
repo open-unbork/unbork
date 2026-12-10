@@ -439,8 +439,9 @@ snapshot provider through `register_snapshot_provider` (1.8).
 - `app/run_gate.py` (1.4): `register_run_gate(gate)` is asked, with a
   `RunRequest`, just before a sync (and a CA certificate deploy), an action
   run, a schedule's fire, a change the assistant is about to make, or
-  (1.9, kind `rollback`) a person confirming a kept rollback, which a
-  refusal or deferral answers 409 and leaves awaiting confirmation.
+  (1.9, kind `rollback`) a person confirming a kept action rollback or
+  rolling back an assistant session's host, which a refusal or deferral
+  answers 409 and leaves as it was (`app/api/rollback_gate.py`).
   It answers `allow`, `refuse(reason)` (the run
   ends `failed` with "Refused: ..."; a schedule skips the fire and audits
   it) or `defer(reason, retry_at)` (the run stays `pending`, held as

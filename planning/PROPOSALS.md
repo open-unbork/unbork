@@ -367,7 +367,7 @@ request and asks neither the run gate nor host protection, so a change
 freeze an Enterprise gate enforces does not stop it. Ask `check_run(kind
 "rollback", ai_session_id=...)` and refuse on a protected host there too,
 answering 409 like `confirm_rollback`; until then the plugin contract says
-only kept action rollbacks are asked. Community, S. Status: open (stage 5).
+only kept action rollbacks are asked. Community, S. Status: accepted 2026-12-10, built in stage 5 (C-067).
 
 ## PR-40 Readiness list: unchecked is not blocked, and compute it off the request
 Found in the stage 5 review (performance, medium). `blocked_schedules`
@@ -377,7 +377,7 @@ the same tail is never checked (the review stopped caching such answers).
 Return "not checked" separately so the API and CLI can say unknown; compute
 the list in a periodic task (the spec allowed "a short cache or a task") or
 coalesce concurrent misses; load schedule targets in two queries instead of
-one per schedule. Community, M. Status: open (stage 5).
+one per schedule. Community, M. Status: accepted 2026-12-10, for stage 6.
 
 ## PR-41 Run-level snapshot pre-check for per-host fan-out
 Found in the stage 5 review (performance, low). C-068's shared storage

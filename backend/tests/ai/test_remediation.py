@@ -1015,6 +1015,58 @@ class TestTheHostQueue:
     """A rollback stops and restores the machine: nothing else may run on
     it meanwhile, and what was queued behind it runs after."""
 
+    async def test_refused_on_a_protected_host(
+        self, db, ai_provider, ssh, proxmox, superuser_client, sent
+    ) -> None:
+        host = await _mapped_host(db)
+        _, session, _ = await _fix(db, ai_provider, host)
+        host.protected = True
+        await db.flush()
+
+        response = await superuser_client.post(f"/api/ai/sessions/{session.id}/rollback", json={})
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "host_protected"
+        sent.assert_not_called()
+
+    async def test_a_run_gate_that_refuses_stops_it_and_is_audited(
+        self, db, ai_provider, ssh, proxmox, superuser_client, sent
+    ) -> None:
+        from app.models.audit_log import AuditLog
+        from app.run_gate import ALLOW, refuse, register_run_gate, reset_run_gate
+
+        host = await _mapped_host(db)
+        _, session, _ = await _fix(db, ai_provider, host)
+        session_id, host_id = session.id, host.id
+        asked = []
+
+        async def gate(_db, request):
+            asked.append(request)
+            return refuse("change freeze") if request.kind == "rollback" else ALLOW
+
+        register_run_gate(gate)
+        try:
+            response = await superuser_client.post(
+                f"/api/ai/sessions/{session_id}/rollback", json={}
+            )
+        finally:
+            reset_run_gate()
+
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Refused: change freeze"
+        sent.assert_not_called()
+        (request,) = asked
+        assert (request.kind, request.host_ids, request.ai_session_id) == (
+            "rollback",
+            (host_id,),
+            session_id,
+        )
+        audit = (
+            await db.execute(select(AuditLog).where(AuditLog.action == "ai_rollback.gate_refuse"))
+        ).scalar_one()
+        assert audit.entity_id == session_id
+        assert audit.after_state["reason"] == "change freeze"
+
     async def test_not_while_unbork_is_working_on_the_host(
         self, db, ai_provider, ssh, proxmox
     ) -> None:

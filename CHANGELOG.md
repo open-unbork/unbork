@@ -42,8 +42,10 @@ The format follows [Keep a Changelog]; unbork follows
   log (`action_rollback`) state the snapshot's time and how much write
   time on the host was thrown away.
 - An extension's run gate is asked when someone confirms a kept rollback
-  (run kind `rollback`, `PLUGIN_API` 1.9), so a maintenance window or
-  change freeze can refuse or defer the revert.
+  or rolls back an assistant session's host (run kind `rollback`,
+  `PLUGIN_API` 1.9), so a maintenance window or change freeze can refuse
+  or defer the revert. The assistant's **Roll back** is also refused on a
+  protected host.
 
 ### Changed
 
