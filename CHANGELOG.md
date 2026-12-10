@@ -41,6 +41,9 @@ The format follows [Keep a Changelog]; unbork follows
 - A rollback now records what it discarded: the run output and the audit
   log (`action_rollback`) state the snapshot's time and how much write
   time on the host was thrown away.
+- An extension's run gate is asked when someone confirms a kept rollback
+  (run kind `rollback`, `PLUGIN_API` 1.9), so a maintenance window or
+  change freeze can refuse or defer the revert.
 
 ### Changed
 

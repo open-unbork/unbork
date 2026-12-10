@@ -595,3 +595,88 @@ async def test_a_host_protected_after_the_confirm_is_not_reverted(
     hr = await _row(db, hr_id)
     assert hr.rollback_state == "rollback_failed"
     assert "[rollback] refused: Host is protected" in hr.output
+
+
+# ---------------------------------------------------------------------------
+# C-067 (D-56 (a)): a confirmed rollback asks the run gate
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def gates():
+    from app.run_gate import reset_run_gate
+
+    reset_run_gate()
+    yield
+    reset_run_gate()
+
+
+async def test_a_gate_that_refuses_a_rollback_stops_the_confirm(db, superuser_client, gates):
+    from app.run_gate import ALLOW, refuse, register_run_gate
+
+    asked = []
+
+    async def gate(_db, req):
+        asked.append(req)
+        return refuse("change freeze until Monday") if req.kind == "rollback" else ALLOW
+
+    register_run_gate(gate)
+    run, hr, host = await _awaiting(db, "gated-confirm")
+
+    resp, send = await _confirm(superuser_client, run.id, hr.id)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Refused: change freeze until Monday"
+    send.assert_not_called()
+    assert (await _row(db, hr.id)).rollback_state == "awaiting_confirmation"
+    (req,) = asked
+    assert (req.kind, req.host_ids, req.action_run_id, req.action_host_run_id) == (
+        "rollback",
+        (host.id,),
+        run.id,
+        hr.id,
+    )
+    assert req.action_key == "linux-upgrade"
+
+    declined = await superuser_client.delete(
+        f"/api/actions/runs/{run.id}/host-runs/{hr.id}/rollback"
+    )
+    assert declined.status_code == 200, "declining writes nothing and is never asked"
+    assert len(asked) == 1
+
+
+async def test_a_gate_that_defers_a_rollback_holds_nothing(db, superuser_client, gates):
+    from datetime import UTC, datetime
+
+    from app.run_gate import defer, register_run_gate
+
+    when = datetime(2030, 1, 6, 6, 0, tzinfo=UTC)
+
+    async def gate(_db, _req):
+        return defer("outside the maintenance window", when)
+
+    register_run_gate(gate)
+    run, hr, _host = await _awaiting(db, "deferred-confirm")
+
+    resp, send = await _confirm(superuser_client, run.id, hr.id)
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert detail.startswith("Deferred: outside the maintenance window")
+    assert when.isoformat() in detail
+    send.assert_not_called()
+    row = await _row(db, hr.id)
+    assert row.rollback_state == "awaiting_confirmation"
+    assert row.rollback_started_at is None
+
+
+async def test_a_gate_that_allows_a_rollback_changes_nothing(db, superuser_client, gates):
+    from app.run_gate import ALLOW, register_run_gate
+
+    async def gate(_db, _req):
+        return ALLOW
+
+    register_run_gate(gate)
+    run, hr, _host = await _awaiting(db, "allowed-confirm")
+    resp, send = await _confirm(superuser_client, run.id, hr.id)
+    assert resp.status_code == 202, resp.text
+    send.assert_called_once()
+    assert (await _row(db, hr.id)).rollback_state == "rolling_back"

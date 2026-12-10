@@ -977,15 +977,41 @@ async def confirm_rollback(
     Claims the host the way any op does: under its advisory lock, only
     when nothing else runs on it. ``rolling_back`` holds it until the
     rollback task ends.
+
+    An extension's run gate is asked first (kind ``rollback``), outside the
+    lock as every other claim asks it. A refusal or a deferral answers 409
+    and leaves the host run awaiting confirmation: nothing is held, the
+    person confirms again later.
     """
     from app.actions.rollback_policy import ROLLING_BACK
     from app.audit.logger import log_action
+    from app.run_gate import RunRequest, check_run
     from app.tasks.host_lock import acquire_host_lock, check_host_busy, format_pending_reason
 
     hr = await _awaiting_host_run(db, id, host_run_id)
     if await is_protected(db, hr.host_id):
         # D-56 (b): a rollback reverts the whole VM, a write like any other.
         raise protected_http_error(ROLLBACK_REFUSED_DETAIL)
+    # D-56 (a): an extension (maintenance windows) may refuse or defer it.
+    run = await db.get(ActionRun, id)
+    verdict = await check_run(
+        db,
+        RunRequest(
+            kind="rollback",
+            host_ids=(hr.host_id,),
+            action_key=run.action_key if run is not None else None,
+            user_id=user.id,
+            action_run_id=id,
+            action_host_run_id=hr.id,
+        ),
+    )
+    if verdict.outcome == "refuse":
+        raise HTTPException(status_code=409, detail=f"Refused: {verdict.reason}")
+    if verdict.outcome == "defer":
+        detail = f"Deferred: {verdict.reason}"
+        if verdict.retry_at is not None:
+            detail += f" (confirm again after {verdict.retry_at.isoformat()})"
+        raise HTTPException(status_code=409, detail=detail)
     await acquire_host_lock(db, hr.host_id)
     blocker = await check_host_busy(db, hr.host_id)
     if blocker is not None:

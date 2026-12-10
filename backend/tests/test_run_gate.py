@@ -133,8 +133,9 @@ def test_hold_until():
 
 def test_the_contract_version():
     major, minor = (int(x) for x in PLUGIN_API.split("."))
-    assert (major, minor) >= (1, 4)
+    assert (major, minor) >= (1, 9)
     assert is_compatible("1.2")
+    assert is_compatible("1.8"), "an extension built for the previous minor still loads"
 
 
 # ---------------------------------------------------------------------------

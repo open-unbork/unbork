@@ -92,7 +92,11 @@ logger = logging.getLogger(__name__)
 #:      ``register_snapshot_provider`` (serve rollback snapshots for hosts
 #:      Proxmox does not; providers are asked in registration order,
 #:      Proxmox first).
-PLUGIN_API = "1.8"
+#: 1.9  ``app.run_gate``: the ``rollback`` run kind (a person confirming a
+#:      kept rollback is asked about before the host is claimed; a refusal
+#:      or deferral answers 409 and the rollback stays awaiting
+#:      confirmation) and ``RunRequest.action_host_run_id``.
+PLUGIN_API = "1.9"
 
 
 class Role(StrEnum):

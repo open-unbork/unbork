@@ -113,8 +113,8 @@ items:
     depends_on: [C-004, C-066]
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-hz7l4x
     spec: items/C-067-confirmed-rollbacks-ask-the-run-gate.md
     notes: "D-56 (a), scheduled by D-57: before the first Enterprise gate (maintenance windows, E-003). (b) shipped in stage 4."
 
