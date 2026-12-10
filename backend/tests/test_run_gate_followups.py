@@ -549,6 +549,18 @@ class TestSlowGate:
         }
         assert sent == []
 
+    async def test_a_claim_never_takes_more_than_a_batch(self, db, sent):
+        from app.tasks import run_gate_retry
+
+        job_ids = await _held_syncs(db, 300)
+        taken: list[int] = []
+        for _ in range(6):
+            ids = await run_gate_retry._claim(SyncJob, ("pending",))
+            assert len(ids) == run_gate_retry.BATCH
+            taken += ids
+        assert sorted(taken) == sorted(job_ids)
+        assert await run_gate_retry._claim(SyncJob, ("pending",)) == []
+
     async def test_a_claimed_row_is_leased_and_not_claimed_again(self, db, sent):
         from app.tasks import run_gate_retry
 

@@ -56,7 +56,7 @@ async def _claim(model, statuses: tuple[str, ...]) -> list[int]:  # noqa: ANN001
     """Claim up to :data:`BATCH` due rows of ``model`` by moving their hold
     :data:`LEASE_SECONDS` forward. Two beats, or a beat racing a host
     release, never take the same row: the inner select skips locked rows."""
-    from sqlalchemy import func, select, update
+    from sqlalchemy import any_, func, select, update
 
     from app.db import task_session
 
@@ -78,7 +78,12 @@ async def _claim(model, statuses: tuple[str, ...]) -> list[int]:  # noqa: ANN001
         ids = (
             await db.execute(
                 update(model)
-                .where(model.id.in_(due))
+                # ANY(ARRAY(...)), not IN (...): the array is an InitPlan,
+                # run once. An IN subquery may be planned on the inner side
+                # of a join and run again per row, each run locking and
+                # returning another LIMIT's worth, so one claim took every
+                # due row.
+                .where(model.id == any_(func.array(due)))
                 .values(gate_retry_at=func.clock_timestamp() + timedelta(seconds=LEASE_SECONDS))
                 .returning(model.id)
                 .execution_options(synchronize_session=False)
