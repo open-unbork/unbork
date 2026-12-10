@@ -62,6 +62,10 @@ The format follows [Keep a Changelog]; unbork follows
 - Snapshots, rollbacks and snapshot cleanup go through a provider
   interface (`app.snapshots`). Proxmox is the built-in provider; behaviour
   is unchanged. Extension API 1.8 adds `register_snapshot_provider`.
+- Git pack clones and CA certificate deploys write the SSH key to the
+  default temp directory (0600, deleted after use) where `/dev/shm` is
+  missing, as action runs already did, instead of failing. The first such
+  write logs a warning.
 
 ### Fixed
 

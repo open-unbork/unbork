@@ -73,7 +73,8 @@ async def _claim_or_defer(job_id: int, host_id: int) -> bool:
     queue="long_running",
 )
 def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
-    """SECURITY: SSH key decrypted inside task, written to /dev/shm/, cleaned in finally."""
+    """SECURITY: SSH key decrypted inside task, written to tmpfs when there is one
+    (app.crypto.key_files), cleaned in finally."""
     import ansible_runner
 
     private_data_dir = tempfile.mkdtemp(prefix="unbork-ca-")
