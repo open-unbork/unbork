@@ -10,6 +10,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Notifications for sync failures, drift and certificate expiry.** Three
+  new events on the Notifications page. Drift notifies once per host and
+  module per day; certificates at 30, 7 and 1 days and on expiry.
 - **Rerun failed hosts.** A finished group run offers a rerun of only the
   hosts that failed. The new run is linked to the original, and the
   server re-checks the parameters against the action as it is now.

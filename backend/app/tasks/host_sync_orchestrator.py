@@ -652,6 +652,13 @@ async def _finalise_run(
             "module_filter": module_filter,
         },
     )
+    if job.status == "failed":
+        # C-013. Before the commit, in the same transaction; every failure
+        # path (the run, the BUG-39 compensation, the sweeper) comes here,
+        # and the dedupe key makes a second call for the job harmless.
+        from app.notifications.service import notify_sync_failed  # noqa: PLC0415
+
+        await notify_sync_failed(db, job, module_outcomes=final_outcomes_for_audit)
 
     await db.commit()
     return job.status

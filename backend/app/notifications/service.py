@@ -696,3 +696,143 @@ async def notify_if_run_failed(
             await db.commit()
     except Exception:
         logger.exception("notifications: action_run_failed for run %s", action_run_id)
+
+
+# ---------------------------------------------------------------------------
+# Sync failures, drift and certificate expiry (C-013)
+# ---------------------------------------------------------------------------
+
+
+async def notify_sync_failed(
+    db: AsyncSession, job: Any, *, module_outcomes: dict[str, str] | None = None
+) -> int:
+    """One message when a sync job ends ``failed``. Never raises.
+
+    Called from ``_finalise_run``, which every failure path goes through,
+    before its commit; ``sync_failed:<job id>`` dedupes a second call."""
+    try:
+        hostname = await _hostname(db, job.host_id) or f"host {job.host_id}"
+        failed = sorted(
+            (m, o) for m, o in (module_outcomes or {}).items() if o not in ("in_sync", "no_tasks")
+        )
+        lines = [
+            f"Host:      {one_line(hostname, 80)}",
+            f"Sync job:  #{job.id}",
+            f"Ended:     {_when(job.completed_at)}",
+        ]
+        if failed:
+            lines += ["", "Modules in error:"]
+            lines += [f"  {one_line(m, 40)}: {one_line(o, 80)}" for m, o in failed]
+        if job.error_message:
+            lines += ["", clean(job.error_message, 1000)]
+        return await notify(
+            db,
+            "sync_failed",
+            subject=f"Sync failed on {one_line(hostname, 80)}",
+            body="\n".join(lines),
+            link_path=f"/hosts/{job.host_id}",
+            dedupe_key=f"sync_failed:{job.id}",
+        )
+    except Exception:
+        logger.exception("notifications: sync_failed for job %s", getattr(job, "id", None))
+        return 0
+
+
+async def notify_drift_detected(
+    db: AsyncSession,
+    host_id: int,
+    hostname: str,
+    module_type: str,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """One message when a drift check finds a module newly ``out_of_sync``.
+
+    Deduped per host, module and UTC day, so a host flapping in and out of
+    sync mails at most once a day per module."""
+    now = now or datetime.now(UTC)
+    host = one_line(hostname, 80)
+    module = one_line(module_type, 40)
+    lines = [
+        f"Host:      {host}",
+        f"Module:    {module}",
+        f"Checked:   {_when(now)}",
+        "",
+        "The host no longer matches its desired state for this module. "
+        "A sync puts it back; the Drift page shows what differs.",
+    ]
+    return await notify(
+        db,
+        "drift_detected",
+        subject=f"Drift on {host}: {module}",
+        body="\n".join(lines),
+        link_path="/drift",
+        dedupe_key=f"drift:{host_id}:{module_type}:{now.astimezone(UTC):%Y-%m-%d}",
+    )
+
+
+#: Days before ``not_after`` at which a certificate notifies; 0 is expiry.
+CA_CERT_THRESHOLDS = (30, 7, 1, 0)
+
+
+async def scan_expiring_ca_certs(db: AsyncSession, now: datetime | None = None) -> int:
+    """Queue ``ca_cert_expiring`` for each managed CA certificate that
+    crossed a threshold in the last 24 hours. Returns how many messages.
+
+    The 24-hour window, not only the dedupe key, stops a repeat: a sent
+    row is pruned after the run retention, and the key with it."""
+    from datetime import timedelta  # noqa: PLC0415
+
+    from app.ca_certs.models import CACertRule, CertState  # noqa: PLC0415
+    from app.models.host_group import HostGroup  # noqa: PLC0415
+
+    now = now or datetime.now(UTC)
+    if not is_usable(await load_smtp(db)):
+        return 0
+    rules = (
+        (
+            await db.execute(
+                select(CACertRule).where(
+                    CACertRule.state == CertState.present,
+                    CACertRule.not_after.is_not(None),
+                    CACertRule.not_after > now - timedelta(days=1),
+                    CACertRule.not_after <= now + timedelta(days=max(CA_CERT_THRESHOLDS) + 1),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    sent = 0
+    for rule in rules:
+        for days in CA_CERT_THRESHOLDS:
+            start = rule.not_after - timedelta(days=days)
+            if not (start <= now < start + timedelta(hours=24)):
+                continue
+            if rule.group_id is not None:
+                group = await db.get(HostGroup, rule.group_id)
+                scope = f"group {one_line(group.name if group else rule.group_id, 80)}"
+                link = f"/groups/{rule.group_id}?tab=config&module=ca-certs"
+            else:
+                host = await _hostname(db, rule.host_id) or f"host {rule.host_id}"
+                scope = f"host {one_line(host, 80)}"
+                link = f"/hosts/{rule.host_id}?tab=ca-certs"
+            name = one_line(rule.name, 80)
+            subject = f"{name} has expired" if days == 0 else f"{name} expires in {days} days"
+            lines = [
+                f"Certificate: {name}",
+                f"Subject:     {one_line(rule.subject or 'unknown', 200)}",
+                f"Issuer:      {one_line(rule.issuer or 'unknown', 200)}",
+                f"SHA-256:     {one_line(rule.fingerprint_sha256, 100)}",
+                f"Expires:     {_when(rule.not_after)}",
+                f"Assigned to: {scope}",
+            ]
+            sent += await notify(
+                db,
+                "ca_cert_expiring",
+                subject=subject,
+                body="\n".join(lines),
+                link_path=link,
+                dedupe_key=f"ca_cert:{rule.id}:{days}",
+            )
+    return sent
