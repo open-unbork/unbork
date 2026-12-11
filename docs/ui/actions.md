@@ -158,7 +158,29 @@ the action's manifest has changed since, the dialog says so and leaves out
 any parameter the action no longer takes. The button is disabled for a
 fleet run (run its schedule again from
 [Scheduled actions](#scheduled-actions)), for a run whose host or group
-was deleted, and for an action no pack supplies any more.
+was deleted, and for an action no pack supplies any more. The new run is
+linked to the old one: its head says "rerun of #N", the old run's head
+lists "rerun as #M", and the Runs list tags it.
+
+#### Rerun failed hosts
+
+A finished group run where some hosts failed also offers **Rerun failed
+hosts (N)**. It opens the same dialog, but the new run targets only the
+hosts whose result was *failed*; hosts that were cancelled or skipped are
+not included. The run's target reads, for example, "web (2 failed hosts
+of run #41)". A failed host that has left the group since is not rerun,
+and the run page says so if that happens between starting and running.
+
+Before the run is stored, unbork checks its parameters against the action
+as it is now. A parameter the action no longer takes, or a value it no
+longer accepts, refuses the rerun with the reason (the dialog leaves such
+parameters out and tells you which). The rerun is also refused when the
+action's key is contested and no winner is pinned, when the action is
+gone, when the run has not finished yet, when no failed host is left in
+the group, and for a group-dispatch action (`supports_host: false`),
+whose playbook coordinates the whole group: rerun the whole group
+instead. You need the right to run actions on every host being rerun.
+A rerun is always an ad-hoc run, even of a scheduled run.
 
 A multi-host run survives unbork restarting in the middle of it — which
 upgrading Docker on unbork's own host will do. Within about ten minutes

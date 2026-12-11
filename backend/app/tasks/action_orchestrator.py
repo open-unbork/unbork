@@ -440,6 +440,11 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
                 "action_orchestrator: no hosts resolved for action_run %d",
                 action_run_id,
             )
+            if run.target_host_ids:
+                # C-017: the hosts a rerun named all left the target since.
+                run.error_message = (
+                    "None of the hosts this run was limited to are in the target any more."
+                )
             run.status = "succeeded"
             run.finished_at = datetime.now(UTC)
             run.orchestrator_id = None
@@ -448,6 +453,14 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
             return None
 
         host_run_ids = await _create_host_runs(db, action_run_id, host_ids)
+        if run.target_host_ids and len(host_ids) < len(set(run.target_host_ids)):
+            # C-017: say on the run that some of the named hosts were not run,
+            # or the operator will assume they were.
+            missing = len(set(run.target_host_ids)) - len(host_ids)
+            run.error_message = (
+                f"{missing} of the hosts this run was limited to left the target "
+                "before it started and were not run."
+            )
         if run.host_id is None and not action.allow_on_protected:
             # A group or fleet run leaves protected members out (C-016). A
             # host-targeted run was refused at the API; if its host was
@@ -538,10 +551,19 @@ async def _resolve_target_host_ids(db, run) -> list[int]:
             .join(HostGroupMembership, Host.id == HostGroupMembership.c.host_id)
             .where(HostGroupMembership.c.group_id == run.group_id)
         )
-        return [h.id for h in hosts_result.scalars().all()]
-    # fleet — every registered host
-    hosts_result = await db.execute(select(Host))
-    return [h.id for h in hosts_result.scalars().all()]
+        host_ids = [h.id for h in hosts_result.scalars().all()]
+    else:
+        # fleet — every registered host
+        hosts_result = await db.execute(select(Host))
+        host_ids = [h.id for h in hosts_result.scalars().all()]
+    subset = getattr(run, "target_host_ids", None)
+    if subset is not None:
+        # A rerun of only the failed hosts (C-017): the members that are
+        # still in the target, in the target's order. A host that left
+        # the group since is not run; _start_run says so.
+        wanted = set(subset)
+        host_ids = [h for h in host_ids if h in wanted]
+    return host_ids
 
 
 async def _create_host_runs(db, action_run_id: int, host_ids: list[int]) -> list[int]:

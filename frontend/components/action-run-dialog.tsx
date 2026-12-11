@@ -43,6 +43,12 @@ interface ActionRunDialogProps {
    * dialog mounts, so mount it only while it is open.
    */
   rerunOf?: ActionRun
+  /**
+   * With `rerunOf`: rerun the whole target ("all", the default) or only
+   * the hosts that failed in it ("failed"). Either way the new run goes
+   * through `POST /api/actions/runs/{id}/rerun`, so it is linked (C-017).
+   */
+  rerunMode?: "all" | "failed"
 }
 
 /** Keys the API adds to a run's stored parameters; never manifest fields. */
@@ -86,7 +92,14 @@ export function formValuesFromRun(action: ActionDefinition, run: ActionRun): { v
 
 const NO_PARAMS: Record<string, unknown> = {}
 
-export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOsCodename, hostProtected, actions, onPickAction, targetLabel, rerunOf }: ActionRunDialogProps) {
+/** Hosts that failed in a run and still exist: what "Rerun failed hosts" targets. */
+export function failedCount(run: ActionRun): number {
+  return new Set(
+    (run.host_runs ?? []).filter((h) => h.status === "failed" && h.host_id !== null).map((h) => h.host_id),
+  ).size
+}
+
+export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOsCodename, hostProtected, actions, onPickAction, targetLabel, rerunOf, rerunMode = "all" }: ActionRunDialogProps) {
   const canRun = useCan("actions.run")
   const router = useRouter()
   const { trackRun } = useActionTray()
@@ -224,10 +237,26 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
         body.parallelism = parallelism
       }
 
-      const run = await apiFetch<ActionRun>("/api/actions/runs", {
-        method: "POST",
-        json: body,
-      })
+      let run: ActionRun
+      if (rerunOf) {
+        // The rerun endpoint takes its action and target from the original.
+        const rerunBody: Record<string, unknown> = {
+          parameters: body.parameters,
+          dry_run: body.dry_run,
+          failed_only: rerunMode === "failed",
+        }
+        if (body.metrics_destinations) rerunBody.metrics_destinations = body.metrics_destinations
+        if (body.parallelism !== undefined) rerunBody.parallelism = body.parallelism
+        run = await apiFetch<ActionRun>(`/api/actions/runs/${rerunOf.id}/rerun`, {
+          method: "POST",
+          json: rerunBody,
+        })
+      } else {
+        run = await apiFetch<ActionRun>("/api/actions/runs", {
+          method: "POST",
+          json: body,
+        })
+      }
       trackRun(run)
       const skipped = run.skipped_protected?.length ?? 0
       toast.success(
@@ -256,7 +285,7 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
     <Modal
       open={open}
       onClose={onClose}
-      title={rerunOf ? `Re-run ${action.name}` : action.name}
+      title={rerunOf ? (rerunMode === "failed" ? `Rerun failed hosts: ${action.name}` : `Re-run ${action.name}`) : action.name}
       meta={targetLabel ? `${scope}: ${targetLabel}` : scope}
       w={440}
       footer={
@@ -273,8 +302,17 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
     >
       {rerunOf && (
         <div className="text-[11.5px] leading-[1.5] text-text-2" data-testid="rerun-note">
-          Same target and settings as run{" "}
-          <span className="mono text-text">#{rerunOf.id}</span>
+          {rerunMode === "failed" ? (
+            <>
+              Only the {failedCount(rerunOf)} {failedCount(rerunOf) === 1 ? "host" : "hosts"} that failed in run{" "}
+              <span className="mono text-text">#{rerunOf.id}</span>
+            </>
+          ) : (
+            <>
+              Same target and settings as run{" "}
+              <span className="mono text-text">#{rerunOf.id}</span>
+            </>
+          )}
           {rerunOf.parameters?.[DRY_RUN_PARAM] ? " (a dry-run preview)" : ""}. Change anything below before running.
         </div>
       )}

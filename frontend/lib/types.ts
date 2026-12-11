@@ -957,6 +957,14 @@ export interface ActionRun {
    *  is filled in by the run detail endpoint only. */
   alert_event_id?: number | null
   alertname?: string | null
+  /** The run this one retries (C-017); null for a first run, or once the
+   *  original was deleted. */
+  rerun_of_id?: number | null
+  /** The hosts a "rerun failed hosts" run was limited to; null for the
+   *  whole target. */
+  target_host_ids?: number[] | null
+  /** Runs that retry this one, oldest first. Run detail endpoint only. */
+  reruns?: number[]
   parameters: Record<string, unknown>
   parallelism: number
   /** Universal destructive-flow toggles, mirrored from the schedule

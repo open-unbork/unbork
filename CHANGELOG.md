@@ -10,6 +10,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Rerun failed hosts.** A finished group run offers a rerun of only the
+  hosts that failed. The new run is linked to the original, and the
+  server re-checks the parameters against the action as it is now.
+  "Re-run…" goes through the same endpoint, so its run is linked too
+  (`POST /api/actions/runs/{id}/rerun`).
 - `ai.chat_token_limit` (Settings → AI, on by default): turned off, the
   per-session token limit (`ai.max_tokens_total`) binds only autonomous
   sessions (scheduled tasks, alert investigations started by intake, AI

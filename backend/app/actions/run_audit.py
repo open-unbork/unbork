@@ -61,6 +61,8 @@ async def audit_run_started(
             "scheduled_action_id": run.scheduled_action_id,
             "alert_event_id": run.alert_event_id,
             "ai_session_id": ai_session_id,
+            "rerun_of_id": getattr(run, "rerun_of_id", None),
+            "target_host_ids": getattr(run, "target_host_ids", None),
             "dry_run": bool(parameters.get(DRY_RUN_PARAM, False)),
             "parameter_names": sorted(k for k in parameters if k != DRY_RUN_PARAM),
         },

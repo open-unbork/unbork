@@ -33,7 +33,7 @@ const ACTION = {
 async function mockCreate(page: import("@playwright/test").Page) {
   const bodies: Record<string, unknown>[] = []
   await page.route(/\/api\/actions\/?$/, (r) => r.fulfill({ json: [ACTION] }))
-  await page.route(/\/api\/actions\/runs\/?$/, (r) => {
+  await page.route(/\/api\/actions\/runs\/9301\/rerun\/?$/, (r) => {
     if (r.request().method() !== "POST") return r.fallback()
     bodies.push(r.request().postDataJSON())
     return r.fulfill({ status: 201, json: { id: 9400, status: "queued", host_runs: [], action_key: ACTION.key } })
@@ -65,12 +65,12 @@ test.describe("Re-run an action", () => {
     await dialog.getByRole("button", { name: "Run", exact: true }).click()
 
     await expect(page).toHaveURL(/\/hosts\/8101\/actions\/runs\/9400\/?$/)
+    // Through the rerun endpoint, so the new run is linked (C-017).
     expect(bodies).toEqual([
       {
-        action_key: "linux-upgrade",
         parameters: { reboot: true, mode: "full", hold: "nginx,postgresql" },
         dry_run: false,
-        host_id: 8101,
+        failed_only: false,
       },
     ])
   })
@@ -86,7 +86,7 @@ test.describe("Re-run an action", () => {
     await dialog.getByRole("button", { name: "Preview (dry-run)" }).click()
 
     await expect(page).toHaveURL(/\/groups\/7101\/actions\/runs\/9400\/?$/)
-    expect(bodies[0]).toMatchObject({ group_id: 7101, parallelism: 3, dry_run: true, parameters: { mode: "safe" } })
+    expect(bodies[0]).toEqual({ parallelism: 3, dry_run: true, parameters: { mode: "safe" }, failed_only: false })
   })
 
   test("says what changed when the action's manifest moved on", async ({ page }) => {
@@ -98,5 +98,39 @@ test.describe("Re-run an action", () => {
     await expect(dialog).toContainText("v1.0 → v1.1")
     await expect(dialog).toContainText("no longer takes legacy_flag")
     await expect(dialog.locator("#param-mode")).toHaveValue("full")
+  })
+
+  test("reruns only the failed hosts of a group run", async ({ page }) => {
+    const bodies = await mockCreate(page)
+    await page.goto(
+      await mockRun(page, {
+        log: "ok",
+        status: "partial",
+        hosts: 3,
+        hostStatuses: ["succeeded", "failed", "failed"],
+        parallelism: 2,
+        actionVersion: "1.1",
+        parameters: { mode: "safe" },
+      }),
+    )
+
+    await expect(page.getByTestId("rerun-failed")).toHaveText("Rerun failed hosts (2)")
+    await page.getByTestId("rerun-failed").click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toContainText("Rerun failed hosts: Linux upgrade")
+    await expect(dialog.getByTestId("rerun-note")).toContainText("Only the 2 hosts that failed in run #9301")
+    await dialog.getByRole("button", { name: "Run", exact: true }).click()
+
+    await expect(page).toHaveURL(/\/groups\/7101\/actions\/runs\/9400\/?$/)
+    expect(bodies).toEqual([{ parameters: { mode: "safe" }, dry_run: false, parallelism: 2, failed_only: true }])
+  })
+
+  test("no failed-hosts button when nothing failed, and links between runs", async ({ page }) => {
+    await mockCreate(page)
+    await page.goto(await mockRun(page, { log: "ok", hosts: 2, extra: { rerun_of_id: 9200, reruns: [9500] } }))
+    await expect(page.getByTestId("rerun-action")).toBeVisible()
+    await expect(page.getByTestId("rerun-failed")).toHaveCount(0)
+    await expect(page.getByTestId("run-rerun-of")).toHaveAttribute("href", /\/actions\/runs\/9200\/?$/)
+    await expect(page.getByTestId("run-rerun")).toHaveText("#9500")
   })
 })

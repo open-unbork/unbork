@@ -267,6 +267,23 @@ export function ActionRunDetail({ runId }: { runId: number }) {
               </>
             )}
             {targetDeleted && <> · {run.target_label} (deleted)</>}
+            {run.rerun_of_id && (
+              <>
+                {" "}· rerun of{" "}
+                <Link href={`/actions/runs/${run.rerun_of_id}`} className="mono underline hover:text-text-2" data-testid="run-rerun-of">#{run.rerun_of_id}</Link>
+              </>
+            )}
+            {(run.reruns?.length ?? 0) > 0 && (
+              <>
+                {" "}· rerun as{" "}
+                {run.reruns!.map((id, i) => (
+                  <span key={id}>
+                    {i > 0 && ", "}
+                    <Link href={`/actions/runs/${id}`} className="mono underline hover:text-text-2" data-testid="run-rerun">#{id}</Link>
+                  </span>
+                ))}
+              </>
+            )}
             {(run.investigations?.length ?? 0) > 0 && (
               <>
                 {" "}· investigated in{" "}
