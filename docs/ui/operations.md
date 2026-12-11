@@ -116,6 +116,10 @@ and the rest name a domain event: `sync_triggered` / `sync_completed` /
 extension refused it, with its reason), `gitops.import.firewall`, `ai_command`,
 `session_start` / `session_end`, `trust_host_key`.
 
+A change on the Settings page is `setting_updated`, with the setting's key
+and its value before and after. Saving the value it already has writes
+nothing.
+
 Hosts have their own names: `host_created` (the new host's settings and
 groups), `host_updated` (only the fields that changed, before and after,
 with the hostname) and `host_deleted` (the settings it had). No SSH key

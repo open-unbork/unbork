@@ -7,6 +7,7 @@ without duplication.
 
 from __future__ import annotations
 
+import errno
 import logging
 import socket as _socket
 
@@ -98,8 +99,13 @@ async def verify_ssh(
             return True, hostname, source_ip, None, ssh_host_key_entry
 
     except Exception as exc:
-        full_err = str(exc)
-        if "Permission denied" in full_err or "Auth" in full_err:
+        # A timeout's message is empty (TimeoutError()), so the type decides
+        # first and the message only for what the type leaves open.
+        full_err = str(exc) or type(exc).__name__
+        category = _category_of(exc)
+        if category is not None:
+            pass
+        elif "Permission denied" in full_err or "Auth" in full_err:
             category = "auth_failed"
         elif "refused" in full_err.lower():
             category = "refused"
@@ -127,3 +133,18 @@ async def verify_ssh(
             full_err,
         )
         return False, None, None, category, None
+
+
+def _category_of(exc: BaseException) -> str | None:
+    """The failure category an exception's type settles, or None."""
+    if isinstance(exc, asyncssh.PermissionDenied):
+        return "auth_failed"
+    if isinstance(exc, TimeoutError):  # asyncio.TimeoutError is an alias since 3.11
+        return "timeout"
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused"
+    if isinstance(exc, _socket.gaierror):
+        return "unreachable"
+    if isinstance(exc, OSError) and exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+        return "unreachable"
+    return None
