@@ -31,7 +31,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import host_claim
-from app.ai.alert_autonomy import busy_refusal
 from app.ai.gate import target_host
 from app.ai.models import AIApprovalRequest, AISession, AIToolCall
 from app.ai.safety import Verdict
@@ -211,7 +210,7 @@ async def execute_approved(
         if held.busy is not None:
             message = (
                 "The approved command was not run. "
-                + busy_refusal(session, held.busy).removeprefix("Not run: ")
+                + host_claim.busy_refusal(session, held.busy).removeprefix("Not run: ")
                 + " Ask for approval again once the host is free."
             )
             if record is not None:

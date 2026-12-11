@@ -68,7 +68,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import approvals, host_claim, service
 from app.ai.agent_sdk.bridge import NO_BUILTIN_TOOLS, build_tool_server, local_tool_name
 from app.ai.agent_sdk.environment import build_sdk_env, ensure_state_dir
-from app.ai.alert_autonomy import busy_refusal
 from app.ai.gate import decide, gate_mutation, target_host
 from app.ai.loop import LoopCaps, LoopOutcome, build_system_prompt
 from app.ai.models import AIApprovalRequest, AIProvider, AISession, AIToolCall
@@ -522,12 +521,8 @@ class AgentSDKRunner:
         self, classification: str, arguments: dict
     ) -> tuple[host_claim.Claim | None, str | None]:
         """:func:`host_claim.claim_for_call`, waiting outside ``_db_lock``."""
-        host_id = arguments.get("host_id")
-        if (
-            classification != "mutating"
-            or not isinstance(host_id, int)
-            or isinstance(host_id, bool)
-        ):
+        host_id = host_claim.claim_target(self.session, classification, arguments)
+        if host_id is None:
             return None, None
         deadline = time.monotonic() + host_claim.COMMAND_WAIT_SECONDS
         while True:
@@ -537,7 +532,7 @@ class AgentSDKRunner:
                 return result, None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return None, busy_refusal(self.session, result.busy)
+                return None, host_claim.busy_refusal(self.session, result.busy)
             await asyncio.sleep(min(host_claim.POLL_SECONDS, remaining))
 
     async def _run_call(

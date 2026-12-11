@@ -15,9 +15,9 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import select
 
+from app.ai import host_claim
 from app.ai.alert_autonomy import (
     MIN_WEBHOOK_TOKEN_CHARS,
-    busy_refusal,
     resolve,
 )
 from app.ai.loop import ALERT_TURNS_BEYOND_COMMANDS, AgentLoop, LoopCaps, build_system_prompt
@@ -600,7 +600,7 @@ class TestBusyGuard:
         return BlockerInfo(kind="sync", id=job_id, host_id=host_id)
 
     def test_an_unattended_fix_is_told_to_report_instead(self) -> None:
-        refusal = busy_refusal(_session(), self._blocker(47, 1))
+        refusal = host_claim.busy_refusal(_session(), self._blocker(47, 1))
         assert "sync 47" in refusal
         assert "Report the change you would make instead" in refusal
 
@@ -608,7 +608,7 @@ class TestBusyGuard:
         "mode,autonomy", [("chat", "full_auto"), ("alert_investigation", "approval")]
     )
     def test_anyone_else_is_told_to_try_again(self, mode, autonomy) -> None:
-        refusal = busy_refusal(_session(mode, autonomy), self._blocker(47, 1))
+        refusal = host_claim.busy_refusal(_session(mode, autonomy), self._blocker(47, 1))
         assert refusal.startswith("Not run: unbork's sync 47")
         assert "try again" in refusal
         assert "Report the change" not in refusal

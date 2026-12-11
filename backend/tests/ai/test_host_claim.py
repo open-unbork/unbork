@@ -164,22 +164,31 @@ class TestClaim:
     @pytest.mark.parametrize(
         "classification,arguments",
         [
-            ("read_only", {"host_id": 1}),
+            ("read_only", {"host_id": "HOST"}),
+            ("denied", {"host_id": "HOST"}),
             ("mutating", {}),
             ("mutating", {"host_id": "1"}),
             ("mutating", {"host_id": True}),
+            ("mutating", {"host_id": 99999999}),  # made up: no such host
+            ("mutating", {"host_id": "OTHER"}),  # a real host outside the session
         ],
     )
-    async def test_reads_and_calls_without_a_host_claim_nothing(
+    async def test_reads_and_hosts_outside_the_session_claim_nothing(
         self, db, ai_provider, classification, arguments
     ) -> None:
+        """The tool refuses those itself, as it did before the claim; a made-up
+        id must not reach the claim's foreign key."""
         host = await _host(db)
+        other = await _host(db)
         session = await _session(db, ai_provider, host)
+        swap = {"HOST": host.id, "OTHER": other.id}
+        arguments = {k: swap.get(v, v) if isinstance(v, str) else v for k, v in arguments.items()}
         held, refusal = await host_claim.claim_for_call(
             db, session, classification=classification, arguments=arguments
         )
         assert held is None and refusal is None
         assert await _claims(db, host.id) == []
+        assert await _claims(db, other.id) == []
 
 
 class TestWait:
@@ -421,6 +430,31 @@ class TestAgentLoop:
         await self._run(db, ai_provider, host, fake_run, snapshot=(None, "snapshot failed"))
         assert len(await _claims(db, host.id)) == 1
         assert await _running_claims(db, host.id) == []
+
+    async def test_a_made_up_host_is_refused_by_the_tool_not_the_claim(
+        self, db, ai_provider
+    ) -> None:
+        host = await _host(db)
+        session = await _session(db, ai_provider, host, status="queued")
+        fake = FakeProvider(
+            [
+                ScriptedTurn(
+                    tool_calls=[
+                        call("run_ssh_command", host_id=99999999, command=RESTART, purpose="x")
+                    ]
+                ),
+                ScriptedTurn(text="done"),
+            ]
+        )
+        outcome = await AgentLoop(db, session, ai_provider, LoopCaps(), provider=fake).run()
+
+        assert outcome.status == "succeeded"
+        tool_turn = fake.calls[1][0][-1]
+        assert "not in scope" in tool_turn.content.lower()
+        assert (await db.execute(select(AIHostClaim))).scalars().all() == [] or all(
+            c.session_id != session.id
+            for c in (await db.execute(select(AIHostClaim))).scalars().all()
+        )
 
     async def test_a_read_claims_nothing(self, db, ai_provider) -> None:
         host = await _host(db)

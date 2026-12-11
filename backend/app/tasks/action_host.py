@@ -2118,7 +2118,7 @@ async def rollback(
     return await _rollback(ctx, spec, env, trigger=trigger, user_id=user_id)
 
 
-async def delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:
+async def delete_run_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:
     await _delete_snapshot(ctx, spec, env, note=note)
 
 

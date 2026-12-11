@@ -102,7 +102,7 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
                 )
                 owed_after = not reopened
             if rolled_back and reopened and env.has_snapshot:
-                await ah.delete_snapshot(ctx, spec, env, note="deleted after rollback")
+                await ah.delete_run_snapshot(ctx, spec, env, note="deleted after rollback")
             elif rolled_back and not reopened:
                 ah.log_step(ctx, f"[cleanup] snapshot {snapshot_name} kept — unquiesce failed")
     except Exception as exc:

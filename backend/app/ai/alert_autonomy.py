@@ -36,13 +36,10 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy import distinct, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-if TYPE_CHECKING:
-    from app.tasks.host_lock import BlockerInfo
 
 logger = logging.getLogger(__name__)
 
@@ -99,8 +96,8 @@ def is_unattended_remediation(session: Any) -> bool:
 
     The one kind of session that changes hosts with nobody having asked
     for it — a full-auto chat or scheduled session was started by a
-    person who chose the level. The tighter caps and the busy guard key
-    off this.
+    person who chose the level. The tighter caps key off this, and so does
+    the wording of a busy host's refusal (``host_claim.busy_refusal``).
     """
     return session.mode == "alert_investigation" and session.autonomy_level == "full_auto"
 
@@ -314,28 +311,3 @@ async def _sessions_that_changed(db: AsyncSession, host_id: int, since: datetime
 
     stmt = _changes_on(func.count(distinct(AIToolCall.session_id)), host_id, since)
     return int((await db.execute(stmt)).scalar_one())
-
-
-def busy_refusal(session: Any, blocker: BlockerInfo) -> str:
-    """The tool result for a change that was not run because unbork's own
-    work held the host past the wait (C-021, :mod:`app.ai.host_claim`).
-
-    Every mutating AI command claims its host in the per-host queue and
-    waits for a sync, action run or rollback there; this says why one did
-    not run when the wait ran out. An unattended remediation is told to
-    report the change instead; anyone else may try again.
-    """
-    from app.ai.host_claim import COMMAND_WAIT_SECONDS, busy_label  # noqa: PLC0415
-
-    what = busy_label(blocker)
-    minutes = COMMAND_WAIT_SECONDS // 60
-    if is_unattended_remediation(session):
-        return (
-            f"Not run: unbork's {what} is working on this host and did not finish within "
-            f"{minutes} minutes, and an automatic remediation does not change a host while "
-            f"unbork is changing it. Report the change you would make instead."
-        )
-    return (
-        f"Not run: unbork's {what} is working on this host and did not finish within "
-        f"{minutes} minutes. Nothing was changed; try again once it has finished."
-    )

@@ -464,7 +464,8 @@ class AgentLoop:
         held, refusal = await host_claim.claim_for_call(
             self.db,
             self.session,
-            classification=decision.classification,
+            # A call the gate refused is refused by the tool too: no claim.
+            classification=decision.classification if decision.allowed else "denied",
             arguments=call.arguments,
             tool_call_id=record.id,
         )

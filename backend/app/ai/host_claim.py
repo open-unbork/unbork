@@ -156,6 +156,21 @@ async def _release_queue(host_id: int, *, after: str) -> None:
     await release_host_queue(host_id, after=after)
 
 
+def claim_target(session: Any, classification: str, arguments: dict) -> int | None:
+    """The host a call would claim: a mutating call's ``host_id``, when it
+    is one of the session's targets.
+
+    ``host_id`` comes from the model. A made-up id would fail the claim's
+    foreign key, and a host outside the session's targets is refused by
+    the tool itself; neither is claimed, so the tool answers as before.
+    """
+    from app.ai.gate import target_host  # noqa: PLC0415
+
+    if classification != "mutating":
+        return None
+    return target_host(arguments, getattr(session, "target_host_ids", None))
+
+
 async def claim_for_call(
     db: AsyncSession,
     session: Any,
@@ -167,21 +182,18 @@ async def claim_for_call(
 ) -> tuple[Claim | None, str | None]:
     """Claim the host a tool call is about to change.
 
-    Returns ``(claim, refusal)``. Nothing is claimed for a read-only call
-    or one without an integer ``host_id``. A non-empty ``refusal`` means
-    the host stayed busy for ``wait_seconds``: the caller does not run the
-    command and hands the text to the model. Otherwise the caller runs it
+    Returns ``(claim, refusal)``. Nothing is claimed for a read-only call,
+    or for one that names no host of the session's (:func:`claim_target`).
+    A non-empty ``refusal`` means the host stayed busy for
+    ``wait_seconds``: the caller does not run the command and hands the
+    text to the model. Otherwise the caller runs it
     and passes ``claim`` to :func:`release` in a ``finally``.
     """
-    if classification != "mutating":
-        return None, None
-    host_id = arguments.get("host_id")
-    if not isinstance(host_id, int) or isinstance(host_id, bool):
+    host_id = claim_target(session, classification, arguments)
+    if host_id is None:
         return None, None
     result = await claim_or_wait(db, session, host_id, tool_call_id, wait_seconds=wait_seconds)
     if result.busy is not None:
-        from app.ai.alert_autonomy import busy_refusal  # noqa: PLC0415
-
         return None, busy_refusal(session, result.busy)
     return result, None
 
@@ -236,3 +248,26 @@ async def release_abandoned(db: AsyncSession, now: datetime | None = None) -> li
             host_id,
         )
     return [host_id for _, host_id, _ in rows]
+
+
+def busy_refusal(session: Any, blocker: BlockerInfo) -> str:
+    """The tool result for a change that was not run because unbork's own
+    work held the host past :data:`COMMAND_WAIT_SECONDS`.
+
+    An unattended remediation is told to report the change instead; anyone
+    else may try again.
+    """
+    from app.ai.alert_autonomy import is_unattended_remediation  # noqa: PLC0415
+
+    what = busy_label(blocker)
+    minutes = COMMAND_WAIT_SECONDS // 60
+    if is_unattended_remediation(session):
+        return (
+            f"Not run: unbork's {what} is working on this host and did not finish within "
+            f"{minutes} minutes, and an automatic remediation does not change a host while "
+            f"unbork is changing it. Report the change you would make instead."
+        )
+    return (
+        f"Not run: unbork's {what} is working on this host and did not finish within "
+        f"{minutes} minutes. Nothing was changed; try again once it has finished."
+    )
