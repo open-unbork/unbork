@@ -165,6 +165,22 @@ class TestTheTokenCapOnAFollowUp:
         assert not outcome.stopped_by
         assert not fake.interrupted
 
+    async def test_a_chat_without_a_cap_is_left_alone(self, db, ai_provider, make_session) -> None:
+        """``ai.chat_token_limit`` off: the caps carry no token budget."""
+        session = await make_session()
+        session.prompt_tokens = 9_000_000
+        fake = FakeSDKClient(
+            [assistant("looking", {"input_tokens": 500_000, "output_tokens": 1}), result()]
+        )
+        runner = AgentSDKRunner(
+            db, session, ai_provider, LoopCaps(max_tokens_total=None), client_factory=fake.factory
+        )
+
+        outcome = await runner.run()
+
+        assert not outcome.stopped_by
+        assert not fake.interrupted
+
 
 @dataclass
 class _Spent:
@@ -274,6 +290,18 @@ class TestTheApi:
 
     async def test_raising_the_limit_lets_it_carry_on(self, superuser_client, db, spent) -> None:
         await _set(db, "ai.max_tokens_total", "2000")
+
+        detail = (await superuser_client.get(f"/api/ai/sessions/{spent.id}")).json()
+        resp, send = await self._send(superuser_client, spent)
+
+        assert detail["follow_up_refused"] is None
+        assert resp.status_code == 200
+        send.assert_called_once()
+
+    async def test_turning_off_the_chat_limit_lets_it_carry_on(
+        self, superuser_client, db, spent
+    ) -> None:
+        await _set(db, "ai.chat_token_limit", "0")
 
         detail = (await superuser_client.get(f"/api/ai/sessions/{spent.id}")).json()
         resp, send = await self._send(superuser_client, spent)

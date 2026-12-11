@@ -186,11 +186,26 @@ INVESTIGATIVE_MODES = frozenset({"chat", "scheduled", "alert_investigation"})
 ALERT_TURNS_BEYOND_COMMANDS = 5
 
 
+def started_by_a_person(session: AISession) -> bool:
+    """Whether a person asked for ``session``, rather than unbork on its own.
+
+    Every chat is, including "Investigate with AI" on a run or a host,
+    which start chats. So is an alert investigation from the alert's
+    Investigate button, which records who pressed it; one that alert
+    intake started records nobody. Scheduled and verify sessions never are.
+    """
+    if session.mode == "chat":
+        return True
+    return session.mode == "alert_investigation" and session.created_by_user_id is not None
+
+
 @dataclass
 class LoopCaps:
     max_iterations: int = 15
     max_commands: int = 20
-    max_tokens_total: int = 200_000
+    #: ``None`` when the session has no token cap: a chat while
+    #: ``ai.chat_token_limit`` is off.
+    max_tokens_total: int | None = 200_000
     wall_clock_seconds: int = 900
 
     @classmethod
@@ -212,6 +227,11 @@ class LoopCaps:
         allow. Tokens are left alone: they bound spend, which the budgets
         already cover, not what happens to the host.
 
+        A session a person started (:func:`started_by_a_person`) loses its
+        token cap altogether while ``ai.chat_token_limit`` is off, so the
+        cap binds only autonomous sessions: scheduled tasks, alert
+        investigations started by intake, and verify steps.
+
         Turns are the exception, and go up rather than down: the session
         gets at least enough for every command it may run plus
         :data:`ALERT_TURNS_BEYOND_COMMANDS`. A fix runs about one command a
@@ -220,6 +240,12 @@ class LoopCaps:
         changed. The commands, the clock and the tokens still bound it.
         """
         caps = await cls.from_settings(db)
+        if started_by_a_person(session) and not int(
+            await get_setting_typed("ai.chat_token_limit", db)
+        ):
+            # Someone asked for this session and can cancel it, and the
+            # money budgets still bound it. Autonomous sessions keep the cap.
+            caps.max_tokens_total = None
         if is_unattended_remediation(session):
             caps.max_commands = min(
                 caps.max_commands, int(await get_setting_typed("ai.alert_max_commands", db))
@@ -251,7 +277,7 @@ class LoopCaps:
             spent = f"turn limit ({session.iterations:,} of {self.max_iterations:,})"
         elif session.command_count >= self.max_commands:
             spent = f"command limit ({session.command_count:,} of {self.max_commands:,})"
-        elif tokens >= self.max_tokens_total:
+        elif self.max_tokens_total is not None and tokens >= self.max_tokens_total:
             spent = f"token budget ({tokens:,} of {self.max_tokens_total:,})"
         else:
             return None
@@ -371,7 +397,7 @@ class AgentLoop:
         if self.session.command_count >= self.caps.max_commands:
             return f"command limit ({self.caps.max_commands})"
         total = self.session.prompt_tokens + self.session.completion_tokens
-        if total >= self.caps.max_tokens_total:
+        if self.caps.max_tokens_total is not None and total >= self.caps.max_tokens_total:
             return f"token budget ({self.caps.max_tokens_total})"
         if self._elapsed() >= self.caps.wall_clock_seconds:
             return f"time limit ({self.caps.wall_clock_seconds}s)"

@@ -377,6 +377,23 @@ SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
         "max": 5000000,
         "description": "Maximum tokens (prompt + completion) in a single AI session",
     },
+    "ai.chat_token_limit": {
+        "type": "int",
+        "default": 1,
+        "min": 0,
+        "max": 1,
+        "description": (
+            "Apply the token limit to chats and manual investigations as well as autonomous "
+            "sessions."
+        ),
+        "help": (
+            "While off, ai.max_tokens_total binds only sessions unbork starts on its own: "
+            "scheduled tasks, alert investigations started by intake, and AI verification. A "
+            "chat, an Investigate with AI on a run or host, or an alert's Investigate button then "
+            "runs until the assistant finishes or another limit is reached (turns, commands, the "
+            "wall clock, the daily and monthly budgets)."
+        ),
+    },
     "ai.wall_clock_seconds": {
         "type": "int",
         "default": 900,

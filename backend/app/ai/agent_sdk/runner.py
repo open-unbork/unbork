@@ -1144,6 +1144,6 @@ class AgentSDKRunner:
         total = self.session.prompt_tokens + self.session.completion_tokens
         if not self._usage_booked:
             total += self._live_prompt + self._live_completion
-        if total >= self.caps.max_tokens_total:
+        if self.caps.max_tokens_total is not None and total >= self.caps.max_tokens_total:
             return f"token budget ({self.caps.max_tokens_total})"
         return None

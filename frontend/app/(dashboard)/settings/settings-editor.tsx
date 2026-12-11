@@ -97,6 +97,7 @@ const CATEGORIES: Record<string, Category> = {
       "ai.max_iterations",
       "ai.max_commands",
       "ai.max_tokens_total",
+      "ai.chat_token_limit",
       "ai.wall_clock_seconds",
       // Changes and approvals.
       "ai.snapshot_before_mutating",
