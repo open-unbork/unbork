@@ -724,7 +724,8 @@ What it costs:
   Services with short timeouts may notice.
 - It needs as much free space as the VM has memory, on the VM's state
   storage (`vmstate_storage`, else the first disk's storage), on top of
-  the free-space floor. In a group run the memory of every member whose
+  the free-space floor. In a group run, whether the action runs once for
+  the group or once per member, the memory of every member whose
   state goes to the same storage is added up: members are let in, in host
   order, while the storage holds them all, and the rest get disk-only
   snapshots ("memory not included: storage local-lvm has 100.0 GB free,

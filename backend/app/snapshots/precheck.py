@@ -284,3 +284,115 @@ async def check_snapshot_possible(
     if found is None:
         return PrecheckResult(ok=False, reasons=(NO_MAPPING,))
     return await check_vm(*found, timeout=timeout)
+
+
+# ---------------------------------------------------------------------------
+# One pre-check per run for per-host fan-out (C-071)
+# ---------------------------------------------------------------------------
+
+#: Redis hash of a run's pre-check answers, by host id.
+RUN_PRECHECK_KEY = "action_precheck:{run_id}"
+
+
+def _to_json(result: PrecheckResult) -> str:
+    import json  # noqa: PLC0415
+
+    caps = result.capabilities
+    return json.dumps(
+        {
+            "ok": result.ok,
+            "reasons": list(result.reasons),
+            "capabilities": (
+                None
+                if caps is None
+                else {
+                    "can_snapshot": caps.can_snapshot,
+                    "can_include_ram": caps.can_include_ram,
+                    "restore_points": caps.restore_points,
+                    "free_bytes": caps.free_bytes,
+                    "reasons": list(caps.reasons),
+                    "details": dict(caps.details),
+                }
+            ),
+        }
+    )
+
+
+def _from_json(raw: str | bytes, provider: Any, vm: Any) -> PrecheckResult:
+    import json  # noqa: PLC0415
+
+    from app.snapshots.provider import Capabilities  # noqa: PLC0415
+
+    data = json.loads(raw)
+    caps = data.get("capabilities")
+    return PrecheckResult(
+        ok=bool(data["ok"]),
+        reasons=tuple(data.get("reasons") or ()),
+        vm=vm,
+        provider=provider,
+        capabilities=(
+            None
+            if caps is None
+            else Capabilities(
+                can_snapshot=bool(caps["can_snapshot"]),
+                can_include_ram=bool(caps.get("can_include_ram")),
+                restore_points=bool(caps.get("restore_points")),
+                free_bytes=caps.get("free_bytes"),
+                reasons=tuple(caps.get("reasons") or ()),
+                details=caps.get("details") or {},
+            )
+        ),
+    )
+
+
+async def check_run(host_ids: list[int]) -> dict[int, PrecheckResult]:
+    """Pre-check a per-host run's hosts together, as group dispatch does.
+
+    The members of a group target of an ordinary (``supports_host: true``)
+    action each ran their own check, so the storage reads were not shared
+    and nothing totalled their memory snapshots: twenty 16 GB guests on
+    100 GB free each passed. :func:`check_many` here, once, in the
+    orchestrator before it fans out, with node reads shared and memory
+    allotted across the run (:func:`allot_memory`).
+    """
+    from app.db import task_session  # noqa: PLC0415
+    from app.snapshots import providers_for  # noqa: PLC0415
+
+    async with task_session() as db:
+        resolved = await providers_for(db, host_ids)
+    return await check_many({host_id: resolved.get(host_id) for host_id in host_ids})
+
+
+def store_run(r: Any, run_id: int, results: dict[int, PrecheckResult], ttl: int) -> None:
+    """Keep a run's answers for its hosts' tasks for ``ttl`` seconds.
+
+    An answer that did not arrive in time (:data:`NOT_CHECKED`) or did not
+    reach a machine is not kept: that host's task checks for itself.
+    """
+    late = NOT_CHECKED.split("{", 1)[0]
+    mapping = {
+        str(host_id): _to_json(result)
+        for host_id, result in results.items()
+        if result.vm is not None and not any(reason.startswith(late) for reason in result.reasons)
+    }
+    if not mapping:
+        return
+    key = RUN_PRECHECK_KEY.format(run_id=run_id)
+    r.hset(key, mapping=mapping)
+    r.expire(key, max(60, ttl))
+
+
+def load_run(r: Any, run_id: int, host_id: int, provider: Any, vm: Any) -> PrecheckResult | None:
+    """The run's answer for ``host_id``, or None (the task checks itself)."""
+    try:
+        raw = r.hget(RUN_PRECHECK_KEY.format(run_id=run_id), str(host_id))
+    except Exception:
+        logger.warning("run pre-check of run %s: could not read host %s", run_id, host_id)
+        return None
+    if raw is None:
+        return None
+    try:
+        return _from_json(raw, provider, vm)
+    except Exception:
+        logger.warning("run pre-check of run %s: unreadable answer for host %s", run_id, host_id)
+        return None

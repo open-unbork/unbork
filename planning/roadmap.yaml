@@ -147,6 +147,48 @@ items:
     branch: claude/project-thread-hz7l4x
     spec: items/C-069-stage-4-tidy-up.md
     notes: "PR-37 and PR-38, scheduled by D-57."
+  - id: C-070
+    title: "Snapshot readiness list: unchecked is not refused, shared checks, two-query targets"
+    edition: community
+    source: proposed
+    tier: P2
+    score: 3.0
+    stage: 6
+    depends_on: [C-068]
+    autonomy: A
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-070-snapshot-readiness-unchecked-hosts.md
+    notes: "PR-40, scheduled by D-58."
+  - id: C-071
+    title: "Run-level snapshot pre-check for per-host fan-out"
+    edition: community
+    source: proposed
+    tier: P2
+    score: 3.0
+    stage: 6
+    depends_on: [C-068]
+    autonomy: B
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-071-run-level-snapshot-precheck.md
+    notes: "PR-41, scheduled by D-58."
+  - id: C-072
+    title: "Stage 5 tidy-up: shared test fixtures, a public rollback surface, one duration format"
+    edition: community
+    source: proposed
+    tier: P3
+    score: 2.0
+    stage: 6
+    depends_on: [C-069]
+    autonomy: A
+    effort: S
+    status: todo
+    branch: null
+    spec: items/C-072-stage-5-tidy-up.md
+    notes: "PR-44, scheduled by D-58."
 
   - id: S-012
     title: "Copyright holder line in LICENSE"

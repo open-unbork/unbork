@@ -801,7 +801,12 @@ async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) ->
     if env.resolve_error is not None:
         result = precheck.PrecheckResult(ok=False, reasons=(env.resolve_error,))
     elif env.can_snapshot:
-        result = await precheck.check_vm(*env.provider_and_vm(spec.host_id))
+        provider, vm = env.provider_and_vm(spec.host_id)
+        # The orchestrator may have checked the run's hosts together
+        # (C-071), with memory allotted across them: that answer stands.
+        result = precheck.load_run(
+            ctx.r, ctx.action_run_id, spec.host_id, provider, vm
+        ) or await precheck.check_vm(provider, vm)
     else:
         result = await precheck.check_vm(None, None)
     if result.ok:

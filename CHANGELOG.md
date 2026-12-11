@@ -68,6 +68,15 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- A group run of a per-host destructive action is snapshot-checked once,
+  before any member starts, as group-dispatched actions already were:
+  node storage is read once and memory snapshots are allotted across the
+  members instead of each member deciding alone.
+- The snapshot readiness list (`python -m app.actions.snapshot_readiness`,
+  `GET /api/actions/snapshot-readiness`) lists hosts it did not check in
+  time apart from refused ones (`unchecked`), checks them first next
+  time, and shares one check between requests that arrive together. The
+  command exits 2 when only unchecked hosts are left.
 - **AI commands take part in the per-host queue.** A command that changes
   a host claims it for as long as it runs; syncs and action runs wait for
   it, and it waits up to two minutes for them. This replaces the refusal
