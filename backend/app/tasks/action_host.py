@@ -209,6 +209,8 @@ class _RunCtx:
     #: snapshot instead of reverting (``rollback_policy.decide``).
     rollback_note: str | None = None
     unquiesce_owed: bool = False
+    #: The main playbook's ``set_stats`` data (S-013), written by phase G.
+    results: dict | None = None
 
 
 @dataclass
@@ -335,6 +337,8 @@ class _PlaybookResult:
     success: bool
     exit_code: int
     status: str
+    #: What the playbook set with ``set_stats`` (S-013), bounded; None for nothing.
+    results: dict | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -1037,12 +1041,17 @@ def _phase_b_playbook(
     output: str = runner.stdout.read() if hasattr(runner.stdout, "read") else str(runner.stdout)
     output = cap_output(output, MAX_OUTPUT_BYTES)
 
+    from app.ansible_runtime.run_stats import bounded_results, run_stats
+
     result = _PlaybookResult(
         output=output,
         success=runner.status == "successful",
         exit_code=runner.rc,
         status=runner.status,
+        results=bounded_results(run_stats(getattr(runner, "events", None))),
     )
+    # Phase G writes it; a failed host keeps what was set before the failure.
+    ctx.results = result.results
     _log_step(ctx, f"[playbook] exit={result.exit_code} status={result.status}")
     ctx.step_log.append("=== Ansible output ===")
     ctx.step_log.append(result.output)
@@ -1592,6 +1601,7 @@ async def _phase_g_persist(
             hr.error_message = error_msg
         hr.rollback_state = ctx.rollback_state
         hr.unquiesce_owed = ctx.unquiesce_owed
+        hr.results = ctx.results
         final_status = hr.status
         await db.commit()
 

@@ -223,6 +223,10 @@ class ActionHostRun(Base):
     #: state constants in ``app.actions.rollback_policy``; NULL when nothing
     #: was decided (no snapshot, or the run succeeded).
     rollback_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    #: What the pack's playbook handed back with ``set_stats`` (S-013), at
+    #: most 64 KiB as JSON (else a ``_truncated`` marker); NULL when it set
+    #: nothing. Shown to anyone who can view the run, like ``output``.
+    results: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     #: When a confirmed rollback was handed to its task. The action sweeper
     #: ends one still ``rolling_back`` long after this (its worker died),
     #: which would otherwise hold the host busy for good.

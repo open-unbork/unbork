@@ -1056,6 +1056,43 @@ with its full transcript, counts against your AI budget, and is linked
 from the action run. If AI is disabled or no provider is configured, the
 step is skipped and the action's own result stands.
 
+### Returning results with `set_stats`
+
+A playbook can hand structured data back to unbork with
+`ansible.builtin.set_stats`. unbork stores it on each host's row of the
+run, returns it from `GET /api/actions/runs/{id}` as
+`host_runs[].results`, and shows it in a collapsed **results** block on
+the run page above that host's log:
+
+```yaml
+- name: Report what was done
+  ansible.builtin.set_stats:
+    data:
+      packages_upgraded: "{{ upgraded | length }}"
+      reboot_required: "{{ reboot_needed }}"
+```
+
+- Leave `set_stats`' own `per_host` option off (the default). Data set
+  with `per_host: true` never reaches unbork.
+- A per-host action runs one playbook per host, so the data is that
+  host's. A failed host keeps whatever was set before it failed.
+- A **group-dispatch** action (`supports_host: false`) runs one playbook
+  for the whole group. Every member gets the run-level data; to give a
+  member data of its own, put it under a top-level `per_host` key, by
+  inventory hostname. With `{summary: ok, per_host: {node-1: {x: 1}}}`,
+  node-1 stores `{summary: ok, x: 1}` and the other members
+  `{summary: ok}`.
+- The data is any JSON object, at most 64 KiB per host as JSON. A bigger
+  one is replaced by `{"_truncated": true, "_bytes": N}`; the run is not
+  affected.
+- Only the main playbook's data is stored, not the verify playbook's.
+  Built-in actions store nothing.
+- Results are visible to everyone who can view the run, like its log. Do
+  not put secrets in them.
+
+An extension's run-end listener reads them from the run's
+`action_host_runs` rows.
+
 ### Post-run reconciliation: sync and register
 
 An action's manifest can opt in to two post-success hooks that bridge

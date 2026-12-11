@@ -354,6 +354,11 @@ export function ActionRunDetail({ runId }: { runId: number }) {
           </div>
         )}
 
+        {(() => {
+          const shown = selectedHost ?? (!isMultiHost ? run?.host_runs[0] ?? null : null)
+          return shown?.results ? <RunResults key={shown.id} results={shown.results} /> : null
+        })()}
+
         <Window
           key={runId}
           storageKey="log"
@@ -438,5 +443,36 @@ export function ActionRunDetail({ runId }: { runId: number }) {
         </Window>
       </div>
     </>
+  )
+}
+
+/** What a host's playbook handed back with `set_stats` (S-013): scalars as
+ *  a two-column table, anything nested as formatted JSON. Collapsed until
+ *  opened. */
+function RunResults({ results }: { results: Record<string, unknown> }) {
+  const entries = Object.entries(results)
+  const scalar = entries.filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))
+  const nested = entries.filter(([, v]) => !(v === null || ["string", "number", "boolean"].includes(typeof v)))
+  return (
+    <details className="shrink-0 rounded-r border border-line bg-surface-2 p-[9px] text-[11.5px]" data-testid="run-results">
+      <summary className="cursor-pointer tt">results · {entries.length} {entries.length === 1 ? "value" : "values"}</summary>
+      {scalar.length > 0 && (
+        <table className="mt-2">
+          <tbody>
+            {scalar.map(([k, v]) => (
+              <tr key={k}>
+                <td className="mono pr-4 text-text-3">{k}</td>
+                <td className="mono text-text">{v === null ? "null" : String(v)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {nested.length > 0 && (
+        <pre className="mono mt-2 max-h-[240px] overflow-auto whitespace-pre-wrap text-text">
+          {JSON.stringify(Object.fromEntries(nested), null, 2)}
+        </pre>
+      )}
+    </details>
   )
 }

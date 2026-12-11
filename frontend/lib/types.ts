@@ -923,6 +923,9 @@ export interface ActionHostRun {
   exit_code: number | null
   error_message: string | null
   snapshot_name: string | null
+  /** What the playbook handed back with `set_stats` (S-013); null when it
+   *  set nothing. Run detail endpoint only. */
+  results?: Record<string, unknown> | null
   /** Populated when status='pending' — human-readable string naming
    *  the in-flight op holding the host. NULL otherwise. */
   pending_reason: string | null

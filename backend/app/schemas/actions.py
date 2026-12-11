@@ -118,6 +118,9 @@ class ActionHostRunOut(BaseModel):
     exit_code: int | None
     error_message: str | None
     snapshot_name: str | None = None
+    #: What the playbook set with ``set_stats`` (S-013); None when nothing.
+    #: Run detail endpoint only (the list returns no host rows).
+    results: dict | None = None
     #: Populated when ``status='pending'`` — human-readable string naming
     #: the in-flight op holding the host. NULL otherwise.
     pending_reason: str | None = None

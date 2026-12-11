@@ -10,6 +10,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Structured run results.** Data a playbook sets with `set_stats` is
+  stored per host, returned by the run API (`host_runs[].results`) and
+  shown on the run page. A group-dispatch playbook keys per-member data
+  under `per_host`.
 - **Save a run as a schedule.** A finished run's page has a Schedule…
   button that opens the schedule dialog filled in from the run.
 - **Notifications for sync failures, drift and certificate expiry.** Three
