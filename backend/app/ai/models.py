@@ -642,13 +642,22 @@ class AIHostClaim(Base):
             unique=True,
             postgresql_where=text("status = 'running'"),
         ),
+        # For the foreign keys' cascades: a session's tool calls deleted,
+        # or a host deleted, would otherwise scan the whole table.
+        Index(
+            "ix_ai_host_claims_tool_call_id",
+            "tool_call_id",
+            postgresql_where=text("tool_call_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     session_id: Mapped[int] = mapped_column(
         ForeignKey("ai_sessions.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id", ondelete="CASCADE"), nullable=False)
+    host_id: Mapped[int] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     tool_call_id: Mapped[int | None] = mapped_column(
         ForeignKey("ai_tool_calls.id", ondelete="SET NULL"), nullable=True, default=None
     )

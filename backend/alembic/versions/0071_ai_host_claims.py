@@ -42,6 +42,15 @@ def upgrade() -> None:
         sa.Column("released_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.create_index("ix_ai_host_claims_session_id", "ai_host_claims", ["session_id"])
+    # For the foreign keys' cascades (a host or a session's tool calls
+    # deleted); the partial unique index below covers running rows only.
+    op.create_index("ix_ai_host_claims_host_id", "ai_host_claims", ["host_id"])
+    op.create_index(
+        "ix_ai_host_claims_tool_call_id",
+        "ai_host_claims",
+        ["tool_call_id"],
+        postgresql_where=sa.text("tool_call_id IS NOT NULL"),
+    )
     op.create_index(
         "uq_ai_host_claims_host_running",
         "ai_host_claims",
@@ -53,5 +62,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("uq_ai_host_claims_host_running", table_name="ai_host_claims")
+    op.drop_index("ix_ai_host_claims_tool_call_id", table_name="ai_host_claims")
+    op.drop_index("ix_ai_host_claims_host_id", table_name="ai_host_claims")
     op.drop_index("ix_ai_host_claims_session_id", table_name="ai_host_claims")
     op.drop_table("ai_host_claims")

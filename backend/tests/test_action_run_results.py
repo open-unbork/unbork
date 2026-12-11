@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import update
 
 from app.ansible_runtime.run_stats import (
     MAX_RESULT_BYTES,
@@ -179,6 +180,8 @@ async def test_results_are_stored_and_returned_by_the_run_api(db, superuser_clie
     ctx.results = {"packages_upgraded": 3, "reboot_required": False}
     spec = _spec(host_id=host_id, destructive=False)
     await _phase_g_persist(ctx, spec, success=True, exit_code=0, error_msg=None, dry_run=False)
+    # Served once the run has ended (see the next test).
+    await db.execute(update(ActionRun).where(ActionRun.id == run_id).values(status="succeeded"))
 
     body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
     assert body["host_runs"][0]["results"] == {"packages_upgraded": 3, "reboot_required": False}
@@ -188,3 +191,34 @@ async def test_results_are_stored_and_returned_by_the_run_api(db, superuser_clie
     db.expire_all()
     body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
     assert body["host_runs"][0]["results"] is None
+
+
+async def test_a_running_run_is_polled_without_its_results(db, superuser_client):
+    """The run page polls a running run every few seconds: results (up to
+    64 KiB a host) come with it once it has ended."""
+    host = await create_host(db, hostname=f"p-{uuid.uuid4().hex[:6]}")
+    run = ActionRun(
+        action_key="report-stats",
+        action_version="1.0",
+        host_id=host.id,
+        target_kind="host",
+        target_label=host.hostname,
+        parameters={},
+        parallelism=1,
+        status="running",
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        ActionHostRun(action_run_id=run.id, host_id=host.id, status="succeeded", results={"n": 1})
+    )
+    await db.flush()
+    run_id = run.id
+
+    body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
+    assert body["host_runs"][0]["results"] is None
+
+    run.status = "succeeded"
+    await db.flush()
+    body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
+    assert body["host_runs"][0]["results"] == {"n": 1}

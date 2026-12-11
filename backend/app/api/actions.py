@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import case, exists, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.actions.registry import ACTION_REGISTRY, reload_registry_async
 from app.actions.run_audit import audit_run_cancelled, audit_run_started
@@ -198,8 +199,10 @@ async def create_run(
 # POST /actions/runs/{id}/rerun — Rerun a finished run, or its failed hosts
 # ---------------------------------------------------------------------------
 
-#: Statuses a run can be retried from.
-RERUNNABLE_STATUSES = ("succeeded", "partial", "failed", "cancelled")
+#: A run in one of these has ended.
+TERMINAL_RUN_STATUSES = ("succeeded", "partial", "failed", "cancelled")
+#: Statuses a run can be retried from: any that has ended.
+RERUNNABLE_STATUSES = TERMINAL_RUN_STATUSES
 
 
 @router.post("/runs/{id}/rerun", response_model=ActionRunOut, status_code=201)
@@ -778,7 +781,7 @@ async def get_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Action run not found")
 
-    host_runs_result = await db.execute(
+    stmt = (
         select(ActionHostRun, Host.hostname)
         .outerjoin(Host, Host.id == ActionHostRun.host_id)
         .where(ActionHostRun.action_run_id == id)
@@ -789,7 +792,12 @@ async def get_run(
         # /host-runs/{id}/output when it shows it.
         .options(defer(ActionHostRun.output))
     )
-    host_runs = host_runs_result.all()
+    finished = run.status in TERMINAL_RUN_STATUSES
+    if not finished:
+        # The same for structured results (S-013), up to 64 KiB a host:
+        # served once the run has ended, not on every poll while it runs.
+        stmt = stmt.options(defer(ActionHostRun.results))
+    host_runs = (await db.execute(stmt)).all()
 
     out = ActionRunOut.model_validate(run)
     out.reruns = list(
@@ -801,6 +809,9 @@ async def get_run(
     )
     host_runs_out: list[ActionHostRunOut] = []
     for hr, hostname in host_runs:
+        if not finished:
+            # Read as None rather than lazy-loaded (which async cannot do).
+            set_committed_value(hr, "results", None)
         hr_out = ActionHostRunOut.model_validate(hr)
         # The live name when the host is still there, the dispatch-time
         # snapshot when it is not. The outer join yields NULL for a

@@ -1062,7 +1062,8 @@ step is skipped and the action's own result stands.
 A playbook can hand structured data back to unbork with
 `ansible.builtin.set_stats`. unbork stores it on each host's row of the
 run, returns it from `GET /api/actions/runs/{id}` as
-`host_runs[].results`, and shows it in a collapsed **results** block on
+`host_runs[].results` once the run has ended (null while it runs), and
+shows it in a collapsed **results** block on
 the run page above that host's log:
 
 ```yaml
