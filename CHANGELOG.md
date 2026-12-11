@@ -68,6 +68,8 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- A rollback's "writes discarded" duration uses the format the rest of the
+  UI uses ("20m", "2h 2m", "3d 4h"), and durations over a day show days.
 - A group run of a per-host destructive action is snapshot-checked once,
   before any member starts, as group-dispatched actions already were:
   node storage is read once and memory snapshots are allotted across the

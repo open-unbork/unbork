@@ -1,4 +1,4 @@
-# ruff: noqa: F811 - the fixtures imported from test_action_group are requested by name
+# ruff: noqa: F811 - the fixtures imported from action_fixtures are requested by name
 """C-006: a rollback says what it discarded, in the run output and the audit log."""
 
 from __future__ import annotations
@@ -13,17 +13,17 @@ from sqlalchemy import select
 from app.actions import rollback_record as rr
 from app.models.action_run import ActionHostRun, ActionRun
 from app.models.audit_log import AuditLog
-from tests.action_fixtures import bypass_preflight  # noqa: F401
-from tests.conftest import create_group, create_host, create_ssh_key
-from tests.test_action_group import (
+from tests.action_fixtures import (
     _runner_mixed,
     _seed_proxmox_node,
     _seed_vm_mapping,
+    bypass_preflight,  # noqa: F401
     fake_proxmox,  # noqa: F401
     fake_redis,  # noqa: F401
     fake_verify_pass,  # noqa: F401
     patch_task_session,  # noqa: F401
 )
+from tests.conftest import create_group, create_host, create_ssh_key
 
 T0 = datetime(2026, 12, 9, 10, 0, 0, tzinfo=UTC)
 

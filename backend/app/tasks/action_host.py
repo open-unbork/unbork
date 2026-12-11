@@ -2059,3 +2059,68 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         await _unquiesce_after_abort(ctx)
         await _release_host(ctx)
         _remove_workspaces(ctx)
+
+
+# ---------------------------------------------------------------------------
+# For app.tasks.action_rollback (C-072)
+# ---------------------------------------------------------------------------
+# A confirmed or declined rollback runs pieces of this envelope on its own,
+# long after the run. These names are the pieces it may use; everything
+# else in this module stays private. Each delegates at call time, so a test
+# that replaces the private helper replaces it here too.
+
+RunCtx = _RunCtx
+Envelope = _Envelope
+RunSpec = _RunSpec
+
+
+def log_step(ctx: _RunCtx, msg: str) -> None:
+    _log_step(ctx, msg)
+
+
+def publish(ctx: _RunCtx, payload: dict) -> None:
+    _publish(ctx, payload)
+
+
+def write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
+    _write_ssh_key(ssh_key_path, private_key_text)
+
+
+def remove_workspaces(ctx: _RunCtx) -> None:
+    _remove_workspaces(ctx)
+
+
+def spec_from(
+    run: Any,
+    host: Any,
+    ssh_key: Any,
+    action: Any | None,
+    master_key: bytes,
+    private_key_text: str,
+) -> _RunSpec:
+    return _spec_from(run, host, ssh_key, action, master_key, private_key_text)
+
+
+async def build_inventory(
+    ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str
+) -> tuple[str, dict | None, bool]:
+    return await _build_inventory(ctx, spec, ssh_key_path)
+
+
+async def rollback(
+    ctx: _RunCtx,
+    spec: _RunSpec,
+    env: _Envelope,
+    *,
+    trigger: Literal["automatic", "confirmed"] = "automatic",
+    user_id: int | None = None,
+) -> bool:
+    return await _rollback(ctx, spec, env, trigger=trigger, user_id=user_id)
+
+
+async def delete_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:
+    await _delete_snapshot(ctx, spec, env, note=note)
+
+
+async def unquiesce_if_needed(ctx: _RunCtx, *, outcome: str) -> tuple[bool, str | None]:
+    return await _unquiesce_if_needed(ctx, outcome=outcome)

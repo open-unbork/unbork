@@ -146,6 +146,26 @@ def fake_verify_pass():
 # ---------------------------------------------------------------------------
 
 
+def _runner_mixed(succeeded: list[str], failed: list[str]):
+    """Build a runner stub where ``failed`` hosts emit ``runner_on_failed``."""
+    runner = MagicMock()
+    runner.stdout = "PLAY RECAP"
+    runner.status = "failed" if failed else "successful"
+    runner.rc = 2 if failed else 0
+    events: list[dict] = []
+    for h in succeeded:
+        events.append({"event": "runner_on_ok", "event_data": {"host": h}})
+    for h in failed:
+        events.append(
+            {
+                "event": "runner_on_failed",
+                "event_data": {"host": h, "res": {"msg": f"{h} task failed"}},
+            }
+        )
+    runner.events = events
+    return runner
+
+
 async def _seed_proxmox_node(db) -> int:
     from app.crypto.encryption import encrypt_ssh_key
     from app.crypto.key_management import get_master_key
