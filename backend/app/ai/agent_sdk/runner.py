@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -64,7 +65,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import PendingRollbackError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import approvals, service
+from app.ai import approvals, host_claim, service
 from app.ai.agent_sdk.bridge import NO_BUILTIN_TOOLS, build_tool_server, local_tool_name
 from app.ai.agent_sdk.environment import build_sdk_env, ensure_state_dir
 from app.ai.alert_autonomy import busy_refusal
@@ -497,6 +498,56 @@ class AgentSDKRunner:
     # -- tool execution ---------------------------------------------------
 
     async def _execute_tool(self, handler: ToolHandler, arguments: dict) -> ToolResult:
+        """Claim the host a change is for, then run the call (C-021).
+
+        The claim's wait happens outside ``_db_lock``, between looks, so a
+        command waiting for a sync does not hold up the cancel and cap
+        checks. The release, on every exit, closes the claim and hands the
+        host to whatever queued behind the command.
+        """
+        # Re-derived rather than carried over from the permission
+        # callback: `verdict_for` is pure, and threading state between
+        # two points in the SDK's own call stack would be one more
+        # thing to get wrong under concurrent tool dispatch.
+        classification = handler.verdict_for(arguments).classification
+        held, refusal = await self._claim_host(classification, arguments)
+        try:
+            return await self._run_call(handler, arguments, classification, held, refusal)
+        finally:
+            if held is not None and held.row is not None:
+                async with self._db_lock:
+                    await _uninterruptible(host_claim.release(self.db, held))
+
+    async def _claim_host(
+        self, classification: str, arguments: dict
+    ) -> tuple[host_claim.Claim | None, str | None]:
+        """:func:`host_claim.claim_for_call`, waiting outside ``_db_lock``."""
+        host_id = arguments.get("host_id")
+        if (
+            classification != "mutating"
+            or not isinstance(host_id, int)
+            or isinstance(host_id, bool)
+        ):
+            return None, None
+        deadline = time.monotonic() + host_claim.COMMAND_WAIT_SECONDS
+        while True:
+            async with self._db_lock:
+                result = await _uninterruptible(host_claim.claim(self.db, self.session, host_id))
+            if result.busy is None:
+                return result, None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None, busy_refusal(self.session, result.busy)
+            await asyncio.sleep(min(host_claim.POLL_SECONDS, remaining))
+
+    async def _run_call(
+        self,
+        handler: ToolHandler,
+        arguments: dict,
+        classification: str,
+        held: host_claim.Claim | None,
+        refusal: str | None,
+    ) -> ToolResult:
         """Run one permitted call and record everything about it.
 
         The writes run through :func:`_uninterruptible` and the tool itself
@@ -572,16 +623,10 @@ class AgentSDKRunner:
 
         async with self._db_lock:
             record = await _uninterruptible(open_record())
+            if held is not None and held.row is not None:
+                held.row.tool_call_id = record.id
 
-            # Re-derived rather than carried over from the permission
-            # callback: `verdict_for` is pure, and threading state between
-            # two points in the SDK's own call stack would be one more
-            # thing to get wrong under concurrent tool dispatch.
-            classification = handler.verdict_for(arguments).classification
             snapshot_name = None
-            refusal = await busy_refusal(
-                self.db, self.session, classification=classification, arguments=arguments
-            )
             if not refusal:
                 snapshot_name, refusal = await snapshot_if_mutating(
                     self.db,

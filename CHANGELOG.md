@@ -68,6 +68,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- **AI commands take part in the per-host queue.** A command that changes
+  a host claims it for as long as it runs; syncs and action runs wait for
+  it, and it waits up to two minutes for them. This replaces the refusal
+  full-auto alert fixes met while unbork was changing the host.
 - Run gates are asked outside the host lock, with a timeout
   (`run_gate.gate_timeout_seconds`), and again when an action run had to
   wait for its host. A held sync, run or schedule is not asked again, and

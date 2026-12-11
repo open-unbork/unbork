@@ -138,6 +138,25 @@ and provider, not by session.
 
 ---
 
+## Commands and the host queue
+
+A command that changes a host takes its turn in the same per-host queue
+as syncs and action runs, at every autonomy level. While it runs it holds
+the host: a sync or action run requested meanwhile waits, shown as
+*Waiting for AI session N's command on host X*, and starts when the
+command ends. A command that finds a sync, action run or rollback working
+on the host waits up to two minutes for it; if the host is still busy, the
+command is not run and the model is told why. An approved command that
+meets a busy host is not run either, and asks for approval again.
+
+Only the command holds the host, not the session: a sync can run while
+the model is thinking between commands. Read-only commands never wait.
+A session started by the **AI check** actions below already holds its
+host through its own action run, so its commands there do not queue
+behind it.
+
+---
+
 ## Running checks on a schedule
 
 The assistant also runs unattended. Two actions appear in the normal

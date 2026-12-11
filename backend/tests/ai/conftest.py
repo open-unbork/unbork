@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from app.ai.loop import LoopCaps
 from app.ai.models import AIProvider, AISession
+
+
+@pytest.fixture(autouse=True)
+def host_queue_release():
+    """Record the host queue releases AI commands make, instead of making them.
+
+    ``release_host_queue`` opens its own session, which would wait forever
+    for the host advisory lock the test's transaction still holds from the
+    claim. ``tests/ai/test_host_claim.py`` runs the real one.
+    """
+    with patch("app.ai.host_claim._release_queue", new_callable=AsyncMock) as release:
+        yield release
 
 
 @pytest.fixture

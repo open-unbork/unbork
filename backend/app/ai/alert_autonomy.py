@@ -36,10 +36,13 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import distinct, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from app.tasks.host_lock import BlockerInfo
 
 logger = logging.getLogger(__name__)
 
@@ -313,48 +316,26 @@ async def _sessions_that_changed(db: AsyncSession, host_id: int, since: datetime
     return int((await db.execute(stmt)).scalar_one())
 
 
-async def busy_refusal(
-    db: AsyncSession, session: Any, *, classification: str, arguments: dict
-) -> str | None:
-    """Refuse an unattended change while unbork itself is changing the host.
+def busy_refusal(session: Any, blocker: BlockerInfo) -> str:
+    """The tool result for a change that was not run because unbork's own
+    work held the host past the wait (C-021, :mod:`app.ai.host_claim`).
 
-    Alert sessions are not part of the per-host queue that syncs and
-    action runs share, so without this a remediation could restart a
-    service halfway through a sync that is reconfiguring it. Checked
-    before every mutating command rather than once at the start, because
-    a sync can be dispatched at any point during a session.
-
-    This narrows the overlap rather than closing it: a sync can still
-    start while the command is running. Closing it would mean making AI
-    sessions a participant in the queue, which this does not attempt.
-
-    Applies only to :func:`is_unattended_remediation` sessions. A person
-    who started a full-auto chat chose to act now; an approved command was
-    approved by someone looking at the host.
+    Every mutating AI command claims its host in the per-host queue and
+    waits for a sync, action run or rollback there; this says why one did
+    not run when the wait ran out. An unattended remediation is told to
+    report the change instead; anyone else may try again.
     """
-    if classification != "mutating" or not is_unattended_remediation(session):
-        return None
-    host_id = arguments.get("host_id")
-    if not isinstance(host_id, int):
-        return None
+    from app.ai.host_claim import COMMAND_WAIT_SECONDS, busy_label  # noqa: PLC0415
 
-    from app.tasks.host_lock import check_host_busy
-
-    blocker = await check_host_busy(db, host_id, exclude_action_run_id=session.action_run_id)
-    if blocker is None:
-        return None
-
-    what = {
-        "sync": f"sync {blocker.id}",
-        "action_host": f"action run {blocker.id}",
-        "action_group": f"group action run {blocker.id}",
-        "ai_rollback": f"rollback {blocker.id}",
-        "action_rollback": f"rollback of action host run {blocker.id}",
-    }.get(blocker.kind, f"{blocker.kind} {blocker.id}")
-    if blocker.action_key:
-        what += f" ({blocker.action_key})"
+    what = busy_label(blocker)
+    minutes = COMMAND_WAIT_SECONDS // 60
+    if is_unattended_remediation(session):
+        return (
+            f"Not run: unbork's {what} is working on this host and did not finish within "
+            f"{minutes} minutes, and an automatic remediation does not change a host while "
+            f"unbork is changing it. Report the change you would make instead."
+        )
     return (
-        f"Not run: unbork's {what} is working on this host right now, and an automatic "
-        f"remediation does not change a host while unbork is changing it. Report the change "
-        f"you would make instead."
+        f"Not run: unbork's {what} is working on this host and did not finish within "
+        f"{minutes} minutes. Nothing was changed; try again once it has finished."
     )

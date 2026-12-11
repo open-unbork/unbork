@@ -78,7 +78,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-BlockerKind = Literal["sync", "action_host", "action_group", "ai_rollback", "action_rollback"]
+BlockerKind = Literal[
+    "sync", "action_host", "action_group", "ai_rollback", "action_rollback", "ai_command"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +103,9 @@ class BlockerInfo:
       run is restoring the VM (``ActionHostRun.rollback_state ==
       'rolling_back'``, :mod:`app.tasks.action_rollback`); ``id`` is the
       host run.
+    * ``ai_command``   — an AI command that changes the host is running
+      (a ``running`` ``AIHostClaim``, :mod:`app.ai.host_claim`); ``id`` is
+      the AI session.
 
     ``id`` is the primary key of the blocking row (``SyncJob.id``,
     ``ActionRun.id`` or ``AIRollback.id``). ``host_id`` is the host being blocked (matters
@@ -314,6 +319,21 @@ async def check_host_busy(
     if rollback_hit is not None:
         return BlockerInfo(kind="ai_rollback", id=rollback_hit, host_id=host_id)
 
+    # 0a. An AI command changing this host (C-021). Assistant-only, like
+    # source 0: only its sweep reaps a claim a killed worker left running.
+    if assistant_enabled():
+        from app.ai.models import AIHostClaim
+
+        claim_hit = (
+            await db.execute(
+                select(AIHostClaim.session_id)
+                .where(AIHostClaim.host_id == host_id, AIHostClaim.status == "running")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if claim_hit is not None:
+            return BlockerInfo(kind="ai_command", id=claim_hit, host_id=host_id)
+
     # 0b. A confirmed rollback of an action run's snapshot (C-004).
     confirmed_hit = (
         await db.execute(
@@ -461,6 +481,24 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
         blockers.setdefault(
             row.host_id, BlockerInfo(kind="ai_rollback", id=row.id, host_id=row.host_id)
         )
+
+    from app.features import assistant_enabled
+
+    if assistant_enabled():
+        from app.ai.models import AIHostClaim
+
+        claim_rows = (
+            await db.execute(
+                select(AIHostClaim.session_id, AIHostClaim.host_id).where(
+                    AIHostClaim.host_id.in_(ordered), AIHostClaim.status == "running"
+                )
+            )
+        ).all()
+        for row in claim_rows:
+            blockers.setdefault(
+                row.host_id,
+                BlockerInfo(kind="ai_command", id=row.session_id, host_id=row.host_id),
+            )
 
     confirmed_rows = (
         await db.execute(
@@ -651,7 +689,10 @@ async def format_pending_reason(db: AsyncSession, blocker: BlockerInfo) -> str:
     ).scalar_one_or_none()
     host_display = hostname or f"host:{blocker.host_id}"
     suffix = f" ({blocker.action_key})" if blocker.action_key else ""
-    reason = f"Waiting for {blocker.kind} {blocker.id} on host {host_display}{suffix}"
+    if blocker.kind == "ai_command":
+        reason = f"Waiting for AI session {blocker.id}'s command on host {host_display}"
+    else:
+        reason = f"Waiting for {blocker.kind} {blocker.id} on host {host_display}{suffix}"
     if len(reason) > 255:
         reason = reason[:252] + "..."
     return reason
