@@ -78,6 +78,13 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Fixed
 
+- Changing a setting is recorded in the audit log (`setting_updated`, with
+  the value before and after), so audit subscribers such as an export to a
+  SIEM hear about it too. It used to leave no audit entry.
+- An SSH connection that times out while a host is verified (discovery,
+  bulk add) is reported as `timeout`. The timeout's empty message used to
+  make it `unknown`; refused, unreachable and permission errors are also
+  told apart by their type now.
 - Destructive group runs and the snapshot readiness list no longer make
   every hypervisor call at once: members are checked and snapshotted at
   most eight at a time, each Proxmox node's storage is read once, the

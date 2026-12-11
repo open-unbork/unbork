@@ -15,6 +15,7 @@ from app.ai.full_auto_rules import DEFAULT_RULES as DEFAULT_FULL_AUTO_RULES
 from app.ai.full_auto_rules import check_rules as check_full_auto_rules
 from app.ai.full_auto_rules import rules_warnings as full_auto_rules_warnings
 from app.ai.full_auto_rules import validate_rules as validate_full_auto_rules
+from app.audit.logger import log_action
 from app.cron_walk import TIMEZONE_SETTING, timezone_names, validate_timezone
 from app.models.app_setting import AppSetting
 from app.notifications.urls import validate_public_url
@@ -795,6 +796,18 @@ async def get_all_settings(db: AsyncSession) -> list[dict]:
     return settings
 
 
+def _default_text(key: str) -> str | None:
+    """The default as a stored value would spell it, for the audit row."""
+    default = SETTING_DEFINITIONS[key].get("default")
+    if default is None:
+        return None
+    text = str(default).lower() if isinstance(default, bool) else str(default)
+    try:
+        return _validate(key, text)
+    except ValueError:
+        return str(default)
+
+
 async def update_setting(key: str, value: str, user_id: int, db: AsyncSession) -> str:
     """Validate and update a setting. Returns the normalized value."""
     normalized = _validate(key, value)
@@ -809,6 +822,20 @@ async def update_setting(key: str, value: str, user_id: int, db: AsyncSession) -
 
     result = await db.execute(select(AppSetting).where(AppSetting.key == key))
     setting = result.scalar_one_or_none()
+    before = setting.value if setting else _default_text(key)
+    if before != normalized:
+        # Audited in the same transaction, so extensions (a SIEM export)
+        # hear about a settings change like any other. No setting holds a
+        # secret; one that ever does must be left out of the values here.
+        await log_action(
+            db,
+            "setting_updated",
+            "setting",
+            None,
+            user_id,
+            before_state={"key": key, "value": before},
+            after_state={"key": key, "value": normalized},
+        )
     if setting:
         setting.value = normalized
         setting.updated_by = user_id

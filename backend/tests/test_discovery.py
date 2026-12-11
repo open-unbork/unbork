@@ -272,3 +272,21 @@ class TestVerifySshErrorCategories:
     async def test_unknown_error_maps_to_unknown(self):
         category = await self._call_verify(Exception("some completely unexpected failure xyz"))
         assert category == "unknown"
+
+    async def test_a_bare_timeout_maps_to_timeout(self):
+        # asyncssh's connect_timeout raises TimeoutError() with no message,
+        # which the message checks above read as "unknown".
+        assert await self._call_verify(TimeoutError()) == "timeout"
+
+    async def test_os_errors_map_by_type(self):
+        import errno
+        import socket
+
+        assert await self._call_verify(ConnectionRefusedError()) == "refused"
+        assert await self._call_verify(OSError(errno.EHOSTUNREACH, "")) == "unreachable"
+        assert await self._call_verify(socket.gaierror(-2, "")) == "unreachable"
+
+    async def test_permission_denied_type_maps_to_auth_failed(self):
+        import asyncssh
+
+        assert await self._call_verify(asyncssh.PermissionDenied("")) == "auth_failed"
