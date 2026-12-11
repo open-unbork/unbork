@@ -86,7 +86,7 @@ test.describe("Re-run an action", () => {
     await dialog.getByRole("button", { name: "Preview (dry-run)" }).click()
 
     await expect(page).toHaveURL(/\/groups\/7101\/actions\/runs\/9400\/?$/)
-    expect(bodies[0]).toEqual({ parallelism: 3, dry_run: true, parameters: { mode: "safe" }, failed_only: false })
+    expect(bodies[0]).toEqual({ parallelism: 3, dry_run: true, parameters: { mode: "safe", reboot: false }, failed_only: false })
   })
 
   test("says what changed when the action's manifest moved on", async ({ page }) => {
@@ -122,7 +122,7 @@ test.describe("Re-run an action", () => {
     await dialog.getByRole("button", { name: "Run", exact: true }).click()
 
     await expect(page).toHaveURL(/\/groups\/7101\/actions\/runs\/9400\/?$/)
-    expect(bodies).toEqual([{ parameters: { mode: "safe" }, dry_run: false, parallelism: 2, failed_only: true }])
+    expect(bodies).toEqual([{ parameters: { mode: "safe", reboot: false }, dry_run: false, parallelism: 2, failed_only: true }])
   })
 
   test("no failed-hosts button when nothing failed, and links between runs", async ({ page }) => {

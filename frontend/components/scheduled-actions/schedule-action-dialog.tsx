@@ -8,8 +8,11 @@ import { showSuccess } from "@/lib/toast"
 import { ActionParameterForm } from "@/components/action-parameter-form"
 import { CronInput } from "@/components/scheduled-actions/cron-input"
 import { Banner, Facts, Field, Modal, Picker, Steps } from "@/components/ld"
+import Link from "next/link"
+import { formValuesFromRun } from "@/components/action-run-dialog"
 import type {
   ActionDefinition,
+  ActionRun,
   Host,
   HostGroup,
   ScheduledAction,
@@ -34,6 +37,26 @@ interface ScheduleActionDialogProps {
     target?: { kind: ScheduledActionTargetKind; id: number | null }
   }
   scheduledAction?: ScheduledAction
+  /**
+   * "Schedule…" on a finished run's page (C-018): start from that run's
+   * action, target, parameters and safety flags. Read once, when the
+   * dialog mounts, so mount it only while it is open.
+   */
+  fromRun?: { run: ActionRun; action: ActionDefinition }
+}
+
+/** What a run's settings lose or change on the way into a schedule. */
+export function runScheduleNotes(run: ActionRun, action: ActionDefinition) {
+  const { values, dropped } = formValuesFromRun(action, run)
+  const hostCount = Math.max(1, run.host_runs?.length ?? 0)
+  return {
+    values,
+    dropped,
+    batchSize: run.parallelism >= 1 ? run.parallelism : hostCount,
+    wasPreview: !!run.parameters?.["__dry_run"],
+    reportOnly: action.parameters.some((p) => p.key === "report_only" && p.type === "bool") && values["report_only"] === true,
+    allAtOnce: run.parallelism === -1,
+  }
 }
 
 interface State {
@@ -65,7 +88,8 @@ function reducer(state: State, action: Action): State {
     case "SET_STEP":
       return { ...state, step: action.step }
     case "SET_ACTION_KEY":
-      return { ...state, actionKey: action.key, parameters: {} }
+      // The picker re-sends the key it shows; only a real change clears the form.
+      return action.key === state.actionKey ? state : { ...state, actionKey: action.key, parameters: {} }
     case "SET_TARGET":
       return { ...state, targetKind: action.kind, targetId: action.id }
     case "SET_PARAMS":
@@ -87,7 +111,28 @@ function reducer(state: State, action: Action): State {
   }
 }
 
-function buildInitialState(preselected: ScheduleActionDialogProps["preselected"], scheduledAction: ScheduleActionDialogProps["scheduledAction"]): State {
+function buildInitialState(
+  preselected: ScheduleActionDialogProps["preselected"],
+  scheduledAction: ScheduleActionDialogProps["scheduledAction"],
+  fromRun?: ScheduleActionDialogProps["fromRun"],
+): State {
+  if (!scheduledAction && fromRun) {
+    const { run, action } = fromRun
+    const notes = runScheduleNotes(run, action)
+    return {
+      step: "picker",
+      actionKey: run.action_key,
+      targetKind: run.target_kind,
+      targetId: run.host_id ?? run.group_id ?? null,
+      parameters: notes.values,
+      scheduleCron: "",
+      enabled: false,
+      snapshotEnabled: run.snapshot_enabled,
+      verifyEnabled: run.verify_enabled,
+      autoRollback: run.auto_rollback,
+      batchSize: notes.batchSize,
+    }
+  }
   if (scheduledAction) {
     // Always start edit mode at the picker step too — both fields are
     // locked, so the operator sees what they're editing before touching
@@ -134,9 +179,10 @@ function prevStep(step: ScheduleStep): ScheduleStep {
   return order[Math.max(order.indexOf(step) - 1, 0)]
 }
 
-export function ScheduleActionDialog({ open, onOpenChange, preselected, scheduledAction }: ScheduleActionDialogProps) {
+export function ScheduleActionDialog({ open, onOpenChange, preselected, scheduledAction, fromRun }: ScheduleActionDialogProps) {
   const isEdit = !!scheduledAction
-  const initial = useMemo(() => buildInitialState(preselected, scheduledAction), [preselected, scheduledAction])
+  const initial = useMemo(() => buildInitialState(preselected, scheduledAction, fromRun), [preselected, scheduledAction, fromRun])
+  const runNotes = useMemo(() => (fromRun && !scheduledAction ? runScheduleNotes(fromRun.run, fromRun.action) : null), [fromRun, scheduledAction])
   const [state, dispatch] = useReducer(reducer, initial)
 
   useEffect(() => {
@@ -223,6 +269,30 @@ export function ScheduleActionDialog({ open, onOpenChange, preselected, schedule
     >
       <Steps steps={STEPS} current={state.step} />
 
+      {fromRun && runNotes && (
+        <>
+          <div className="text-[11.5px] leading-[1.5] text-text-2" data-testid="schedule-from-run">
+            From run <span className="mono text-text">#{fromRun.run.id}</span>. Add a schedule; it stays disabled until you enable it.
+          </div>
+          {runNotes.wasPreview && (
+            <div data-testid="schedule-warn-preview"><Banner tone="warn">That run was a preview. The schedule will make real changes.</Banner></div>
+          )}
+          {runNotes.reportOnly && (
+            <div data-testid="schedule-warn-report-only"><Banner tone="warn">
+              <span className="mono">report_only</span> is on, so every scheduled run would only report. Turn it off in Parameters if that is not what you want.
+            </Banner></div>
+          )}
+          {runNotes.dropped.length > 0 && (
+            <Banner tone="warn">
+              The action no longer takes <span className="mono">{runNotes.dropped.join(", ")}</span>, so {runNotes.dropped.length > 1 ? "those were" : "that was"} left out.
+            </Banner>
+          )}
+          {runNotes.allAtOnce && (
+            <Banner tone="warn">The run did all hosts at once; a schedule needs a batch size, set to {runNotes.batchSize}.</Banner>
+          )}
+        </>
+      )}
+
       {state.step === "picker" && (
         <PickerStep
           actions={actions ?? []}
@@ -233,8 +303,8 @@ export function ScheduleActionDialog({ open, onOpenChange, preselected, schedule
           targetId={state.targetId}
           onActionChange={(k) => dispatch({ type: "SET_ACTION_KEY", key: k })}
           onTargetChange={(kind, id) => dispatch({ type: "SET_TARGET", kind, id })}
-          actionLocked={isEdit || !!preselected?.action_key}
-          targetLocked={isEdit || !!preselected?.target}
+          actionLocked={isEdit || !!preselected?.action_key || !!fromRun}
+          targetLocked={isEdit || !!preselected?.target || !!fromRun}
           isEdit={isEdit}
         />
       )}
@@ -283,7 +353,14 @@ export function ScheduleActionDialog({ open, onOpenChange, preselected, schedule
             </div>
           )}
 
-          {submitError && <Banner tone="danger">{submitError.message}</Banner>}
+          {submitError && (
+            <div data-testid="schedule-error"><Banner tone="danger">
+              {submitError.message}
+              {/already exists/i.test(submitError.message) && (
+                <> <Link href="/schedules" className="underline">Open Scheduled actions</Link></>
+              )}
+            </Banner></div>
+          )}
         </>
       )}
     </Modal>

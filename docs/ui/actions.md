@@ -162,6 +162,10 @@ was deleted, and for an action no pack supplies any more. The new run is
 linked to the old one: its head says "rerun of #N", the old run's head
 lists "rerun as #M", and the Runs list tags it.
 
+**Schedule…**, next to it, turns the run into a schedule with the same
+action, target and parameters: see
+[Create a schedule from a run](scheduled-actions.md#create-a-schedule-from-a-run).
+
 #### Rerun failed hosts
 
 A finished group run where some hosts failed also offers **Rerun failed

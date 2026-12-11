@@ -11,6 +11,7 @@ import type { ActionHostRun, ActionRun } from "@/lib/types"
 import { AnsibleLog, findMatches } from "@/components/ansible-log"
 import { InvestigateRunButton } from "@/components/investigate-run-button"
 import { RerunActionButton } from "@/components/rerun-action-button"
+import { ScheduleRunButton } from "@/components/schedule-run-button"
 import { HostRollbackState } from "@/components/rollback"
 import { FAILURE_KINDS, parseAnsibleLog } from "@/lib/ansible-log"
 
@@ -298,7 +299,10 @@ export function ActionRunDetail({ runId }: { runId: number }) {
           </>
         )}
         actions={run && (isTerminal ? (
-          <RerunActionButton run={run} />
+          <>
+            <RerunActionButton run={run} />
+            <ScheduleRunButton run={run} />
+          </>
         ) : (
           <button type="button" className="btn btn-sm btn-danger" disabled={cancelling} onClick={handleCancel}>
             {cancelling ? "Cancelling…" : "Cancel run"}

@@ -10,6 +10,8 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Save a run as a schedule.** A finished run's page has a Schedule…
+  button that opens the schedule dialog filled in from the run.
 - **Notifications for sync failures, drift and certificate expiry.** Three
   new events on the Notifications page. Drift notifies once per host and
   module per day; certificates at 30, 7 and 1 days and on expiry.
