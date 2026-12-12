@@ -248,8 +248,18 @@ async def rerun_run(
         group_id=original.group_id,
         parameters=parameters,
         parallelism=body.parallelism if body.parallelism is not None else original.parallelism,
-        dry_run=body.dry_run,
-        metrics_destinations=body.metrics_destinations,
+        # A bare rerun of a preview stays a preview: never turn it real
+        # because a client left the flag out.
+        dry_run=(
+            body.dry_run
+            if body.dry_run is not None
+            else bool((original.parameters or {}).get(DRY_RUN_PARAM, False))
+        ),
+        metrics_destinations=(
+            body.metrics_destinations
+            if body.metrics_destinations is not None
+            else (original.parameters or {}).get(METRICS_DESTINATIONS_PARAM)
+        ),
     )
     action = _runnable_action(create)
     stored_parameters = await _stored_parameters(db, create, action)
@@ -509,9 +519,11 @@ async def _insert_run(
             "auto_rollback": rerun_of.auto_rollback,
         }
     if target_host_ids is not None:
+        if rerun_of is None:
+            raise ValueError("target_host_ids is set only for a rerun of failed hosts")
         extra["target_host_ids"] = target_host_ids
         n = len(target_host_ids)
-        what = f"{n} failed host{'' if n == 1 else 's'} of run #{rerun_of.id if rerun_of else '?'}"
+        what = f"{n} failed host{'' if n == 1 else 's'} of run #{rerun_of.id}"
         target_label = f"{target_label} ({what})"[:255]
     run = ActionRun(
         **extra,

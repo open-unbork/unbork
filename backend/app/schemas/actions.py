@@ -88,8 +88,9 @@ class RunCreateBody(BaseModel):
 
 
 class RunRerunBody(BaseModel):
-    """``POST /api/actions/runs/{id}/rerun`` (C-017). Fields left out are
-    taken from the run being retried."""
+    """``POST /api/actions/runs/{id}/rerun`` (C-017). Fields left out (or
+    null) are taken from the run being retried: its parameters,
+    parallelism, dry-run flag and metrics destinations."""
 
     #: Only the hosts that failed in the original (a group run only; a
     #: host-targeted run is the same either way). False reruns the whole
@@ -97,7 +98,7 @@ class RunRerunBody(BaseModel):
     failed_only: bool = True
     parameters: dict[str, Any] | None = None
     parallelism: int | None = None
-    dry_run: bool = False
+    dry_run: bool | None = None
     metrics_destinations: dict[Literal["mimir", "loki"], int] | None = None
 
 

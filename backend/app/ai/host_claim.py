@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 #: How long a command waits for a sync, action run or rollback on its host.
 COMMAND_WAIT_SECONDS = 120
-POLL_SECONDS = 10.0
+POLL_SECONDS = 3.0
 
 #: A running claim older than this whose session ended, or whose tool call
 #: finished, was left by a worker that died: the SSH command's own timeout

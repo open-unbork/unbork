@@ -12,8 +12,9 @@ to cover actions):
 
 1. The Celery task starts. It opens a short transaction, takes a
    transaction-level Postgres advisory lock keyed on host_id, and
-   checks `check_host_busy(...)` — which walks SyncJob AND ActionRun /
-   ActionHostRun looking for rows in `running` state for this host.
+   checks `check_host_busy(...)` — which walks SyncJob, ActionRun /
+   ActionHostRun and the assistant's rollbacks and command claims,
+   looking for rows in `running` state for this host.
 2. If busy: the caller marks its own row as `pending`, commits (which
    releases the advisory lock), and returns. The Celery task is done.
 3. If free: the caller marks its own row as `running`, commits, and
@@ -41,7 +42,10 @@ A rollback by the assistant (``AIRollback``, see `app.ai.remediation`)
 takes part as well, without a ``pending`` state of its own: it claims
 the host under the lock or is refused, its ``running`` row is what
 `check_host_busy` sees while Proxmox restores the machine, and it
-releases the host's queue when it ends.
+releases the host's queue when it ends. An assistant command that
+changes a host does the same, per command (``AIHostClaim``, see
+`app.ai.host_claim`): it claims the host or waits and is refused, and
+closes its claim before releasing the queue.
 
 Self-exclusion in the busy check is NOT needed for sync and group-action
 callers — their own rows are still in `queued`/`pending` state at the
@@ -107,11 +111,12 @@ class BlockerInfo:
       (a ``running`` ``AIHostClaim``, :mod:`app.ai.host_claim`); ``id`` is
       the AI session.
 
-    ``id`` is the primary key of the blocking row (``SyncJob.id``,
-    ``ActionRun.id`` or ``AIRollback.id``). ``host_id`` is the host being blocked (matters
-    for group dispatch — names the specific busy member, not the run's
-    nominal target). ``action_key`` is the action key for the two
-    ``action_*`` kinds; ``None`` for ``sync``.
+    ``id`` is as each kind above says: the blocking row's primary key,
+    except for ``ai_command``, where it is the AI session. ``host_id`` is
+    the host being blocked (matters for group dispatch — names the
+    specific busy member, not the run's nominal target). ``action_key``
+    is the action key for the two ``action_*`` kinds; ``None`` for
+    ``sync``.
     """
 
     kind: BlockerKind
@@ -442,7 +447,7 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
     ("Waiting for sync 7 on host node-1").
 
     Equivalent to scanning each host via `check_host_busy` but
-    expressed as five queries instead of ``5N``.
+    expressed as one query per source instead of one per source and host.
 
     Args:
         db: An open async session inside a transaction holding locks

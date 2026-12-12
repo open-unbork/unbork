@@ -83,13 +83,14 @@ async def test_rerun_failed_hosts_targets_exactly_them(superuser_client, db, stu
     assert body["target_host_ids"] == [hosts["b"].id, hosts["c"].id]
     assert body["group_id"] == group.id
     assert "2 failed hosts of run" in body["target_label"]
-    # Safety flags come from the original; internal keys are not carried.
+    # Safety flags come from the original. Of the internal keys only the
+    # dry-run flag is carried, when the request leaves it out.
     assert (body["snapshot_enabled"], body["verify_enabled"], body["auto_rollback"]) == (
         False,
         True,
         False,
     )
-    assert body["parameters"] == {"auto_reboot": False}
+    assert body["parameters"] == {"auto_reboot": False, "__dry_run": True}
     assert body["parallelism"] == 2
     stub_dispatch.assert_called_once_with(body["id"])
 
@@ -133,10 +134,12 @@ async def test_resolver_keeps_the_target_order_and_ignores_strangers(db):
     run = SimpleNamespace(
         host_id=None, group_id=group.id, target_host_ids=[stranger.id, b.id, a.id]
     )
-    resolved = await _resolve_target_host_ids(db, run)
-    assert sorted(resolved) == sorted([a.id, b.id])
-    run.target_host_ids = None
-    assert sorted(await _resolve_target_host_ids(db, run)) == sorted([a.id, b.id])
+    group_order = await _resolve_target_host_ids(
+        db, SimpleNamespace(host_id=None, group_id=group.id, target_host_ids=None)
+    )
+    assert sorted(group_order) == sorted([a.id, b.id])
+    # The subset comes back in the group's order, not the order it was named in.
+    assert await _resolve_target_host_ids(db, run) == group_order
 
 
 async def test_whole_target_rerun_is_linked(superuser_client, db):
@@ -368,3 +371,44 @@ async def test_protected_failed_hosts_are_refused(superuser_client, db):
     await db.flush()
     resp = await superuser_client.post(f"/api/actions/runs/{run.id}/rerun", json={})
     assert resp.status_code == 409
+
+
+async def test_a_bare_rerun_of_a_preview_stays_a_preview(superuser_client, db, stub_dispatch):
+    run, _group, _hosts = await _group_run(db, {"a": "failed"})  # stored with __dry_run
+    body = (await superuser_client.post(f"/api/actions/runs/{run.id}/rerun", json={})).json()
+    new = await db.get(ActionRun, body["id"])
+    assert new.parameters.get("__dry_run") is True
+    new.status = "succeeded"  # out of the way of the duplicate-run check
+    await db.flush()
+
+    real = (
+        await superuser_client.post(f"/api/actions/runs/{run.id}/rerun", json={"dry_run": False})
+    ).json()
+    assert not (await db.get(ActionRun, real["id"])).parameters.get("__dry_run")
+
+
+async def test_the_run_says_which_named_hosts_left_the_target(superuser_client, db):
+    from contextlib import asynccontextmanager
+
+    from app.tasks.action_orchestrator import _start_run
+
+    run, group, hosts = await _group_run(db, {"a": "succeeded", "b": "failed", "c": "failed"})
+    body = (await superuser_client.post(f"/api/actions/runs/{run.id}/rerun", json={})).json()
+    await db.execute(
+        delete(HostGroupMembership).where(
+            HostGroupMembership.c.host_id == hosts["c"].id,
+            HostGroupMembership.c.group_id == group.id,
+        )
+    )
+
+    @asynccontextmanager
+    async def _session():
+        yield db
+
+    with patch("app.db.task_session", new=_session):
+        started = await _start_run(body["id"], "orch-1")
+    new = await db.get(ActionRun, body["id"])
+    assert started is not None and len(started.host_run_ids) == 1
+    assert new.error_message == (
+        "1 of the hosts this run was limited to left the target before it started and were not run."
+    )
