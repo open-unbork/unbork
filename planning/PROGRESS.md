@@ -177,3 +177,5 @@ Work branch: `claude/project-thread-1jhtaa` (the session's assigned branch, in p
 - 2026-12-11 C-071 review 5c78963. 9 new tests. No real-hypervisor check.
 - 2026-12-11 C-072 done 662ad9b. Vitest 53/53; Playwright run-rollback-confirm, run-rerun, run-schedule, run-log 17/17.
 - 2026-12-12 Stage 6 review (Community half): pass (planning/reviews/stage-6.md). 23 findings, none critical or high: 17 fixed, 6 deferred (PR-45 to PR-50), none rejected. Local suite 5,474 passed; Playwright 4 run specs 18/18. No real-host check (no lab access).
+- 2026-12-12 Stage 6 proposals answered (D-59): PR-31, PR-32, PR-34, PR-46, PR-48, PR-49 for stage 7; PR-33, PR-45, PR-47, PR-50 accepted, not scheduled.
+- 2026-12-12 Lab checks on lin-manager-2: private pack e2e pass (gitlab-upgrade 41/41, apt-cache-client 17/17, apt-repo-keys 13/13); the branch image migrates 0069-0071 up, down to 0068 and up; C-021 passed on tester2 with the real claim code (the sync waited and started as the claim was released). C-071 and C-014 not run: no Proxmox token on lin-manager-2.

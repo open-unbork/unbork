@@ -244,14 +244,14 @@ later and are unranked.
   recent failure, but the one session that does download blocks its event
   loop (a group verify's other members) for the download.
 - **Fix:** `await asyncio.to_thread(...)`, or install before the loop
-  starts. Community, S. Status: open.
+  starts. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-32 Keep AI snapshot pruning when the assistant is off
 - **Finding (stage 2 review):** with `[assistant] enabled = false` beat
   deletes `prune-ai-snapshots`, so Proxmox snapshots the assistant took
   before it was turned off are never pruned.
 - **Fix:** move the pruning task to a base task module (the tables stay
-  anyway). Community, S. Status: open.
+  anyway). Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-33 Small tidy-ups from the stage 2 review
 - `AI_ENTRY_NAMES` in `beat_registry.py` copies four entry names by hand
@@ -270,7 +270,7 @@ later and are unranked.
 - Dockerfile: copy and run `claude_code_pin.py` in a later layer so an
   edit to it does not reinstall every Python dependency.
 - A shared docs base URL constant in the frontend.
-Community, S. Status: open.
+Community, S. Status: accepted 2026-12-12 (D-59), not scheduled.
 
 ## PR-34 A package rebuild without --clean ships stale backend code
 Found in stage 3 (C-052). `packaging/build.sh` without `--clean` reused
@@ -281,7 +281,7 @@ exists. CI always builds in a fresh checkout, so releases are not
 affected; a developer testing a change locally is. Copy the backend
 source in a target of its own that always runs, or have `build.sh`
 clear `staging/usr/lib/unbork/backend` every time. Community, S.
-Status: open.
+Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-35 Bound the live snapshot checks for large groups
 Found in the stage 4 review (performance). `GET
@@ -419,7 +419,7 @@ Community, S. Status: accepted 2026-12-10, for stage 6. Built in stage 6 as C-07
 Found in the stage 6 review (performance, low). The S-013 results are read
 back from the runner's stored events after the play ends, which walks every
 event of a long run once more. Capture `artifact_data` in `_on_event` as the
-events arrive and drop the second pass. Community, S.
+events arrive and drop the second pass. Community, S. Status: accepted 2026-12-12 (D-59), not scheduled.
 
 ## PR-46 Run-level pre-check: one window, and how fresh it is
 Found in the stage 6 review (performance, low). C-071 checks every member
@@ -427,21 +427,21 @@ before the first batch and keeps the answers for the run's deadline, so a
 host in a late batch of a long rolling run is judged on an answer that may
 be an hour old. Either check only the first window ahead and the rest as
 their batch comes up, or let the per-host check redo hosts whose answer is
-older than a set age. Community, S.
+older than a set age. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-47 Queue position for a waiting AI command
 Found in the stage 6 review (performance, low). A mutating AI command that
 meets a busy host looks again every 3 s for up to two minutes, while a sync
 or action run joins the FIFO queue. The command can lose its turn to work
 queued after it. Give it a queue position (a `pending` claim the release
-wakes) instead of polling. Community, M.
+wakes) instead of polling. Community, M. Status: accepted 2026-12-12 (D-59), not scheduled.
 
 ## PR-48 Group runs: stats once, not per member
 Found in the stage 6 review (readability, low). A group-dispatch run stores
 the playbook's run-level `set_stats` data on every member's row, so a
 group of 40 holds 40 copies. Store run-level data on the run and keep only
 per-host data on the members. Changes what the API returns for group runs.
-Community, S.
+Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-49 Assistant rollbacks: the same busy check for one host and many
 Found in the stage 6 review (correctness, low; there before stage 6).
@@ -450,13 +450,13 @@ is enabled (so a row left behind cannot hold a host forever once it is
 off), but `check_hosts_busy`, used for group runs, looks at it always. The
 new `AIHostClaim` check is gated the same way in both. Gate the rollback
 check in `check_hosts_busy` too, with a test for each. Not changed in
-stage 6 because it changes when group runs wait. Community, S.
+stage 6 because it changes when group runs wait. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
 
 ## PR-50 A shared wait loop for host claims
 Found in the stage 6 review (readability, low). The assistant loop, the
 SDK runner and approved commands each wrap `claim_or_wait` with their own
 lock handling. One helper taking a lock factory would keep the three in
-step. Community, S.
+step. Community, S. Status: accepted 2026-12-12 (D-59), not scheduled; with PR-47.
 
 ## Other work Dennis asked to add
 

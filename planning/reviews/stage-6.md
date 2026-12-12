@@ -90,6 +90,13 @@ to 0071 were applied from scratch; 0071 was also taken up, down and up.
   here.
 - No mail catcher check for C-013.
 
+Lab checks afterwards (2026-12-12, lin-manager-2): the three private
+pack e2e scripts pass (gitlab-upgrade 41/41, apt-cache-client 17/17,
+apt-repo-keys 13/13); the branch image applies 0069 to 0071 on a fresh
+database, down to 0068 and up again; C-021 passed on tester2 with the real
+claim code standing in for a model's command. C-071 and C-014 still wait
+for a Proxmox token on that machine.
+
 ## Verdict
 
 **Pass.** No critical or high finding is open. Deferred: PR-45 to PR-50.
