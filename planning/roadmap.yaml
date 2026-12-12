@@ -48,7 +48,7 @@ stages:
     goal: "A safer assistant"
     base_commit: null
     status: todo
-    items: [C-010, C-020, C-037, C-011, C-019, C-009]
+    items: [C-010, C-020, C-037, C-011, C-019, C-009, C-073, C-074]
   - stage: 9
     goal: "Rollback beyond Proxmox, tickets and teams"
     base_commit: null
@@ -960,6 +960,34 @@ items:
     branch: null
     spec: items/C-009-propose-action-let-the-assistant-request-a.md
     notes: "Design settled in D-13: the tool hands off and never waits."
+  - id: C-073
+    title: "MCP server: read-only tools for hosts, runs and status"
+    edition: community
+    source: user
+    tier: P2
+    score: 6.0
+    stage: 8
+    depends_on: [C-030]
+    autonomy: B
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-073-mcp-server-read-only-tools-for-hosts.md
+    notes: "D-60: agents read unbork through the API with a token; off by default, read-only first."
+  - id: C-074
+    title: "MCP server: start runs, sync and roll back through the API's checks"
+    edition: community
+    source: user
+    tier: P2
+    score: 5.5
+    stage: 8
+    depends_on: [C-073]
+    autonomy: B
+    effort: M
+    status: todo
+    branch: null
+    spec: items/C-074-mcp-server-start-runs-sync-and-roll.md
+    notes: "D-60: writes call the existing routes, so permissions, protected hosts, the run gate, the per-host queue and the audit log all apply; a second setting turns them on."
   - id: S-019
     title: "Extension hook: add a probe to host state collection"
     edition: shared
