@@ -303,8 +303,8 @@ def clear_cache() -> None:
     _last_unchecked.clear()
     try:
         _redis().delete(UNCHECKED_KEY)
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("readiness: could not clear %s", UNCHECKED_KEY, exc_info=True)
 
 
 async def _main() -> int:
