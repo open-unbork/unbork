@@ -377,7 +377,7 @@ the same tail is never checked (the review stopped caching such answers).
 Return "not checked" separately so the API and CLI can say unknown; compute
 the list in a periodic task (the spec allowed "a short cache or a task") or
 coalesce concurrent misses; load schedule targets in two queries instead of
-one per schedule. Community, M. Status: accepted 2026-12-10, for stage 6.
+one per schedule. Community, M. Status: accepted 2026-12-10, for stage 6. Built in stage 6 as C-070.
 
 ## PR-41 Run-level snapshot pre-check for per-host fan-out
 Found in the stage 5 review (performance, low). C-068's shared storage
@@ -386,7 +386,7 @@ group dispatch (`supports_host: false`) only. A group target of an ordinary
 per-host action checks each member in its own task: twenty 16 GB guests on
 100 GB free can still all take memory snapshots. Pre-check the run's hosts
 once in the orchestrator before fanning out and hand each child its
-capabilities. Community, M. Status: accepted 2026-12-10, for stage 6.
+capabilities. Community, M. Status: accepted 2026-12-10, for stage 6. Built in stage 6 as C-071.
 
 ## PR-42 Index the held-row claim
 Found in the stage 5 review (performance, low). The retry task's claim
@@ -413,7 +413,50 @@ Found in the stage 5 review (readability, low) and left from C-069:
 - `rollback.tsx` keeps its own duration format; the shared formatter
   prints a different string, so moving to it changes what the run page
   shows.
-Community, S. Status: accepted 2026-12-10, for stage 6.
+Community, S. Status: accepted 2026-12-10, for stage 6. Built in stage 6 as C-072.
+
+## PR-45 Keep a run's set_stats data from the event stream
+Found in the stage 6 review (performance, low). The S-013 results are read
+back from the runner's stored events after the play ends, which walks every
+event of a long run once more. Capture `artifact_data` in `_on_event` as the
+events arrive and drop the second pass. Community, S.
+
+## PR-46 Run-level pre-check: one window, and how fresh it is
+Found in the stage 6 review (performance, low). C-071 checks every member
+before the first batch and keeps the answers for the run's deadline, so a
+host in a late batch of a long rolling run is judged on an answer that may
+be an hour old. Either check only the first window ahead and the rest as
+their batch comes up, or let the per-host check redo hosts whose answer is
+older than a set age. Community, S.
+
+## PR-47 Queue position for a waiting AI command
+Found in the stage 6 review (performance, low). A mutating AI command that
+meets a busy host looks again every 3 s for up to two minutes, while a sync
+or action run joins the FIFO queue. The command can lose its turn to work
+queued after it. Give it a queue position (a `pending` claim the release
+wakes) instead of polling. Community, M.
+
+## PR-48 Group runs: stats once, not per member
+Found in the stage 6 review (readability, low). A group-dispatch run stores
+the playbook's run-level `set_stats` data on every member's row, so a
+group of 40 holds 40 copies. Store run-level data on the run and keep only
+per-host data on the members. Changes what the API returns for group runs.
+Community, S.
+
+## PR-49 Assistant rollbacks: the same busy check for one host and many
+Found in the stage 6 review (correctness, low; there before stage 6).
+`check_host_busy` looks at a running `AIRollback` only while the assistant
+is enabled (so a row left behind cannot hold a host forever once it is
+off), but `check_hosts_busy`, used for group runs, looks at it always. The
+new `AIHostClaim` check is gated the same way in both. Gate the rollback
+check in `check_hosts_busy` too, with a test for each. Not changed in
+stage 6 because it changes when group runs wait. Community, S.
+
+## PR-50 A shared wait loop for host claims
+Found in the stage 6 review (readability, low). The assistant loop, the
+SDK runner and approved commands each wrap `claim_or_wait` with their own
+lock handling. One helper taking a lock factory would keep the three in
+step. Community, S.
 
 ## Other work Dennis asked to add
 

@@ -142,6 +142,30 @@ summary in the project's shared files (`kennel/kennel-status.md`).
   snapshot cancelled halfway would be left on the VM unrecorded. The gate
   retry task claims 50 rows at a time with a five-minute lease, asks
   eight at once and stops claiming after 45 s.
+- A-19. (Stage 6, C-017) A rerun of failed hosts takes only hosts whose
+  last status was `failed`: cancelled and skipped hosts stay out, and a
+  host that left the group since is not run (the run says so). A `supports_host: false` action refuses a subset rerun
+  (409), since it runs once for the whole group.
+- A-20. (Stage 6, C-013) A sync the protection check refuses before it
+  starts sends no `sync_failed` notification: nothing ran. Drift notifies
+  once per host and module per day (dedupe key with the date), and
+  certificate expiry at 30, 7 and 1 days and on the day, from an hourly
+  beat task.
+- A-21. (Stage 6, S-013) `set_stats` results are capped at 64 KiB per host
+  and are not added to the run-end hook's payload (the spec's fallback):
+  listeners read them from the rows, so `PLUGIN_API` stays 1.9.
+- A-22. (Stage 6, C-021) The spec's three assumptions are taken as
+  written: one claim per command, not per session; every mutating AI
+  command claims (full-auto chat and approved commands too, not only
+  unattended remediation); a two-minute wait, then the refusal. The SDK
+  runner waits between looks outside `_db_lock`. The sweep releases a
+  claim after 15 minutes once its session ended or its tool call
+  finished, and after an hour regardless.
+- A-23. (Stage 6, C-070) "Compute off the request" is done by coalescing
+  concurrent misses, not a periodic task; the command exits 2 when only
+  unchecked hosts are left. (C-071) The run-level pre-check answers live
+  in Redis for the run's deadline; a host re-sent after they expired, or
+  any failure, falls back to the host's own check.
 
 ## Log
 

@@ -37,8 +37,8 @@ stages:
   - stage: 6
     goal: "Day-two operations"
     base_commit: e9f2344
-    status: in_progress
-    items: [C-017, C-018, C-013, S-013, C-014, C-015, C-021]
+    status: review
+    items: [C-017, C-018, C-013, S-013, C-014, C-015, C-021, C-070, C-071, C-072]
   - stage: 7
     goal: "Integrations"
     base_commit: null
@@ -157,8 +157,8 @@ items:
     depends_on: [C-068]
     autonomy: A
     effort: M
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-1jhtaa
     spec: items/C-070-snapshot-readiness-unchecked-hosts.md
     notes: "PR-40, scheduled by D-58."
   - id: C-071
@@ -171,8 +171,8 @@ items:
     depends_on: [C-068]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-1jhtaa
     spec: items/C-071-run-level-snapshot-precheck.md
     notes: "PR-41, scheduled by D-58."
   - id: C-072
@@ -185,8 +185,8 @@ items:
     depends_on: [C-069]
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-1jhtaa
     spec: items/C-072-stage-5-tidy-up.md
     notes: "PR-44, scheduled by D-58."
 
@@ -746,8 +746,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-1jhtaa
     spec: items/C-017-rerun-only-the-failed-hosts-of-a.md
     notes: "The everyday follow-up to a partly failed patch run; adds a column and server-side re-validation."
   - id: C-018
@@ -760,8 +760,8 @@ items:
     depends_on: []
     autonomy: A
     effort: S
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-1jhtaa
     spec: items/C-018-save-an-action-run-as-a-schedule.md
     notes: "Convenience on top of existing schedule API."
   - id: C-013
@@ -774,8 +774,8 @@ items:
     depends_on: [C-012]
     autonomy: A
     effort: M
-    status: todo
-    branch: null
+    status: done
+    branch: claude/project-thread-1jhtaa
     spec: items/C-013-notify-on-sync-failure-drift-and-certificate.md
     notes: "Same pattern as C-012, three more events."
   - id: S-013
@@ -788,8 +788,8 @@ items:
     depends_on: [S-002]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-1jhtaa
     spec: items/S-013-store-each-action-run-s-structured-per.md
     notes: "D-10: generic and useful on its own; anything that reports on run results needs it."
   - id: C-014
@@ -805,7 +805,7 @@ items:
     status: review
     branch: claude/project-thread-6heftb
     spec: items/C-014-quiesce-hooks-in-both-action-executors-rollback.md
-    notes: "Lets a stateful host keep automatic rollback; changes the pack manifest, a public contract."
+    notes: "Lets a stateful host keep automatic rollback; changes the pack manifest, a public contract. Stage 6: tests/test_action_quiesce.py passes (26); the live check on a test VM is still to do."
   - id: C-015
     title: "Quiesce playbooks for gitlab-upgrade and nextcloud-vm-update"
     edition: community
@@ -819,7 +819,7 @@ items:
     status: review
     branch: null
     spec: items/C-015-quiesce-playbooks-for-gitlab-upgrade-and-nextcloud.md
-    notes: "Built in the private pack (quiesce.yml and unquiesce.yml for gitlab-upgrade and nextcloud-vm-update, with e2e). The live check on test VMs is still to do."
+    notes: "Built in the private pack (quiesce.yml and unquiesce.yml for gitlab-upgrade and nextcloud-vm-update, with e2e). Stage 6: validate_pack and ansible-lint clean, Nextcloud e2e 23/23; the GitLab e2e (Docker) and the live check on test VMs are still to do."
   - id: C-021
     title: "Alert remediation takes the host lock instead of refusing"
     edition: community
@@ -830,8 +830,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-1jhtaa
     spec: items/C-021-alert-remediation-takes-the-host-lock-instead.md
     notes: "Closes a real race between an AI command and a sync on the same host."
   - id: C-030

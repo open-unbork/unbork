@@ -161,3 +161,19 @@ Work branch: `claude/project-thread-hz7l4x` (the session's assigned branch, in p
 - 2026-12-10 C-069 done 2fcd5ab, 4aae326. Affected suites pass (2,764). Left open: action_rollback still calls action_host's private helpers (a move of its own), and rollback.tsx keeps its duration format (the shared formatter prints a different string).
 - 2026-12-10 Stage 5 review (Community half): pass (planning/reviews/stage-5.md). 26 findings, none critical or high: 19 fixed, 7 deferred (PR-39 to PR-44), none rejected. Local suite 5,329 passed; Playwright 13 specs green. No real-hypervisor check (no lab access).
 - 2026-12-10 Stage 5 proposals answered (D-58): PR-39 and PR-42 built in stage 5, PR-43 documented, PR-40, PR-41 and PR-44 for stage 6.
+
+## 2026-12-11 Stage 6 started
+
+Work branch: `claude/project-thread-1jhtaa` (the session's assigned branch, in place of `roadmap/stage-6`). Base: `e9f2344` (dev after #325). Entry criterion: Dennis said to start ("Start stage 6", 2026-12-11). Baseline: 5,364 passed, 2 failed (the known root and time-zone environment tests).
+- 2026-12-11 C-017 review 0032f4c. Migration 0069. 23 new tests; Playwright run-rerun 6/6.
+- 2026-12-11 C-013 done 422c2f5. 17 new tests. Mail-catcher check on a running stack not done.
+- 2026-12-11 C-018 done ec5cab3. Playwright run-schedule 2/2; schedule API test for host, group and fleet.
+- 2026-12-11 S-013 review 83cbe04. Migration 0070. 12 new tests; a real ansible-runner run emitted the set_stats data as expected. No PLUGIN_API bump (A-21).
+- 2026-12-11 C-021 review 56fc6d6. Migration 0071. 27 new tests; locking, sync orchestrator and drift suites unchanged and green. Live check on a test host pending (no lab access).
+- 2026-12-11 C-014 review (built ahead of its stage, D-53). tests/test_action_quiesce.py 26/26. Live check on a test VM pending.
+- 2026-12-11 C-015 review (private pack). validate_pack and ansible-lint clean; Nextcloud e2e 23/23. GitLab and apt e2e need Docker; live check pending.
+- 2026-12-11 C-070, C-071 and C-072 added (PR-40, PR-41, PR-44, D-58).
+- 2026-12-11 C-070 done 5c78963. 6 new tests.
+- 2026-12-11 C-071 review 5c78963. 9 new tests. No real-hypervisor check.
+- 2026-12-11 C-072 done 662ad9b. Vitest 53/53; Playwright run-rollback-confirm, run-rerun, run-schedule, run-log 17/17.
+- 2026-12-12 Stage 6 review (Community half): pass (planning/reviews/stage-6.md). 23 findings, none critical or high: 17 fixed, 6 deferred (PR-45 to PR-50), none rejected. Local suite 5,474 passed; Playwright 4 run specs 18/18. No real-host check (no lab access).
