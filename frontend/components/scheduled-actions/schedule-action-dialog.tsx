@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useReducer } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { apiFetch } from "@/lib/api"
+import { ApiError, apiFetch } from "@/lib/api"
 import { useApiMutation } from "@/lib/mutations"
 import { showSuccess } from "@/lib/toast"
 import { ActionParameterForm } from "@/components/action-parameter-form"
 import { CronInput } from "@/components/scheduled-actions/cron-input"
 import { Banner, Facts, Field, Modal, Picker, Steps } from "@/components/ld"
 import Link from "next/link"
-import { formValuesFromRun } from "@/components/action-run-dialog"
+import { formValuesFromRun, wasDryRun } from "@/components/action-run-dialog"
 import type {
   ActionDefinition,
   ActionRun,
@@ -53,7 +53,9 @@ export function runScheduleNotes(run: ActionRun, action: ActionDefinition) {
     values,
     dropped,
     batchSize: run.parallelism >= 1 ? run.parallelism : hostCount,
-    wasPreview: !!run.parameters?.["__dry_run"],
+    wasPreview: wasDryRun(run),
+    // A schedule always runs on its whole target; a rerun named some hosts.
+    narrowedHosts: run.target_host_ids?.length ?? 0,
     reportOnly: action.parameters.some((p) => p.key === "report_only" && p.type === "bool") && values["report_only"] === true,
     allAtOnce: run.parallelism === -1,
   }
@@ -287,6 +289,11 @@ export function ScheduleActionDialog({ open, onOpenChange, preselected, schedule
               The action no longer takes <span className="mono">{runNotes.dropped.join(", ")}</span>, so {runNotes.dropped.length > 1 ? "those were" : "that was"} left out.
             </Banner>
           )}
+          {runNotes.narrowedHosts > 0 && (
+            <div data-testid="schedule-warn-subset"><Banner tone="warn">
+              That run covered only {runNotes.narrowedHosts} {runNotes.narrowedHosts === 1 ? "host" : "hosts"} of the {fromRun.run.target_kind}. A schedule runs on all of it.
+            </Banner></div>
+          )}
           {runNotes.allAtOnce && (
             <Banner tone="warn">The run did all hosts at once; a schedule needs a batch size, set to {runNotes.batchSize}.</Banner>
           )}
@@ -356,7 +363,8 @@ export function ScheduleActionDialog({ open, onOpenChange, preselected, schedule
           {submitError && (
             <div data-testid="schedule-error"><Banner tone="danger">
               {submitError.message}
-              {/already exists/i.test(submitError.message) && (
+              {/* Creating answers 409 only when this target and action already have a schedule. */}
+              {createMutation.error instanceof ApiError && createMutation.error.status === 409 && (
                 <> <Link href="/schedules" className="underline">Open Scheduled actions</Link></>
               )}
             </Banner></div>

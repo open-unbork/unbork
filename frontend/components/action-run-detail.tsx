@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { API_BASE, apiFetch } from "@/lib/api"
 import { toast } from "sonner"
-import { Banner, PageHead, Pager, RunStatus, Table, Window, lastPage, pageSlice } from "@/components/ld"
+import { Banner, CodeBlock, Facts, PageHead, Pager, RunStatus, Table, Window, lastPage, pageSlice } from "@/components/ld"
 import { useLocalPref } from "@/lib/local-pref"
 import type { ActionHostRun, ActionRun } from "@/lib/types"
 import { AnsibleLog, findMatches } from "@/components/ansible-log"
@@ -449,29 +449,24 @@ export function ActionRunDetail({ runId }: { runId: number }) {
 /** What a host's playbook handed back with `set_stats` (S-013): scalars as
  *  a two-column table, anything nested as formatted JSON. Collapsed until
  *  opened. */
+function isScalar(v: unknown): boolean {
+  return v === null || ["string", "number", "boolean"].includes(typeof v)
+}
+
 function RunResults({ results }: { results: Record<string, unknown> }) {
   const entries = Object.entries(results)
-  const scalar = entries.filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))
-  const nested = entries.filter(([, v]) => !(v === null || ["string", "number", "boolean"].includes(typeof v)))
+  const scalar = entries.filter(([, v]) => isScalar(v))
+  const nested = entries.filter(([, v]) => !isScalar(v))
   return (
     <details className="shrink-0 rounded-r border border-line bg-surface-2 p-[9px] text-[11.5px]" data-testid="run-results">
       <summary className="cursor-pointer tt">results · {entries.length} {entries.length === 1 ? "value" : "values"}</summary>
       {scalar.length > 0 && (
-        <table className="mt-2">
-          <tbody>
-            {scalar.map(([k, v]) => (
-              <tr key={k}>
-                <td className="mono pr-4 text-text-3">{k}</td>
-                <td className="mono text-text">{v === null ? "null" : String(v)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <Facts className="mt-2" items={scalar.map(([k, v]) => ({ k, v: v === null ? "null" : String(v), mono: true }))} />
       )}
       {nested.length > 0 && (
-        <pre className="mono mt-2 max-h-[240px] overflow-auto whitespace-pre-wrap text-text">
+        <CodeBlock className="mt-2" maxH={240}>
           {JSON.stringify(Object.fromEntries(nested), null, 2)}
-        </pre>
+        </CodeBlock>
       )}
     </details>
   )

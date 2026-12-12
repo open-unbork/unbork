@@ -54,6 +54,11 @@ interface ActionRunDialogProps {
 /** Keys the API adds to a run's stored parameters; never manifest fields. */
 const INTERNAL_PREFIX = "__"
 const DRY_RUN_PARAM = "__dry_run"
+
+/** Whether a run was a dry-run preview. */
+export function wasDryRun(run: Pick<ActionRun, "parameters">): boolean {
+  return !!run.parameters?.[DRY_RUN_PARAM]
+}
 const METRICS_DESTINATIONS_PARAM = "__metrics_destinations"
 const PARALLELISM_OPTIONS: { value: number; label: string }[] = [
   { value: -1, label: "All at once" },
@@ -313,7 +318,7 @@ export function ActionRunDialog({ action, scope, targetId, open, onClose, hostOs
               <span className="mono text-text">#{rerunOf.id}</span>
             </>
           )}
-          {rerunOf.parameters?.[DRY_RUN_PARAM] ? " (a dry-run preview)" : ""}. Change anything below before running.
+          {wasDryRun(rerunOf) ? " (a dry-run preview)" : ""}. Change anything below before running.
         </div>
       )}
 

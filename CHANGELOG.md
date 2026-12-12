@@ -68,8 +68,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
-- A rollback's "writes discarded" duration uses the format the rest of the
-  UI uses ("20m", "2h 2m", "3d 4h"), and durations over a day show days.
+- Durations over a day show days ("3d 4h") everywhere they appear: the
+  Overview, the sync tray, a host's recent runs, the pending-run reasons and
+  a rollback's "writes discarded", which now uses that shared format too.
 - A group run of a per-host destructive action is snapshot-checked once,
   before any member starts, as group-dispatched actions already were:
   node storage is read once and memory snapshots are allotted across the
@@ -77,7 +78,7 @@ The format follows [Keep a Changelog]; unbork follows
 - The snapshot readiness list (`python -m app.actions.snapshot_readiness`,
   `GET /api/actions/snapshot-readiness`) lists hosts it did not check in
   time apart from refused ones (`unchecked`), checks them first next
-  time, and shares one check between requests that arrive together. The
+  time, and shares one check between requests that reach one server process together. The
   command exits 2 when only unchecked hosts are left.
 - **AI commands take part in the per-host queue.** A command that changes
   a host claims it for as long as it runs; syncs and action runs wait for

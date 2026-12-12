@@ -30,7 +30,6 @@ from app.actions.registry import ACTION_REGISTRY
 from app.models.action_run import ActionHostRun, ActionRun
 from app.tasks.action_orchestrator import _run_action_async
 from tests.action_fixtures import (  # noqa: F401 - fixtures are requested by name
-    _FakeProxmoxClient,
     _FakeRedis,
     _runner_mixed,
     _seed_proxmox_node,

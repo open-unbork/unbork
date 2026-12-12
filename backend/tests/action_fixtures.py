@@ -71,7 +71,7 @@ def bypass_preflight():
 
 
 class _FakeProxmoxClient(SnapshotCapable):
-    """In-memory stand-in mirroring ``test_action_group.py``'s helper."""
+    """In-memory stand-in for ProxmoxClient, recording what was called."""
 
     def __init__(self) -> None:
         self.created: list[tuple[str, int, str]] = []

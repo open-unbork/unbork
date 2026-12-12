@@ -112,4 +112,13 @@ test.describe("Save a run as a schedule", () => {
     await expect(dialog.getByRole("link", { name: "Open Scheduled actions" })).toHaveAttribute("href", /\/schedules\/?$/)
     expect(bodies).toHaveLength(1)
   })
+
+  test("warns that a rerun's chosen hosts become the whole group", async ({ page }) => {
+    await mockSchedule(page)
+    await page.goto(
+      await mockRun(page, { log: "ok", hosts: 2, parallelism: 2, parameters: { mode: "safe" }, extra: { target_host_ids: [3, 4] } }),
+    )
+    await page.getByTestId("schedule-run").click()
+    await expect(page.getByRole("dialog").getByTestId("schedule-warn-subset")).toContainText("only 2 hosts of the group")
+  })
 })

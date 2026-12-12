@@ -147,7 +147,8 @@ the host: a sync or action run requested meanwhile waits, shown as
 command ends. A command that finds a sync, action run or rollback working
 on the host waits up to two minutes for it; if the host is still busy, the
 command is not run and the model is told why. An approved command that
-meets a busy host is not run either, and asks for approval again.
+meets a busy host is not run either; the assistant is told to ask for
+approval again once the host is free.
 
 Only the command holds the host, not the session: a sync can run while
 the model is thinking between commands. Read-only commands never wait.
