@@ -1167,3 +1167,21 @@ class TestRunPrecheckHosts:
             await orch._precheck_run(5, [1, 2], 900, r)
         assert r.hashes == {}
         assert any("run pre-check of action_run 5 failed" in rec.message for rec in caplog.records)
+
+
+class TestUncheckedAcrossLists:
+    def test_a_narrower_list_leaves_the_other_hosts_remembered(self):
+        """A list of one user's hosts must not drop what an admin's list
+        could not reach (it used to clear one set shared by everyone)."""
+        import app.actions.snapshot_readiness as readiness
+
+        readiness._remember(checked={1}, late={2, 3})
+        readiness._remember(checked={3}, late=set())
+        assert readiness._unchecked_before() == {2}
+
+    def test_without_redis_the_process_remembers(self):
+        import app.actions.snapshot_readiness as readiness
+
+        with patch.object(readiness, "_redis", side_effect=ConnectionError("down")):
+            readiness._remember(checked=set(), late={7})
+            assert readiness._unchecked_before() == {7}

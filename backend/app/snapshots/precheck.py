@@ -290,6 +290,13 @@ async def check_snapshot_possible(
 # One pre-check per run for per-host fan-out (C-071)
 # ---------------------------------------------------------------------------
 
+
+def is_not_checked(reasons: tuple[str, ...] | list[str]) -> bool:
+    """Whether a refusal only says the check did not finish (:data:`NOT_CHECKED`)."""
+    prefix = NOT_CHECKED.split("{", 1)[0]
+    return any(reason.startswith(prefix) for reason in reasons)
+
+
 #: Redis hash of a run's pre-check answers, by host id.
 RUN_PRECHECK_KEY = "action_precheck:{run_id}"
 
@@ -369,11 +376,10 @@ def store_run(r: Any, run_id: int, results: dict[int, PrecheckResult], ttl: int)
     An answer that did not arrive in time (:data:`NOT_CHECKED`) or did not
     reach a machine is not kept: that host's task checks for itself.
     """
-    late = NOT_CHECKED.split("{", 1)[0]
     mapping = {
         str(host_id): _to_json(result)
         for host_id, result in results.items()
-        if result.vm is not None and not any(reason.startswith(late) for reason in result.reasons)
+        if result.vm is not None and not is_not_checked(result.reasons)
     }
     if not mapping:
         return

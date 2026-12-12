@@ -12,18 +12,22 @@ hosts and the reasons, so an operator can fix them first:
 ``GET /api/actions/snapshot-readiness`` answers the same.
 
 A host the check did not reach within :data:`LIST_DEADLINE` is listed
-apart, as not checked: unknown, not refused (C-070). The next list checks
-those hosts first, so a large fleet's tail is not left unchecked every
-time.
+apart, as not checked: unknown, not refused (C-070). Those hosts are
+remembered in Redis (:data:`UNCHECKED_KEY`), and the next list, from the
+API or the command, checks them first, so a large fleet's tail is not
+left unchecked every time.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
+
+logger = logging.getLogger(__name__)
 
 #: Seconds each host's check may take.
 CHECK_TIMEOUT = 10.0
@@ -60,8 +64,46 @@ class BlockedSchedule:
     unchecked: list[UncheckedHost] = field(default_factory=list)
 
 
-#: Hosts the last list did not reach in time; the next one checks them first.
+#: Redis set of hosts a list did not reach in time; the next list checks
+#: them first. Kept for :data:`UNCHECKED_TTL` seconds after the last list.
+UNCHECKED_KEY = "snapshot_readiness:unchecked"
+UNCHECKED_TTL = 24 * 3600
+#: The same, in this process, for when Redis cannot be reached.
 _last_unchecked: set[int] = set()
+
+
+def _redis() -> Any:
+    import redis as redis_lib  # noqa: PLC0415
+
+    from app.config import settings  # noqa: PLC0415
+
+    return redis_lib.from_url(settings.redis.url, socket_timeout=2)
+
+
+def _unchecked_before() -> set[int]:
+    try:
+        return {int(h) for h in _redis().smembers(UNCHECKED_KEY)}
+    except Exception:
+        return set(_last_unchecked)
+
+
+def _remember(checked: set[int], late: set[int]) -> None:
+    """Forget the hosts this list checked and remember those it did not.
+
+    Only this list's hosts change: a list narrowed to one user's hosts
+    leaves the rest of the set as it was.
+    """
+    _last_unchecked.difference_update(checked)
+    _last_unchecked.update(late)
+    try:
+        r = _redis()
+        if checked:
+            r.srem(UNCHECKED_KEY, *checked)
+        if late:
+            r.sadd(UNCHECKED_KEY, *late)
+        r.expire(UNCHECKED_KEY, UNCHECKED_TTL)
+    except Exception:
+        logger.warning("snapshot readiness: could not record unchecked hosts in Redis")
 
 
 async def _targets_of(db: Any, schedules: list[Any]) -> dict[int, list[tuple[int, str]]]:
@@ -167,7 +209,8 @@ async def blocked_schedules(
     wanted = list(dict.fromkeys(host_id for _sa, hosts in targets for host_id, _ in hosts))
     # Those the last list did not reach go first (C-070): checked in the
     # same order every time, a fleet past the deadline never saw its tail.
-    wanted.sort(key=lambda host_id: host_id not in _last_unchecked)
+    unchecked_before = _unchecked_before()
+    wanted.sort(key=lambda host_id: host_id not in unchecked_before)
     resolved = await providers_for(db, wanted)
     # The checks below are hypervisor calls, up to LIST_DEADLINE long: the
     # request's pooled connection goes back first (BUG-152).
@@ -177,9 +220,10 @@ async def blocked_schedules(
         timeout=timeout,
         deadline=deadline,
     )
-    late = {host_id for host_id, result in results.items() if _is_late(result.reasons)}
-    _last_unchecked.clear()
-    _last_unchecked.update(late)
+    from app.snapshots.precheck import is_not_checked  # noqa: PLC0415
+
+    late = {host_id for host_id, result in results.items() if is_not_checked(result.reasons)}
+    _remember(set(results) - late, late)
     found: list[BlockedSchedule] = []
     for sa, hosts in targets:
         entry = BlockedSchedule(
@@ -210,7 +254,7 @@ async def cached_blocked_schedules(
 
     Concurrent misses for one set of hosts share one computation (C-070):
     a page opened by several people at once makes one round of hypervisor
-    calls, not one each.
+    calls, not one each. The cache and the sharing are per API process.
     """
     import time  # noqa: PLC0415
 
@@ -253,17 +297,14 @@ async def cached_blocked_schedules(
     return found
 
 
-def _is_late(reasons: tuple[str, ...] | list[str]) -> bool:
-    from app.snapshots.precheck import NOT_CHECKED  # noqa: PLC0415
-
-    prefix = NOT_CHECKED.split("{", 1)[0]
-    return any(reason.startswith(prefix) for reason in reasons)
-
-
 def clear_cache() -> None:
     """Forget every cached answer and the hosts to check first. For tests."""
     _cache.clear()
     _last_unchecked.clear()
+    try:
+        _redis().delete(UNCHECKED_KEY)
+    except Exception:
+        pass
 
 
 async def _main() -> int:
