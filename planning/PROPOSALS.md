@@ -448,3 +448,8 @@ scores, a stage and specs in Phases 4 and 5.
   "Future use cases" in https://claude.ai/artifact/MJo5wKpzFdKspSeMNDrL3S
 - A third item from the same message is Enterprise and is recorded in
   that repository.
+- **C-073 and C-074 MCP server (Dennis, 2026-12-12).** An MCP server so
+  Claude and other agents can check hosts, read run results, start
+  updates and roll back, through the same API, permissions, run gate,
+  per-host queue and audit log as a person. Read-only tools first. Logged
+  as D-60 and scheduled in stage 8, after C-030 (API tokens).

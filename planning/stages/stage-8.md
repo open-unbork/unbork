@@ -1,6 +1,6 @@
 # Stage 8: A safer assistant
 
-Goal: the assistant is safer and easier to steer: it judges cleaner evidence, admins can teach it new read-only commands, and it can ask for a vetted action instead of a shell command.
+Goal: the assistant is safer and easier to steer: it judges cleaner evidence, admins can teach it new read-only commands, and it can ask for a vetted action instead of a shell command. Agents outside unbork get the same footing through an MCP server that goes through the API's own checks.
 
 ## Entry criteria
 
@@ -16,7 +16,9 @@ Goal: the assistant is safer and easier to steer: it judges cleaner evidence, ad
 | 4 | [C-011](../items/C-011-ai-verify-second-evidence-producer-with-stored.md) | AI verify: second evidence producer with stored evidence packs | B | M | C-010 |
 | 5 | [C-019](../items/C-019-command-policy-rules-that-operators-can-edit.md) | Command policy rules that operators can edit | B | L | none |
 | 6 | [C-009](../items/C-009-propose-action-let-the-assistant-request-a.md) | propose_action: let the assistant request a vetted action | B | L | none |
-| 7 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 8 | | | all of the above |
+| 7 | [C-073](../items/C-073-mcp-server-read-only-tools-for-hosts.md) | MCP server: read-only tools for hosts, runs and status | B | M | C-030 |
+| 8 | [C-074](../items/C-074-mcp-server-start-runs-sync-and-roll.md) | MCP server: start runs, sync and roll back through the API's checks | B | M | C-073 |
+| 9 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 8 | | | all of the above |
 
 ## Exit criteria
 
@@ -35,6 +37,8 @@ Behaviours to verify:
 - [ ] An admin can add a read-only command rule in the UI; a non-admin gets 403; a rule that is not a read is rejected.
 - [ ] `propose_action` creates a run and ends the turn; the session resumes when the run finishes; approval uses the existing cards.
 - [ ] The Overview shows fix outcomes, and an operator can lift the 24-hour lockout.
+- [ ] With MCP on, Claude Code connected with an API token lists hosts and reads a run; every tool sees only what the token's user may see; with MCP off the endpoint is 404.
+- [ ] With `allow_writes` on, an agent's run is refused, held or queued exactly as the same request over REST would be, and its audit row says it came through MCP.
 
 ## Where to test
 

@@ -183,7 +183,7 @@ S-013 (a decision about hardening results), S-014 (D-04), C-064 (D-17),
 S-015 to S-020 (hooks that Enterprise features turned out to need: see
 each item's reason), and the accepted proposals C-047 (PR-01), C-048 to C-051 (PR-02), C-052
 (PR-03), C-060 (PR-04), C-051 also covers PR-05, C-061 (PR-06), C-062 and
-C-063 (PR-07).
+C-063 (PR-07). Later, by Dennis: C-073 and C-074, the MCP server (D-60).
 
 ### Scoring
 
@@ -256,6 +256,8 @@ Community and shared items by class: 23 A, 56 B, 3 H. All 114: 27 A,
 | [S-019](items/S-019-extension-hook-add-a-probe-to-host.md) | Extension hook: add a probe to host state collection | roadmap | P2 | 8.0 | 1/3/2/2 | S | B | 9 | none | Found while writing specs: storage-layout detection for non-Proxmox rollback needs to collect a fact from the host, and the collector list is closed. |
 | [C-018](items/C-018-save-an-action-run-as-a-schedule.md) | Save an action run as a schedule | roadmap | P2 | 7.0 | 3/2/1/1 | S | A | 6 | none | Convenience on top of existing schedule API. |
 | [C-030](items/C-030-rest-api-tokens.md) | REST API tokens | roadmap | P2 | 6.5 | 4/4/3/2 | M | B | 7 | none | Board P3, raised to P2: every integration and the CLI need non-cookie auth. |
+| [C-073](items/C-073-mcp-server-read-only-tools-for-hosts.md) | MCP server: read-only tools for hosts, runs and status | user | P2 | 6.0 | 3/4/3/2 | M | B | 8 | C-030 | Asked for by Dennis (D-60): agents read the fleet through the API and its scope rules; the cheap, safe half first. |
+| [C-074](items/C-074-mcp-server-start-runs-sync-and-roll.md) | MCP server: start runs, sync and roll back through the API's checks | user | P2 | 5.5 | 4/3/1/3 | M | B | 8 | C-073 | Asked for by Dennis (D-60): writes reuse every existing safeguard and are off by default. |
 | [C-029](items/C-029-run-workers-on-more-than-one-box.md) | Run workers on more than one box | roadmap | P2 | 4.7 | 3/4/4/3 | L | B | 10 | none | Board P3, raised to P2 because the HA item depends on it. |
 | [C-009](items/C-009-propose-action-let-the-assistant-request-a.md) | propose_action: let the assistant request a vetted action | roadmap | P2 | 4.0 | 3/4/2/3 | L | B | 8 | none | Design settled in D-13: the tool hands off and never waits. |
 | [C-015](items/C-015-quiesce-playbooks-for-gitlab-upgrade-and-nextcloud.md) | Quiesce playbooks for gitlab-upgrade and nextcloud-vm-update | roadmap | P2 | 4.0 | 3/1/1/3 | M | B | 6 | C-014 | Proves the hooks on real stateful apps; lives in the private pack repository. |
@@ -348,6 +350,8 @@ Community and shared items by class: 23 A, 56 B, 3 H. All 114: 27 A,
 - **C-062** Measure backend coverage in CI: .github/workflows/ci.yml (backend-test), backend/pyproject.toml
 - **C-063** Record a load-test baseline: dev/loadtest/ (run on local Docker on lin-manager-2), planning/reviews/
 - **C-064** Make planning/ a named exception to the plans/ rule: CONTRIBUTING.md, CLAUDE.md, .github/PULL_REQUEST_TEMPLATE/release.md, .dockerignore
+- **C-073** MCP server: read-only tools for hosts, runs and status: backend/app/mcp/ (new), backend/app/main.py, backend/pyproject.toml, backend/app/auth/permissions.py, frontend Settings
+- **C-074** MCP server: start runs, sync and roll back through the API's checks: backend/app/mcp/tools.py, backend/app/audit/logger.py, frontend run page
 - **S-001** Extension hook: subscribe to audit entries: backend/app/audit/logger.py (log_action), backend/app/auth/permissions.py (PLUGIN_API 1.3)
 - **S-002** Extension hook: gate a run before it starts, and hear when it ends: backend/app/tasks/host_lock.py, host_sync_orchestrator.py, action_orchestrator.py, scheduled_action_schedule.py, backend/app/ai/gate.py
 - **S-003** Snapshot provider interface, with Proxmox as the first provider: backend/app/proxmox/client.py, vm_mapping.py, backend/app/tasks/action_host.py, action_group.py, backend/app/ai/snapshots.py
@@ -433,7 +437,7 @@ run from the Enterprise repository's own stage file with the same number.
 | [5](stages/stage-5.md) | Governance and the directory | S-006, C-067, C-068, C-069, E-029, E-002, E-003, E-004, E-023, E-030, E-031, E-024 |
 | [6](stages/stage-6.md) | Day-two operations | C-017, C-018, C-013, S-013, C-014, C-015, C-021 |
 | [7](stages/stage-7.md) | Integrations | C-030, S-004, C-060, S-005, C-046, S-018, E-005, E-006, E-007 |
-| [8](stages/stage-8.md) | A safer assistant | C-010, C-020, C-037, C-011, C-019, C-009 |
+| [8](stages/stage-8.md) | A safer assistant | C-010, C-020, C-037, C-011, C-019, C-009, C-073, C-074 |
 | [9](stages/stage-9.md) | Rollback beyond Proxmox, tickets and teams | S-019, S-020, E-011, E-012, E-008, E-014 |
 | [10](stages/stage-10.md) | Scale and assurance | C-029, E-018, E-019, E-017, E-016 |
 | parked | P3, not scheduled | C-027, C-028, C-031, C-032, C-033, C-034, C-035, C-036, C-038, C-039, C-040, C-041, C-042, C-043, C-045, C-054, C-055, C-057, C-058, C-059, E-009, E-010, E-013, E-015, E-025 |
