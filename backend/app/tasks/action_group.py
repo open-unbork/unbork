@@ -71,7 +71,7 @@ import logging
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -403,6 +403,8 @@ class _MemberOutcomes:
 
     succeeded: dict[int, bool]
     error_message: dict[int, str]
+    #: Each member's ``set_stats`` results (S-013), bounded; None for nothing.
+    results: dict[int, dict | None] = field(default_factory=dict)
 
 
 async def _run_action_group_async(action_run_id: int) -> None:
@@ -1374,15 +1376,21 @@ def _route_runner_events_to_hosts(
     apart from real ones, has the last word when it is there. A host stops
     at a real failure, so the last failure message is the one kept.
     """
+    from app.ansible_runtime.run_stats import member_results, run_stats
+
     per_host_failure: dict[str, str] = {}
     per_host_unreachable: set[str] = set()
     per_host_seen: set[str] = set()
     stats_failed: set[str] | None = None
+    # ``set_stats`` data (S-013), read in this one pass: ``runner.events``
+    # may be a generator.
+    stats: dict = {}
 
     for event in events:
         event_type = event.get("event")
         event_data = event.get("event_data") or {}
         if event_type == "playbook_on_stats":
+            stats = run_stats([event])
             stats_failed = {
                 host
                 for key in ("failures", "dark")
@@ -1408,6 +1416,7 @@ def _route_runner_events_to_hosts(
 
     outcomes = _MemberOutcomes(succeeded={}, error_message={})
     for ctx in host_ctxs:
+        outcomes.results[ctx.host_run_id] = member_results(stats, ctx.inv_name) if stats else None
         if ctx.inv_name in per_host_failure:
             outcomes.succeeded[ctx.host_run_id] = False
             outcomes.error_message[ctx.host_run_id] = per_host_failure[ctx.inv_name]
@@ -1470,6 +1479,7 @@ async def _persist_member_outcomes(
                     )
             hr.rollback_state = ctx.rollback_state
             hr.unquiesce_owed = ctx.unquiesce_owed
+            hr.results = outcomes.results.get(ctx.host_run_id)
             hr.exit_code = playbook.rc
             hr.finished_at = datetime.now(UTC)
             hr.output = _member_output(ctx, playbook.output)

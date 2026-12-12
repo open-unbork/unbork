@@ -25,9 +25,9 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import approvals, service
-from app.ai.alert_autonomy import busy_refusal, is_unattended_remediation
-from app.ai.gate import decide, gate_mutation
+from app.ai import approvals, host_claim, service
+from app.ai.alert_autonomy import is_unattended_remediation
+from app.ai.gate import GateDecision, decide, gate_mutation
 from app.ai.models import AIApprovalRequest, AIProvider, AISession, AIToolCall
 from app.ai.providers.base import (
     LLMProvider,
@@ -458,6 +458,37 @@ class AgentLoop:
         if decision.needs_approval and decision.verdict is not None:
             return await self._park_for_approval(call, decision.verdict, record)
 
+        # The host is claimed in the per-host queue before the snapshot, so
+        # a refusal costs no snapshot, and released on every exit (C-021).
+        await self.db.flush()
+        held, refusal = await host_claim.claim_for_call(
+            self.db,
+            self.session,
+            # A call the gate refused is refused by the tool too: no claim.
+            classification=decision.classification if decision.allowed else "denied",
+            arguments=call.arguments,
+            tool_call_id=record.id,
+        )
+        if refusal:
+            record.status = "blocked"
+            record.result_summary = refusal[:1000]
+            record.finished_at = datetime.now(UTC)
+            await self.db.flush()
+            return refusal
+        try:
+            return await self._run_permitted(call, ctx, handler, record, decision)
+        finally:
+            await host_claim.release(self.db, held)
+
+    async def _run_permitted(
+        self,
+        call: ToolCall,
+        ctx: ToolContext,
+        handler: ToolHandler,
+        record: AIToolCall,
+        decision: GateDecision,
+    ) -> str:
+        """Snapshot, run and record a call that may go ahead."""
         snapshot_name, refusal = await self._rollback_point(call, decision.classification)
         if refusal:
             record.status = "blocked"
@@ -565,27 +596,17 @@ class AgentLoop:
 
         full_auto reaches here with a write the operator never sees, so
         the rollback point has to be taken now rather than asked for
-        afterwards — and an unattended one waits for no host unbork is
-        itself changing, which is checked first so a refusal costs no
-        snapshot.
+        afterwards. The host is already claimed (:meth:`_run_tool`), so no
+        sync or action run starts between the snapshot and the command.
         """
-        snapshot_name = None
-        refusal = await busy_refusal(
+        return await snapshot_if_mutating(
             self.db,
-            self.session,
             classification=classification,
             arguments=call.arguments,
+            session_id=self.session.id,
+            label=str(call.arguments.get("command") or call.name),
+            skip=self.session.skip_snapshots,
         )
-        if not refusal:
-            snapshot_name, refusal = await snapshot_if_mutating(
-                self.db,
-                classification=classification,
-                arguments=call.arguments,
-                session_id=self.session.id,
-                label=str(call.arguments.get("command") or call.name),
-                skip=self.session.skip_snapshots,
-            )
-        return snapshot_name, refusal
 
     async def _record_tool_failure(self, call: ToolCall, record: AIToolCall, exc: Exception) -> str:
         """Settle a call whose handler raised. Called from the ``except``

@@ -80,15 +80,17 @@ export function durationMs(r: Pick<ScheduledActionRunSummary, "started_at" | "fi
   return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
-/** "18s", "7m 12s", "2h 40m". */
+/** "18s", "7m 12s", "2h 40m", "3d 4h". */
 export function durationLabel(ms: number | null | undefined): string {
   if (ms == null) return "—"
-  const s = Math.round(ms / 1000)
+  const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
   if (m < 60) return s % 60 && m < 10 ? `${m}m ${s % 60}s` : `${m}m`
   const h = Math.floor(m / 60)
-  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
+  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
+  const d = Math.floor(h / 24)
+  return h % 24 ? `${d}d ${h % 24}h` : `${d}d`
 }
 
 /** "17 ok · 1 failed" from a run's host tally; empty for a one-host run. */

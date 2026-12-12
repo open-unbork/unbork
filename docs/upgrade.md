@@ -101,6 +101,13 @@ python -m app.actions.snapshot_readiness
 one minute (the command always checks live). For each one,
 map the hosts to their VMs or turn snapshots off for the schedule.
 
+The whole list gets 30 seconds. A host not checked by then is listed
+apart, under *not checked* (`unchecked` in the API), because whether it
+can be snapshotted is unknown, not refused; run the command again, and
+those hosts are checked first. The command exits 1 when a schedule would
+be refused, 2 when only unchecked hosts are left, and 0 when nothing is
+in the way. An answer with unchecked hosts is not cached.
+
 ### Upgrading to 2.0.0: the rename
 
 2.0.0 is the first release under the name unbork. Every name an operator

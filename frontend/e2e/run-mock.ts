@@ -16,6 +16,8 @@ export async function mockRun(
     parallelism = 1,
     actionVersion = "1.0",
     hostRun = {},
+    hostStatuses,
+    extra = {},
   }: {
     id?: number
     log: string
@@ -28,6 +30,10 @@ export async function mockRun(
     actionVersion?: string
     /** Merged into every host run, e.g. a rollback state. */
     hostRun?: Record<string, unknown>
+    /** Per-host status, by position; `status` for any host not listed. */
+    hostStatuses?: string[]
+    /** Merged into the run itself, e.g. `rerun_of_id`. */
+    extra?: Record<string, unknown>
   },
 ) {
   const hostRuns = Array.from({ length: hosts }, (_, i) => ({
@@ -35,10 +41,10 @@ export async function mockRun(
     action_run_id: id,
     host_id: 8101 + i,
     hostname: hosts === 1 ? "web1" : `host-${String(i + 1).padStart(2, "0")}`,
-    status,
+    status: hostStatuses?.[i] ?? status,
     started_at: "2026-10-08T02:00:56Z",
     finished_at: "2026-10-08T02:04:10Z",
-    exit_code: status === "succeeded" ? 0 : 2,
+    exit_code: (hostStatuses?.[i] ?? status) === "succeeded" ? 0 : 2,
     error_message: null,
     snapshot_name: null,
     pending_reason: null,
@@ -69,6 +75,7 @@ export async function mockRun(
     created_at: "2026-10-08T02:00:56Z",
     host_runs: hostRuns,
     investigations,
+    ...extra,
   }
   await page.route(new RegExp(`/api/actions/runs/${id}/?$`), (r) => r.fulfill({ json: run }))
   await page.route(new RegExp(`/api/actions/runs/${id}/host-runs/\\d+/output`), (r) => r.fulfill({ body: log, contentType: "text/plain" }))

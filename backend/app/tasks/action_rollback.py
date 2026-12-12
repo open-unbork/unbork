@@ -68,7 +68,7 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
             return {"host_run_id": host_run_id, "state": None}
         action_run_id, host_id = hr.action_run_id, hr.host_id
 
-    ctx = ah._RunCtx(
+    ctx = ah.RunCtx(
         action_run_id=action_run_id,
         host_run_id=host_run_id,
         channel=f"actions.run.{action_run_id}",
@@ -81,20 +81,20 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
         ctx.ssh_key_path = key_tempfile("unbork-rollback-")
         loaded = await _load(ctx, host_run_id)
         if loaded is None:
-            ah._log_step(ctx, "[rollback] ERROR: the host or its SSH key is gone")
+            ah.log_step(ctx, "[rollback] ERROR: the host or its SSH key is gone")
         else:
             spec, snapshot_name, owed = loaded
-            ah._write_ssh_key(ctx.ssh_key_path, spec.private_key_text)
-            env = ah._Envelope(snapshot_name=snapshot_name)
+            ah.write_ssh_key(ctx.ssh_key_path, spec.private_key_text)
+            env = ah.Envelope(snapshot_name=snapshot_name)
             rolled_back = False
             if revert and host_id is not None and await _protected(host_id):
                 # Backstop for a host protected after the confirm (D-56).
-                ah._log_step(ctx, f"[rollback] refused: {ROLLBACK_REFUSED_DETAIL}")
+                ah.log_step(ctx, f"[rollback] refused: {ROLLBACK_REFUSED_DETAIL}")
             elif revert:
                 rolled_back = await _revert(ctx, spec, env, user_id=user_id)
                 state = rp.ROLLED_BACK if rolled_back else rp.ROLLBACK_FAILED
             else:
-                ah._log_step(ctx, f"[rollback] declined; snapshot {snapshot_name} kept")
+                ah.log_step(ctx, f"[rollback] declined; snapshot {snapshot_name} kept")
             reopened = True
             if owed:
                 reopened = await _reopen(
@@ -102,12 +102,12 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
                 )
                 owed_after = not reopened
             if rolled_back and reopened and env.has_snapshot:
-                await ah._delete_snapshot(ctx, spec, env, note="deleted after rollback")
+                await ah.delete_run_snapshot(ctx, spec, env, note="deleted after rollback")
             elif rolled_back and not reopened:
-                ah._log_step(ctx, f"[cleanup] snapshot {snapshot_name} kept — unquiesce failed")
+                ah.log_step(ctx, f"[cleanup] snapshot {snapshot_name} kept — unquiesce failed")
     except Exception as exc:
         logger.exception("action_rollback: host_run %d failed", host_run_id)
-        ah._log_step(ctx, f"[rollback] ERROR: {exc}")
+        ah.log_step(ctx, f"[rollback] ERROR: {exc}")
     finally:
         try:
             async with task_session() as db:
@@ -127,8 +127,8 @@ async def _finish(host_run_id: int, *, revert: bool, user_id: int | None = None)
             from app.tasks.host_lock import release_host_queue
 
             await release_host_queue(host_id, after=f"rollback of host_run_id={host_run_id}")
-        ah._remove_workspaces(ctx)
-    ah._publish(ctx, {"event": "rollback_state", "host_run_id": host_run_id, "state": state})
+        ah.remove_workspaces(ctx)
+    ah.publish(ctx, {"event": "rollback_state", "host_run_id": host_run_id, "state": state})
     return {"host_run_id": host_run_id, "state": state}
 
 
@@ -162,7 +162,7 @@ async def _load(ctx, host_run_id: int):
         private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
         # None: the action is gone from the registry (_spec_from fills in).
         action = ACTION_REGISTRY.get(run.action_key)
-        spec = ah._spec_from(run, host, ssh_key, action, master_key, private_key_text)
+        spec = ah.spec_from(run, host, ssh_key, action, master_key, private_key_text)
         return spec, hr.snapshot_name, bool(hr.unquiesce_owed)
 
 
@@ -180,10 +180,10 @@ async def _revert(ctx, spec, env, *, user_id: int | None = None) -> bool:
         async with task_session() as db:
             found = await provider_for(db, spec.host_id)
     except SnapshotError as exc:
-        ah._log_step(ctx, f"[rollback] ERROR: {exc}")
+        ah.log_step(ctx, f"[rollback] ERROR: {exc}")
         return False
     if found is None:
-        ah._log_step(
+        ah.log_step(
             ctx,
             f"[rollback] ERROR: {spec.host_hostname} no longer has a VM mapping; restore "
             f"snapshot {env.snapshot_name} in the hypervisor by hand",
@@ -197,8 +197,8 @@ async def _revert(ctx, spec, env, *, user_id: int | None = None) -> bool:
     except Exception:
         env.include_ram = False
     _log = f"[rollback] confirmed: restoring {spec.host_hostname} to {env.snapshot_name}"
-    ah._log_step(ctx, _log)
-    return await ah._rollback(ctx, spec, env, trigger="confirmed", user_id=user_id)
+    ah.log_step(ctx, _log)
+    return await ah.rollback(ctx, spec, env, trigger="confirmed", user_id=user_id)
 
 
 async def _reopen(ctx, spec, *, outcome: str) -> bool:
@@ -206,19 +206,19 @@ async def _reopen(ctx, spec, *, outcome: str) -> bool:
     from app.tasks import action_host as ah
 
     if spec.unquiesce_playbook_path is None:
-        ah._log_step(
+        ah.log_step(
             ctx,
             f"[unquiesce] ERROR: action '{spec.action_key}' is no longer in the registry or "
             "has no unquiesce playbook; the host is still closed. Run the action's unquiesce "
             "playbook by hand.",
         )
         return False
-    inventory_json, extra_vars, _dry_run = await ah._build_inventory(ctx, spec, ctx.ssh_key_path)
+    inventory_json, extra_vars, _dry_run = await ah.build_inventory(ctx, spec, ctx.ssh_key_path)
     ctx.quiesced = True
     ctx.hook_spec = spec
     ctx.hook_inventory_json = inventory_json
     ctx.hook_extra_vars = dict(extra_vars or {})
-    ok, error = await ah._unquiesce_if_needed(ctx, outcome=outcome)
+    ok, error = await ah.unquiesce_if_needed(ctx, outcome=outcome)
     if not ok:
-        ah._log_step(ctx, f"[unquiesce] {error}")
+        ah.log_step(ctx, f"[unquiesce] {error}")
     return ok

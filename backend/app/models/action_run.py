@@ -76,6 +76,15 @@ class ActionRun(Base):
         nullable=True,
         index=True,
     )
+    #: The run this one retries (C-017), set by ``POST /runs/{id}/rerun``.
+    #: ``SET NULL`` so retention deleting the original keeps the rerun.
+    rerun_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("action_runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    #: Narrows a group (or fleet) target to the listed host ids, in the
+    #: orchestrator's ``_resolve_target_host_ids``. NULL means the whole
+    #: target. Set for a rerun of only the failed hosts (C-017).
+    target_host_ids: Mapped[list[int] | None] = mapped_column(JSONB, nullable=True)
     parameters: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
     parallelism: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # Universal columns mirrored from ScheduledAction at dispatch time so
@@ -214,6 +223,10 @@ class ActionHostRun(Base):
     #: state constants in ``app.actions.rollback_policy``; NULL when nothing
     #: was decided (no snapshot, or the run succeeded).
     rollback_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    #: What the pack's playbook handed back with ``set_stats`` (S-013), at
+    #: most 64 KiB as JSON (else a ``_truncated`` marker); NULL when it set
+    #: nothing. Shown to anyone who can view the run, like ``output``.
+    results: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     #: When a confirmed rollback was handed to its task. The action sweeper
     #: ends one still ``rolling_back`` long after this (its worker died),
     #: which would otherwise hold the host busy for good.

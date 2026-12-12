@@ -7,6 +7,7 @@ import { Banner, Confirm, Tag } from "@/components/ld"
 import { apiFetch, ApiError } from "@/lib/api"
 import { useCan } from "@/lib/auth"
 import { shortAgo } from "@/lib/fleet"
+import { durationLabel } from "@/lib/overview"
 import { showError, showSuccess } from "@/lib/toast"
 import { formatTimestamp } from "@/lib/utils"
 import type { ActionHostRun, Host, RollbackMode } from "@/lib/types"
@@ -22,19 +23,6 @@ export const ROLLBACK_MODE_HINT: Record<RollbackMode, string> = {
   auto: "a failed destructive run rolls the VM back on its own",
   confirm: "a failed destructive run keeps the snapshot and waits for someone to confirm the rollback",
   never: "a failed destructive run keeps the snapshot and never rolls back",
-}
-
-/** "14m32s", "2h02m", "3d4h": how long a rollback window was. */
-export function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds))
-  const d = Math.floor(s / 86400)
-  const h = Math.floor((s % 86400) / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = s % 60
-  if (d) return `${d}d${h}h`
-  if (h) return `${h}h${String(m).padStart(2, "0")}m`
-  if (m) return `${m}m${String(sec).padStart(2, "0")}s`
-  return `${sec}s`
 }
 
 /** A small "stateful" chip, with the effective rollback mode as its title. */
@@ -151,7 +139,7 @@ export function HostRollbackState({ runId, hr, multiHost }: { runId: number; hr:
           <span data-testid={`rollback-done-${hr.id}`}>
             {prefix}Rolled back
             {hr.snapshot_taken_at ? ` to ${formatTimestamp(hr.snapshot_taken_at)}` : ""}.
-            {hr.rollback_discarded_seconds != null ? ` ${formatDuration(hr.rollback_discarded_seconds)} of writes discarded.` : ""}
+            {hr.rollback_discarded_seconds != null ? ` ${durationLabel(hr.rollback_discarded_seconds * 1000)} of writes discarded.` : ""}
           </span>
         </Banner>
       )

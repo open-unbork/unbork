@@ -1,0 +1,11 @@
+key: report-stats
+name: Report stats
+description: Non-destructive action that hands back results with set_stats (S-013).
+icon: ListChecks
+playbook: playbook.yml
+version: "1.0"
+estimated_duration: "< 1 min"
+destructive: false
+supports_host: true
+supports_group: true
+parameters: []

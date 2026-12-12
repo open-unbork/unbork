@@ -540,3 +540,47 @@ async def test_validate_cron_invalid(superuser_client, db):
     assert resp.status_code == 200
     body = resp.json()
     assert body["valid"] is False
+
+
+# ---------------------------------------------------------------------------
+# C-018: the body "Schedule…" on a run's page sends
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["host", "group", "fleet"])
+async def test_a_schedule_prefilled_from_a_run_is_accepted(superuser_client, db, kind):
+    if kind == "host":
+        target_id = (await create_host(db)).id
+        action_key, parameters = "linux-upgrade", {"auto_reboot": True}
+    elif kind == "group":
+        target_id = (await create_group(db)).id
+        action_key, parameters = "linux-upgrade", {"auto_reboot": False}
+    else:
+        target_id, action_key, parameters = None, "_builtin.collect_state", {}
+    body = {
+        "action_key": action_key,
+        "target_kind": kind,
+        "target_id": target_id,
+        "parameters": parameters,
+        "schedule_cron": "0 3 * * *",
+        "enabled": False,
+        "snapshot_enabled": False,
+        "verify_enabled": True,
+        "auto_rollback": False,
+        "batch_size": 3,
+    }
+    resp = await superuser_client.post("/api/scheduled-actions", json=body)
+    assert resp.status_code == 201, resp.text
+    out = resp.json()
+    for key in (
+        "action_key",
+        "target_kind",
+        "target_id",
+        "parameters",
+        "enabled",
+        "snapshot_enabled",
+        "verify_enabled",
+        "auto_rollback",
+        "batch_size",
+    ):
+        assert out[key] == body[key], key

@@ -519,10 +519,13 @@ or the general caps if those are lower. Its model turns go the other
 way: it gets at least five more than its command cap, even above
 `ai.max_iterations`, so a fix that takes a command a turn is ended by
 the command cap rather than a turn short of it. And it does not change a host
-unbork is itself changing: a change it attempts while a sync or an action
-run is working on the host is refused, and it reports what it would have
-done instead. That narrows the overlap rather than closing it — a sync
-can still start while one of its commands is running.
+unbork is itself changing. Each command that changes a host takes its turn
+in the same per-host queue as syncs and action runs: one that finds a sync,
+action run or rollback working on the host waits up to two minutes for it,
+and if it is still busy then the command is not run and the session reports
+what it would have done instead. While the command runs, it holds the
+host: a sync or action run requested meanwhile waits (*Waiting for AI
+session N's command*) and starts when the command ends.
 
 Every full-auto change gets the same treatment as one from the
 [Assistant](assistant.md): a snapshot first, the command in the audit

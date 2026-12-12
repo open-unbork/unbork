@@ -66,7 +66,12 @@ export default function RunsPage() {
                 </span>
               ),
             },
-            { k: "title", label: "what", w: "minmax(200px,1.5fr)", sortable: false, cell: (a) => <span className="text-text">{a.title}</span> },
+            { k: "title", label: "what", w: "minmax(200px,1.5fr)", sortable: false, cell: (a) => (
+                <span className="text-text">
+                  {a.title}
+                  {a.run?.rerun_of_id ? <> <Tag mono>rerun of #{a.run.rerun_of_id}</Tag></> : null}
+                </span>
+              ) },
             { k: "detail", label: "detail", w: "minmax(220px,1.8fr)", sortable: false, cell: (a) => <span className="mono text-[11px]" style={{ color: a.status === "failed" ? "var(--danger-ink)" : undefined }}>{a.detail || "—"}</span> },
             { k: "who", label: "actor", w: "80px", sortable: false, cell: (a) => <span className="mono text-[11px]">{a.who}</span> },
             { k: "s", label: "", w: "76px", right: true, sortable: false, cell: (a) => <span className="tt text-ld-accent">{a.href ? "open →" : a.hostId != null ? "host →" : ""}</span> },

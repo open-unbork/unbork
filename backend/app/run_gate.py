@@ -39,6 +39,8 @@ never for one that was rolled back. Listeners are synchronous and must
 only hand the event on, like audit subscribers (:mod:`app.audit.subscribers`).
 
 Gates and listeners see ids, not rows, and read what they need themselves.
+An action run's per-host ``set_stats`` results (S-013) are
+``ActionHostRun.results`` on the rows of ``action_run_id``.
 With nothing registered, :func:`check_run` returns at once without a
 query, and no end event is collected.
 """

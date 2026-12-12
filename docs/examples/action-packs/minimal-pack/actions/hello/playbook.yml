@@ -7,3 +7,11 @@
     - name: Log a friendly message
       ansible.builtin.debug:
         msg: "Hello from the minimal example pack on {{ inventory_hostname }}"
+
+    # Hand a result back to unbork: it is stored on this host's row of the
+    # run and shown on the run page (see "Returning results with set_stats"
+    # in docs/ui/actions.md). Leave set_stats' per_host option off.
+    - name: Report what was done
+      ansible.builtin.set_stats:
+        data:
+          greeted: "{{ inventory_hostname }}"

@@ -71,7 +71,7 @@ def bypass_preflight():
 
 
 class _FakeProxmoxClient(SnapshotCapable):
-    """In-memory stand-in mirroring ``test_action_group.py``'s helper."""
+    """In-memory stand-in for ProxmoxClient, recording what was called."""
 
     def __init__(self) -> None:
         self.created: list[tuple[str, int, str]] = []
@@ -144,6 +144,26 @@ def fake_verify_pass():
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _runner_mixed(succeeded: list[str], failed: list[str]):
+    """Build a runner stub where ``failed`` hosts emit ``runner_on_failed``."""
+    runner = MagicMock()
+    runner.stdout = "PLAY RECAP"
+    runner.status = "failed" if failed else "successful"
+    runner.rc = 2 if failed else 0
+    events: list[dict] = []
+    for h in succeeded:
+        events.append({"event": "runner_on_ok", "event_data": {"host": h}})
+    for h in failed:
+        events.append(
+            {
+                "event": "runner_on_failed",
+                "event_data": {"host": h, "res": {"msg": f"{h} task failed"}},
+            }
+        )
+    runner.events = events
+    return runner
 
 
 async def _seed_proxmox_node(db) -> int:

@@ -1,3 +1,4 @@
+# ruff: noqa: F811 - the fixtures imported from tests.action_fixtures are requested by name
 """Tests for the group-dispatch action executor.
 
 Covers the ``supports_host: false`` dispatch shape: the orchestrator
@@ -21,7 +22,6 @@ Validation:
 from __future__ import annotations
 
 import json
-from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,8 +29,18 @@ import pytest
 from app.actions.registry import ACTION_REGISTRY
 from app.models.action_run import ActionHostRun, ActionRun
 from app.tasks.action_orchestrator import _run_action_async
+from tests.action_fixtures import (  # noqa: F401 - fixtures are requested by name
+    _FakeRedis,
+    _runner_mixed,
+    _seed_proxmox_node,
+    _seed_vm_mapping,
+    fake_proxmox,
+    fake_redis,
+    fake_verify_pass,
+    patch_task_session,
+)
 from tests.conftest import create_group, create_host, create_ssh_key
-from tests.snapshot_capable import SnapshotCapable, warn_on_unsnapshottable
+from tests.snapshot_capable import warn_on_unsnapshottable
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 
@@ -38,42 +48,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("sample_pack")]
 # ---------------------------------------------------------------------------
 # Common stubs
 # ---------------------------------------------------------------------------
-
-
-class _FakeRedis:
-    def __init__(self):
-        self.published: list[tuple[str, str]] = []
-
-    def exists(self, *_args):
-        return 0  # never cancelled
-
-    def publish(self, channel, payload):
-        self.published.append((channel, payload))
-        return None
-
-    def setex(self, *_args, **_kwargs):
-        return None
-
-
-@pytest.fixture(autouse=True)
-def patch_task_session(db):
-    """Make the orchestrator/group-task ``task_session()`` yield the
-    test session so writes made via the API or fixture helpers are
-    visible inside the task."""
-
-    @asynccontextmanager
-    async def _fake():
-        yield db
-
-    with patch("app.db.task_session", new=_fake):
-        yield
-
-
-@pytest.fixture
-def fake_redis():
-    fr = _FakeRedis()
-    with patch("redis.from_url", return_value=fr):
-        yield fr
 
 
 def _fake_runner(*, host_names: list[str], status: str = "successful", rc: int = 0):
@@ -324,43 +298,6 @@ async def test_api_rejects_host_target_for_supports_host_false(
 # ---------------------------------------------------------------------------
 
 
-async def _seed_proxmox_node(db) -> int:
-    """Insert a minimal ProxmoxNode row and return its id.
-
-    Token secret is encrypted with the test master key just like the
-    real API would, so ``decrypt_ssh_key`` round-trips cleanly.
-    """
-    from app.crypto.encryption import encrypt_ssh_key
-    from app.crypto.key_management import get_master_key
-    from app.proxmox.models import ProxmoxNode
-
-    node = ProxmoxNode(
-        name=f"pve-{id(db)}",
-        api_url="https://pve.test:8006",
-        token_id="unbork@pve!ci",
-        encrypted_token_secret=encrypt_ssh_key("token-secret", get_master_key()),
-        verify_ssl=False,
-    )
-    db.add(node)
-    await db.flush()
-    return node.id
-
-
-async def _seed_vm_mapping(db, host_id: int, proxmox_node_id: int, vmid: int) -> None:
-    """Attach a VMMapping row tying a host to a Proxmox VM."""
-    from app.proxmox.vm_mapping import VMMapping
-
-    mapping = VMMapping(
-        host_id=host_id,
-        proxmox_node_id=proxmox_node_id,
-        pve_node_name="pve1",
-        vmid=vmid,
-        vm_name=f"vm-{vmid}",
-    )
-    db.add(mapping)
-    await db.flush()
-
-
 def _runner_all_ok(host_names: list[str]):
     runner = MagicMock()
     runner.stdout = "PLAY RECAP\n" + "\n".join(f"{h} : ok=1" for h in host_names)
@@ -370,104 +307,11 @@ def _runner_all_ok(host_names: list[str]):
     return runner
 
 
-def _runner_mixed(succeeded: list[str], failed: list[str]):
-    """Build a runner stub where ``failed`` hosts emit ``runner_on_failed``."""
-    runner = MagicMock()
-    runner.stdout = "PLAY RECAP"
-    runner.status = "failed" if failed else "successful"
-    runner.rc = 2 if failed else 0
-    events: list[dict] = []
-    for h in succeeded:
-        events.append({"event": "runner_on_ok", "event_data": {"host": h}})
-    for h in failed:
-        events.append(
-            {
-                "event": "runner_on_failed",
-                "event_data": {"host": h, "res": {"msg": f"{h} task failed"}},
-            }
-        )
-    runner.events = events
-    return runner
-
-
-class _FakeProxmoxClient(SnapshotCapable):
-    """Stand-in for ProxmoxClient used to assert snapshot/rollback/cleanup
-    calls without going over the network."""
-
-    def __init__(self) -> None:
-        self.created: list[tuple[str, int, str]] = []
-        self.rolled_back: list[tuple[str, int, str]] = []
-        self.deleted: list[tuple[str, int, str]] = []
-        self.started: list[tuple[str, int]] = []
-
-    async def create_snapshot(self, pve_node, vmid, name, description="", *, vm_type="qemu"):  # noqa: ARG002
-        self.created.append((pve_node, vmid, name))
-        return f"UPID:{pve_node}:{vmid}:{name}"
-
-    async def rollback_snapshot(self, pve_node, vmid, name, *, vm_type="qemu"):  # noqa: ARG002
-        self.rolled_back.append((pve_node, vmid, name))
-        return f"UPID:{pve_node}:{vmid}:rb:{name}"
-
-    async def delete_snapshot(self, pve_node, vmid, name, *, vm_type="qemu"):  # noqa: ARG002
-        self.deleted.append((pve_node, vmid, name))
-        return f"UPID:{pve_node}:{vmid}:rm:{name}"
-
-    async def start_vm(self, pve_node, vmid, *, vm_type="qemu"):  # noqa: ARG002
-        self.started.append((pve_node, vmid))
-        return f"UPID:{pve_node}:{vmid}:start"
-
-    async def wait_for_task(self, *args, **kwargs):  # noqa: ARG002
-        return None
-
-
 @pytest.fixture
 def unsnapshottable_warn():
     """The behaviour from before the snapshot pre-check: these tests' members
     have no VM mapping, and their subject is not the refusal."""
     with warn_on_unsnapshottable():
-        yield
-
-
-@pytest.fixture
-def fake_proxmox():
-    """Replace ProxmoxClient with the in-memory stub and short-circuit
-    the SSH-wait in the rollback step so tests don't sleep for 5 min."""
-    client = _FakeProxmoxClient()
-
-    async def _fake_rollback(
-        proxmox_client,
-        pve_node,
-        vmid,
-        snapshot_name,
-        host,
-        ssh_key_path,
-        db,  # noqa: ARG001
-        *,
-        vm_type="qemu",  # noqa: ARG001
-    ):
-        # Mirror the real helper's side-effects we care about: call
-        # rollback_snapshot + start_vm + wait_for_task, but skip the
-        # SSH-recovery poll.
-        await proxmox_client.rollback_snapshot(pve_node, vmid, snapshot_name)
-        await proxmox_client.start_vm(pve_node, vmid)
-        return {"success": True}
-
-    with (
-        patch("app.proxmox.client.ProxmoxClient", return_value=client),
-        patch("app.workflows.steps.rollback.rollback_to_snapshot", side_effect=_fake_rollback),
-    ):
-        yield client
-
-
-@pytest.fixture
-def fake_verify_pass():
-    """Stub the built-in verify helper to always pass — keeps tests
-    that aren't focused on verify from running real SSH."""
-
-    async def _ok(*args, **kwargs):  # noqa: ARG001
-        return {"passed": True, "services_ok": True, "packages_ok": True}
-
-    with patch("app.workflows.steps.verify.run_verification", side_effect=_ok):
         yield
 
 

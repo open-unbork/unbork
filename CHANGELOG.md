@@ -10,6 +10,20 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Structured run results.** Data a playbook sets with `set_stats` is
+  stored per host, returned by the run API (`host_runs[].results`) and
+  shown on the run page. A group-dispatch playbook keys per-member data
+  under `per_host`.
+- **Save a run as a schedule.** A finished run's page has a Schedule…
+  button that opens the schedule dialog filled in from the run.
+- **Notifications for sync failures, drift and certificate expiry.** Three
+  new events on the Notifications page. Drift notifies once per host and
+  module per day; certificates at 30, 7 and 1 days and on expiry.
+- **Rerun failed hosts.** A finished group run offers a rerun of only the
+  hosts that failed. The new run is linked to the original, and the
+  server re-checks the parameters against the action as it is now.
+  "Re-run…" goes through the same endpoint, so its run is linked too
+  (`POST /api/actions/runs/{id}/rerun`).
 - `ai.chat_token_limit` (Settings → AI, on by default): turned off, the
   per-session token limit (`ai.max_tokens_total`) binds only autonomous
   sessions (scheduled tasks, alert investigations started by intake, AI
@@ -54,6 +68,22 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Durations over a day show days ("3d 4h") everywhere they appear: the
+  Overview, the sync tray, a host's recent runs, the pending-run reasons and
+  a rollback's "writes discarded", which now uses that shared format too.
+- A group run of a per-host destructive action is snapshot-checked once,
+  before any member starts, as group-dispatched actions already were:
+  node storage is read once and memory snapshots are allotted across the
+  members instead of each member deciding alone.
+- The snapshot readiness list (`python -m app.actions.snapshot_readiness`,
+  `GET /api/actions/snapshot-readiness`) lists hosts it did not check in
+  time apart from refused ones (`unchecked`), checks them first next
+  time, and shares one check between requests that reach one server process together. The
+  command exits 2 when only unchecked hosts are left.
+- **AI commands take part in the per-host queue.** A command that changes
+  a host claims it for as long as it runs; syncs and action runs wait for
+  it, and it waits up to two minutes for them. This replaces the refusal
+  full-auto alert fixes met while unbork was changing the host.
 - Run gates are asked outside the host lock, with a timeout
   (`run_gate.gate_timeout_seconds`), and again when an action run had to
   wait for its host. A held sync, run or schedule is not asked again, and

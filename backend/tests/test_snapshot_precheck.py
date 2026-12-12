@@ -813,16 +813,375 @@ class TestLargeGroups:
     async def test_a_partial_readiness_answer_is_not_cached(self, db):
         import app.actions.snapshot_readiness as readiness
 
-        late = precheck.NOT_CHECKED.format(seconds=30)
         computed = []
 
         async def partial(*_args, **_kwargs):
             computed.append(1)
             entry = readiness.BlockedSchedule(1, "linux-upgrade", "group", 1, "0 3 * * *")
-            entry.hosts.append(readiness.RefusedHost(1, "slow-host", [late]))
+            entry.unchecked.append(readiness.UncheckedHost(1, "slow-host"))
             return [entry]
 
         with patch.object(readiness, "blocked_schedules", new=partial):
             await readiness.cached_blocked_schedules(db, host_ids={1})
             await readiness.cached_blocked_schedules(db, host_ids={1})
         assert computed == [1, 1]
+
+
+# ---------------------------------------------------------------------------
+# C-070 (PR-40): the readiness list says "not checked", and shares its work
+# ---------------------------------------------------------------------------
+
+
+async def _group_schedule(db, count: int, prefix: str):
+    from app.models.scheduled_action import ScheduledAction
+
+    key = await create_ssh_key(db)
+    group = await create_group(db)
+    hosts = [
+        await create_host(db, hostname=f"{prefix}-{i:02d}", ssh_key_id=key.id, group_ids=[group.id])
+        for i in range(count)
+    ]
+    db.add(
+        ScheduledAction(
+            target_kind="group",
+            target_id=group.id,
+            action_key="linux-upgrade",
+            schedule_cron="0 3 * * *",
+            enabled=True,
+            snapshot_enabled=True,
+        )
+    )
+    await db.commit()
+    return hosts
+
+
+def _checks_only(reached: set[int] | None, seen: list[list[int]]):
+    """A ``check_many`` that refuses each host it reaches, records the order
+    it was asked in, and leaves the rest not checked."""
+    late = precheck.PrecheckResult(ok=False, reasons=(precheck.NOT_CHECKED.format(seconds=30),))
+    refused = precheck.PrecheckResult(ok=False, reasons=("host has no VM mapping",))
+
+    async def fake(resolved, **_kw):
+        order = list(resolved)
+        seen.append(order)
+        return {h: refused if reached is None or h in reached else late for h in order}
+
+    return fake
+
+
+class TestReadinessNotChecked:
+    async def test_unchecked_hosts_are_listed_apart_from_refused_ones(self, db, superuser_client):
+        hosts = await _group_schedule(db, 4, "nc")
+        reached = {hosts[0].id, hosts[1].id}
+        with patch("app.snapshots.precheck.check_many", new=_checks_only(reached, [])):
+            resp = await superuser_client.get("/api/actions/snapshot-readiness")
+        [schedule] = resp.json()["schedules"]
+        assert [h["hostname"] for h in schedule["hosts"]] == ["nc-00", "nc-01"]
+        assert schedule["unchecked"] == [
+            {"host_id": hosts[2].id, "hostname": "nc-02"},
+            {"host_id": hosts[3].id, "hostname": "nc-03"},
+        ]
+
+    async def test_a_schedule_with_only_unchecked_hosts_is_still_listed(self, db):
+        import app.actions.snapshot_readiness as readiness
+
+        await _group_schedule(db, 2, "only")
+        with patch("app.snapshots.precheck.check_many", new=_checks_only(set(), [])):
+            [entry] = await readiness.blocked_schedules(db)
+        assert entry.hosts == []
+        assert [h.hostname for h in entry.unchecked] == ["only-00", "only-01"]
+
+    async def test_the_next_list_checks_the_unchecked_hosts_first(self, db):
+        import app.actions.snapshot_readiness as readiness
+
+        hosts = await _group_schedule(db, 5, "tail")
+        ids = [h.id for h in hosts]
+        seen: list[list[int]] = []
+        with patch("app.snapshots.precheck.check_many", new=_checks_only(set(ids[:2]), seen)):
+            await readiness.blocked_schedules(db)
+        with patch("app.snapshots.precheck.check_many", new=_checks_only(None, seen)):
+            await readiness.blocked_schedules(db)
+        assert seen[0] == ids
+        assert seen[1] == ids[2:] + ids[:2]
+
+    async def test_concurrent_misses_share_one_computation(self, db):
+        import app.actions.snapshot_readiness as readiness
+
+        computed = []
+        release = asyncio.Event()
+
+        async def slow(*_args, **_kwargs):
+            computed.append(1)
+            await release.wait()
+            return []
+
+        with patch.object(readiness, "blocked_schedules", new=slow):
+            first = asyncio.ensure_future(readiness.cached_blocked_schedules(db, host_ids={1}))
+            second = asyncio.ensure_future(readiness.cached_blocked_schedules(db, host_ids={1}))
+            await asyncio.sleep(0.01)
+            release.set()
+            assert await first == [] and await second == []
+        assert computed == [1]
+
+    async def test_a_waiter_computes_itself_when_the_first_request_goes_away(self, db):
+        import app.actions.snapshot_readiness as readiness
+
+        computed = []
+        started = asyncio.Event()
+
+        async def first_hangs(*_args, **_kwargs):
+            computed.append(1)
+            if len(computed) == 1:
+                started.set()
+                await asyncio.sleep(3600)
+            return []
+
+        with patch.object(readiness, "blocked_schedules", new=first_hangs):
+            first = asyncio.ensure_future(readiness.cached_blocked_schedules(db, host_ids={2}))
+            await started.wait()
+            second = asyncio.ensure_future(readiness.cached_blocked_schedules(db, host_ids={2}))
+            await asyncio.sleep(0.01)
+            first.cancel()
+            assert await second == []
+        assert computed == [1, 1]
+
+    async def test_targets_load_in_two_queries_however_many_schedules(self, db):
+        from sqlalchemy import event
+
+        import app.actions.snapshot_readiness as readiness
+        from app.models.scheduled_action import ScheduledAction
+
+        key = await create_ssh_key(db)
+        schedules = []
+        for i in range(6):
+            group = await create_group(db)
+            host = await create_host(db, hostname=f"q-{i}", ssh_key_id=key.id, group_ids=[group.id])
+            for kind, target in (("group", group.id), ("host", host.id)):
+                sa = ScheduledAction(
+                    target_kind=kind,
+                    target_id=target,
+                    action_key="linux-upgrade",
+                    schedule_cron="0 3 * * *",
+                    enabled=True,
+                    snapshot_enabled=True,
+                )
+                db.add(sa)
+                schedules.append(sa)
+        await db.flush()
+
+        statements: list[str] = []
+
+        def count(_conn, _cursor, statement, *_args):
+            statements.append(statement)
+
+        engine = db.bind.sync_engine if hasattr(db.bind, "sync_engine") else db.get_bind()
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            found = await readiness._targets_of(db, schedules)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert len(statements) == 2
+        assert [[name for _id, name in found[sa.id]] for sa in schedules[:2]] == [["q-0"], ["q-0"]]
+
+
+# ---------------------------------------------------------------------------
+# C-071 (PR-41): one pre-check per run for per-host fan-out
+# ---------------------------------------------------------------------------
+
+
+class _HashRedis:
+    """Just the hash commands the run pre-check uses."""
+
+    def __init__(self):
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.ttl: dict[str, int] = {}
+
+    def hset(self, key, mapping):
+        self.hashes.setdefault(key, {}).update(mapping)
+
+    def expire(self, key, seconds):
+        self.ttl[key] = seconds
+
+    def hget(self, key, field):
+        return self.hashes.get(key, {}).get(field)
+
+
+class TestRunPrecheck:
+    async def test_the_run_answer_keeps_the_memory_allotment(self):
+        client = _BusyPve(memory_mb=16 * 1024, avail=100 * GB)
+        members = _members(client, 20)
+        r = _HashRedis()
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            results = await precheck.check_many(members)
+        precheck.store_run(r, 7, results, ttl=600)
+
+        loaded = {h: precheck.load_run(r, 7, h, *members[h]) for h in members}
+        with_ram = [h for h, res in sorted(loaded.items()) if res.can_include_ram]
+        assert with_ram == [1, 2, 3, 4, 5, 6]
+        assert all(res.ok for res in loaded.values())
+        assert loaded[7].capabilities.details["ram_reason"].startswith("storage local-lvm")
+        assert loaded[1].provider is PROXMOX and loaded[1].vm == members[1][1]
+        assert r.ttl["action_precheck:7"] == 600
+
+    async def test_late_and_unmapped_answers_are_left_to_the_host(self):
+        client = _BusyPve()
+        members = _members(client, 2)
+        late = precheck.PrecheckResult(
+            ok=False, reasons=(precheck.NOT_CHECKED.format(seconds=90),), vm=members[1][1]
+        )
+        unmapped = precheck.PrecheckResult(ok=False, reasons=(precheck.NO_MAPPING,))
+        r = _HashRedis()
+        precheck.store_run(r, 8, {1: late, 3: unmapped}, ttl=600)
+        assert r.hashes == {}
+        assert precheck.load_run(r, 8, 1, *members[1]) is None
+
+    async def test_an_unreadable_store_means_the_host_checks_itself(self):
+        class Broken:
+            def hget(self, *_a):
+                raise ConnectionError("redis down")
+
+        assert precheck.load_run(Broken(), 9, 1, None, None) is None
+
+    async def test_the_host_task_uses_the_run_answer(self):
+        from types import SimpleNamespace
+
+        from app.tasks.action_host import _Envelope, _snapshot_precheck_ok
+
+        client = _BusyPve(memory_mb=16 * 1024, avail=100 * GB)
+        members = _members(client, 20)
+        r = _HashRedis()
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            precheck.store_run(r, 11, await precheck.check_many(members), ttl=600)
+
+        env = _Envelope(provider=members[9][0], vm=members[9][1])
+        ctx = SimpleNamespace(r=r, action_run_id=11)
+        spec = SimpleNamespace(host_id=9, host_hostname="m9")
+        with (
+            patch.object(precheck, "check_vm", side_effect=AssertionError("asked again")),
+            patch("app.tasks.action_host._log_step"),
+        ):
+            assert await _snapshot_precheck_ok(ctx, spec, env) is True
+        assert env.capabilities.can_snapshot
+        assert env.capabilities.can_include_ram is False, "the 9th of 20 does not fit"
+
+    async def test_without_a_run_answer_the_host_checks_itself(self):
+        from types import SimpleNamespace
+
+        from app.tasks.action_host import _Envelope, _snapshot_precheck_ok
+
+        client = _BusyPve()
+        members = _members(client, 1)
+        env = _Envelope(provider=members[1][0], vm=members[1][1])
+        ctx = SimpleNamespace(r=_HashRedis(), action_run_id=12)
+        spec = SimpleNamespace(host_id=1, host_hostname="m1")
+        with (
+            patch.object(precheck, "min_free_bytes", return_value=2 * GB),
+            patch("app.tasks.action_host._log_step"),
+        ):
+            assert await _snapshot_precheck_ok(ctx, spec, env) is True
+        assert client.storage_reads == 1
+
+
+class TestRunPrecheckHosts:
+    async def _run(self, db, *, hosts: int, action_key="linux-upgrade", **kw):
+        from app.actions.registry import ACTION_REGISTRY
+        from app.tasks.action_orchestrator import _create_host_runs, _precheck_host_ids
+
+        key = await create_ssh_key(db)
+        made = [await create_host(db, ssh_key_id=key.id) for _ in range(hosts)]
+        run = ActionRun(
+            action_key=action_key,
+            action_version="1",
+            host_id=None,
+            parameters=kw.pop("parameters", {}),
+            parallelism=1,
+            status="running",
+            snapshot_enabled=kw.pop("snapshot_enabled", True),
+        )
+        db.add(run)
+        await db.flush()
+        host_run_ids = await _create_host_runs(db, run.id, [h.id for h in made])
+        action = ACTION_REGISTRY[action_key]
+        return made, await _precheck_host_ids(db, run, action, host_run_ids)
+
+    async def test_a_destructive_fan_out_is_checked_as_a_run(self, db):
+        made, ids = await self._run(db, hosts=3)
+        assert ids == [h.id for h in made]
+
+    async def test_one_host_checks_itself(self, db):
+        _, ids = await self._run(db, hosts=1)
+        assert ids == []
+
+    async def test_a_dry_run_or_snapshots_off_is_not_checked(self, db):
+        from app.actions.validation import DRY_RUN_PARAM
+
+        _, dry = await self._run(db, hosts=2, parameters={DRY_RUN_PARAM: True})
+        _, off = await self._run(db, hosts=2, snapshot_enabled=False)
+        assert dry == [] and off == []
+
+    async def test_a_non_destructive_action_is_not_checked(self, db):
+        with _not_destructive("linux-upgrade"):
+            _, ids = await self._run(db, hosts=2)
+        assert ids == []
+
+    async def test_the_orchestrator_checks_before_it_sends_any_host(self):
+        import app.tasks.action_orchestrator as orch
+
+        order: list[str] = []
+        started = orch._StartedRun(
+            host_run_ids=[1, 2],
+            per_host_task=orch._DEFAULT_PER_HOST_TASK,
+            child_soft_limit=600,
+            parallelism=1,
+            precheck_host_ids=[10, 20],
+            precheck_ttl=900,
+        )
+
+        async def check(run_id, host_ids, ttl, _r):
+            order.append(f"precheck {run_id} {host_ids} {ttl}")
+
+        async def drive(*_a, **_kw):
+            order.append("drive")
+
+        with (
+            patch("app.tasks.run_gate_points.gate_action_run", new=AsyncMock(return_value=True)),
+            patch.object(orch, "_settled_before_start", new=AsyncMock(return_value=False)),
+            patch.object(orch, "_start_run", new=AsyncMock(return_value=started)),
+            patch.object(orch, "_precheck_run", new=check),
+            patch.object(orch, "_drive", new=drive),
+            patch.object(orch, "_redis", return_value=_HashRedis()),
+        ):
+            await orch._run_action_async(5)
+        assert order == ["precheck 5 [10, 20] 900", "drive"]
+
+    async def test_a_failed_run_check_is_logged_and_the_hosts_check_themselves(self, caplog):
+        import logging
+
+        import app.tasks.action_orchestrator as orch
+
+        r = _HashRedis()
+        with (
+            patch.object(precheck, "check_run", new=AsyncMock(side_effect=RuntimeError("boom"))),
+            caplog.at_level(logging.ERROR, logger="app.tasks.action_orchestrator"),
+        ):
+            await orch._precheck_run(5, [1, 2], 900, r)
+        assert r.hashes == {}
+        assert any("run pre-check of action_run 5 failed" in rec.message for rec in caplog.records)
+
+
+class TestUncheckedAcrossLists:
+    def test_a_narrower_list_leaves_the_other_hosts_remembered(self):
+        """A list of one user's hosts must not drop what an admin's list
+        could not reach (it used to clear one set shared by everyone)."""
+        import app.actions.snapshot_readiness as readiness
+
+        readiness._remember(checked={1}, late={2, 3})
+        readiness._remember(checked={3}, late=set())
+        assert readiness._unchecked_before() == {2}
+
+    def test_without_redis_the_process_remembers(self):
+        import app.actions.snapshot_readiness as readiness
+
+        with patch.object(readiness, "_redis", side_effect=ConnectionError("down")):
+            readiness._remember(checked=set(), late={7})
+            assert readiness._unchecked_before() == {7}

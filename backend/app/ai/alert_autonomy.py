@@ -96,8 +96,8 @@ def is_unattended_remediation(session: Any) -> bool:
 
     The one kind of session that changes hosts with nobody having asked
     for it — a full-auto chat or scheduled session was started by a
-    person who chose the level. The tighter caps and the busy guard key
-    off this.
+    person who chose the level. The tighter caps key off this, and so does
+    the wording of a busy host's refusal (``host_claim.busy_refusal``).
     """
     return session.mode == "alert_investigation" and session.autonomy_level == "full_auto"
 
@@ -311,50 +311,3 @@ async def _sessions_that_changed(db: AsyncSession, host_id: int, since: datetime
 
     stmt = _changes_on(func.count(distinct(AIToolCall.session_id)), host_id, since)
     return int((await db.execute(stmt)).scalar_one())
-
-
-async def busy_refusal(
-    db: AsyncSession, session: Any, *, classification: str, arguments: dict
-) -> str | None:
-    """Refuse an unattended change while unbork itself is changing the host.
-
-    Alert sessions are not part of the per-host queue that syncs and
-    action runs share, so without this a remediation could restart a
-    service halfway through a sync that is reconfiguring it. Checked
-    before every mutating command rather than once at the start, because
-    a sync can be dispatched at any point during a session.
-
-    This narrows the overlap rather than closing it: a sync can still
-    start while the command is running. Closing it would mean making AI
-    sessions a participant in the queue, which this does not attempt.
-
-    Applies only to :func:`is_unattended_remediation` sessions. A person
-    who started a full-auto chat chose to act now; an approved command was
-    approved by someone looking at the host.
-    """
-    if classification != "mutating" or not is_unattended_remediation(session):
-        return None
-    host_id = arguments.get("host_id")
-    if not isinstance(host_id, int):
-        return None
-
-    from app.tasks.host_lock import check_host_busy
-
-    blocker = await check_host_busy(db, host_id, exclude_action_run_id=session.action_run_id)
-    if blocker is None:
-        return None
-
-    what = {
-        "sync": f"sync {blocker.id}",
-        "action_host": f"action run {blocker.id}",
-        "action_group": f"group action run {blocker.id}",
-        "ai_rollback": f"rollback {blocker.id}",
-        "action_rollback": f"rollback of action host run {blocker.id}",
-    }.get(blocker.kind, f"{blocker.kind} {blocker.id}")
-    if blocker.action_key:
-        what += f" ({blocker.action_key})"
-    return (
-        f"Not run: unbork's {what} is working on this host right now, and an automatic "
-        f"remediation does not change a host while unbork is changing it. Report the change "
-        f"you would make instead."
-    )

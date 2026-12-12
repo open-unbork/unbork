@@ -83,7 +83,20 @@ class TestLockDiscipline:
 
     def test_the_tool_path_is_covered(self) -> None:
         methods = _methods_touching_db()
+        assert _mentions_lock(methods["_run_call"])
+
+    def test_the_host_claim_path_is_covered(self) -> None:
+        """``_execute_tool`` and ``_claim_host`` hand ``self.db`` to
+        :mod:`app.ai.host_claim` rather than touching ``self.db.<attr>``, so
+        the detector above does not see them: named here instead (C-021)."""
+        tree = ast.parse(textwrap.dedent(inspect.getsource(runner_module.AgentSDKRunner)))
+        methods = {
+            node.name: node
+            for node in tree.body[0].body
+            if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
+        }
         assert _mentions_lock(methods["_execute_tool"])
+        assert _mentions_lock(methods["_claim_host"])
 
     def test_the_allowlist_is_justified_not_a_dumping_ground(self) -> None:
         """A regression here would most likely arrive as a new name added

@@ -322,6 +322,15 @@ order to avoid deadlock against overlapping group ops. The built-in
 `run_host_sync.apply()` already participates via the sync orchestrator)
 — see the comment on `with_lock=` in `builtin_dispatchers.py`.
 
+AI commands participate per command (`app/ai/host_claim.py`): a
+mutating command inserts a `running` `AIHostClaim` under the host's
+advisory lock when the host is free, waits up to `COMMAND_WAIT_SECONDS`
+when it is not, and in a `finally` closes the claim before
+`release_host_queue` (the BUG-117 order). `check_host_busy` reports it as
+kind `ai_command`; read-only commands and a `_builtin.ai_task` session's
+commands on its own run's host claim nothing, and the remediation sweep
+(`app/tasks/ai_remediation.py`) releases claims a dead worker left.
+
 The seven periodic drift sweeps participate too, but as *readers*
 rather than claimants: `app/tasks/drift_sweep.py::sweep_module` asks
 the same `check_host_busy` question, skips a claimed host for that

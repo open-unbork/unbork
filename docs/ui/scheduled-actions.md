@@ -81,6 +81,8 @@ Three entry points share the same dialog (`<ScheduleActionDialog>`):
    host or group). Operator only fills parameters + cron.
 3. **"Schedule action"** on a host's or group's Activity › Schedules —
    preselects the target. Operator picks action + parameters + cron.
+4. **"Schedule…"** on a finished run's page — see
+   [Create a schedule from a run](#create-a-schedule-from-a-run).
 
 The dialog is a four-step wizard — the steps across the top, **Back** and
 **Continue** at the foot:
@@ -106,6 +108,34 @@ A run time that passed while the schedule was off, or that only the new
 expression matches, is not made up straight away. Editing anything else
 (parameters, batch size, the destructive options) leaves the schedule's
 timing alone.
+
+### Create a schedule from a run
+
+A finished run's page (succeeded, partly failed, failed or cancelled)
+has **Schedule…** next to **Re-run…**, for anyone who can manage
+schedules. It opens the dialog with the run's action and target locked
+and its parameters, snapshot, verify and auto-rollback settings filled
+in. Add a cron expression and save. The schedule starts **disabled**;
+tick *Enable immediately* on the Schedule step, or enable it from the
+list later.
+
+Some of a run's settings do not carry over one to one, and the dialog
+says so above the steps:
+
+- A **preview** (dry-run) run: the schedule makes real changes.
+- A `report_only` parameter that is on: every scheduled run would only
+  report. Turn it off on the Parameters step if that is not what you
+  want.
+- A parameter the action no longer takes is left out, by name.
+- A run of **All at once**: a schedule needs a batch size, so it is set
+  to the number of hosts the run had.
+
+The metrics destinations picked for a run are not part of a schedule;
+scheduled runs use each host's own destination. If a schedule for the
+same target and action already exists, saving shows the reason and a
+link to the list, and nothing is created: edit the existing one instead.
+The button is disabled when no pack supplies the action any more, or the
+run's host or group was deleted.
 
 ---
 

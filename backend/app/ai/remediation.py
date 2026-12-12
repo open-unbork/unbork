@@ -616,14 +616,9 @@ async def host_busy(db: AsyncSession, host_id: int) -> str | None:
     blocker = await check_host_busy(db, host_id)
     if blocker is None:
         return None
-    what = {
-        "sync": "sync",
-        "action_host": "action run",
-        "action_group": "group action run",
-        "ai_rollback": "rollback",
-        "action_rollback": "rollback of action host run",
-    }.get(blocker.kind, blocker.kind)
-    return f"unbork's {what} {blocker.id} is working on this host"
+    from app.ai.host_claim import busy_label
+
+    return f"unbork's {busy_label(blocker)} is working on this host"
 
 
 async def wait_until_free(db: AsyncSession, host_id: int) -> tuple[bool, str | None]:
