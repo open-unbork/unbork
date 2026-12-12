@@ -22,7 +22,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -264,6 +264,9 @@ async def _run_action_async(action_run_id: int, orchestrator_id: str | None = No
     # ------------------------------------------------------------------ #
     # Phases 2 and 3: dispatch within the parallelism, then aggregate     #
     # ------------------------------------------------------------------ #
+    r = _redis()
+    if started.precheck_host_ids:
+        await _precheck_run(action_run_id, started.precheck_host_ids, started.precheck_ttl, r)
     await _drive(
         _Driver(
             action_run_id=action_run_id,
@@ -271,7 +274,7 @@ async def _run_action_async(action_run_id: int, orchestrator_id: str | None = No
             per_host_task=started.per_host_task,
             child_soft_limit=started.child_soft_limit,
             child_hard_margin=started.child_hard_margin,
-            r=_redis(),
+            r=r,
         ),
         started.host_run_ids,
         started.parallelism,
@@ -388,6 +391,11 @@ class _StartedRun:
     #: Soft-to-hard gap; wider for an action whose unquiesce must still
     #: run after a soft timeout.
     child_hard_margin: int = 300
+    #: Hosts to pre-check together before fanning out (C-071): those of a
+    #: destructive, snapshotting, real run of more than one host.
+    precheck_host_ids: list[int] = field(default_factory=list)
+    #: How long the pre-check answers are kept for the hosts' tasks.
+    precheck_ttl: int = 0
 
 
 async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | None:
@@ -440,6 +448,11 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
                 "action_orchestrator: no hosts resolved for action_run %d",
                 action_run_id,
             )
+            if run.target_host_ids:
+                # C-017: the hosts a rerun named all left the target since.
+                run.error_message = (
+                    "None of the hosts this run was limited to are in the target any more."
+                )
             run.status = "succeeded"
             run.finished_at = datetime.now(UTC)
             run.orchestrator_id = None
@@ -448,6 +461,14 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
             return None
 
         host_run_ids = await _create_host_runs(db, action_run_id, host_ids)
+        if run.target_host_ids and len(host_ids) < len(set(run.target_host_ids)):
+            # C-017: say on the run that some of the named hosts were not run,
+            # or the operator will assume they were.
+            missing = len(set(run.target_host_ids)) - len(host_ids)
+            run.error_message = (
+                f"{missing} of the hosts this run was limited to left the target "
+                "before it started and were not run."
+            )
         if run.host_id is None and not action.allow_on_protected:
             # A group or fleet run leaves protected members out (C-016). A
             # host-targeted run was refused at the API; if its host was
@@ -468,7 +489,10 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
                 return None
 
         parallelism: int = run.parallelism
+        precheck_host_ids = await _precheck_host_ids(db, run, action, host_run_ids)
         await db.commit()
+
+    from app.tasks.action_timeouts import run_deadline_seconds  # noqa: PLC0415
 
     return _StartedRun(
         host_run_ids=host_run_ids,
@@ -476,7 +500,56 @@ async def _start_run(action_run_id: int, orchestrator_id: str) -> _StartedRun | 
         child_soft_limit=child_soft_limit,
         parallelism=parallelism,
         child_hard_margin=child_hard_margin,
+        precheck_host_ids=precheck_host_ids,
+        precheck_ttl=run_deadline_seconds(run.action_key, len(host_run_ids), parallelism),
     )
+
+
+async def _precheck_host_ids(db, run, action, host_run_ids: list[int]) -> list[int]:
+    """The hosts :func:`_precheck_run` checks: none unless the run is a real
+    run of a destructive action with snapshots on, sent to the default
+    per-host task, on more than one host."""
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from app.actions.validation import DRY_RUN_PARAM  # noqa: PLC0415
+    from app.models.action_run import ActionHostRun  # noqa: PLC0415
+
+    if (
+        len(host_run_ids) < 2
+        or not action.destructive
+        or not run.snapshot_enabled
+        or (run.parameters or {}).get(DRY_RUN_PARAM, False)
+        or PER_HOST_TASK_FOR_BUILTIN.get(run.action_key, _DEFAULT_PER_HOST_TASK)
+        != _DEFAULT_PER_HOST_TASK
+    ):
+        return []
+    rows = await db.execute(
+        select(ActionHostRun.id, ActionHostRun.host_id).where(ActionHostRun.id.in_(host_run_ids))
+    )
+    by_row = dict(rows.all())
+    return [by_row[i] for i in host_run_ids if i in by_row]
+
+
+async def _precheck_run(action_run_id: int, host_ids: list[int], ttl: int, r: Any) -> None:
+    """Pre-check a fan-out run's hosts once, before any is sent (C-071).
+
+    Group dispatch already checks its members together; a group target of
+    a per-host action used to check each member in its own task, so
+    memory snapshots were not totalled across them. The answers go to
+    Redis for the hosts' tasks (``precheck.load_run``). Anything that goes
+    wrong here is logged and the tasks check for themselves, as before.
+    """
+    from app.snapshots import precheck  # noqa: PLC0415
+
+    try:
+        results = await precheck.check_run(host_ids)
+        precheck.store_run(r, action_run_id, results, ttl)
+    except Exception:
+        logger.exception(
+            "action_orchestrator: run pre-check of action_run %d failed; "
+            "each host checks for itself",
+            action_run_id,
+        )
 
 
 async def _claim_queued_run(db, action_run_id: int, orchestrator_id: str):
@@ -538,10 +611,19 @@ async def _resolve_target_host_ids(db, run) -> list[int]:
             .join(HostGroupMembership, Host.id == HostGroupMembership.c.host_id)
             .where(HostGroupMembership.c.group_id == run.group_id)
         )
-        return [h.id for h in hosts_result.scalars().all()]
-    # fleet — every registered host
-    hosts_result = await db.execute(select(Host))
-    return [h.id for h in hosts_result.scalars().all()]
+        host_ids = [h.id for h in hosts_result.scalars().all()]
+    else:
+        # fleet — every registered host
+        hosts_result = await db.execute(select(Host))
+        host_ids = [h.id for h in hosts_result.scalars().all()]
+    subset = getattr(run, "target_host_ids", None)
+    if subset is not None:
+        # A rerun of only the failed hosts (C-017): the members that are
+        # still in the target, in the target's order. A host that left
+        # the group since is not run; _start_run says so.
+        wanted = set(subset)
+        host_ids = [h for h in host_ids if h in wanted]
+    return host_ids
 
 
 async def _create_host_runs(db, action_run_id: int, host_ids: list[int]) -> list[int]:

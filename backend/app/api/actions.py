@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import case, exists, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.actions.registry import ACTION_REGISTRY, reload_registry_async
 from app.actions.run_audit import audit_run_cancelled, audit_run_started
@@ -43,6 +44,7 @@ from app.schemas.actions import (
     RunInvestigateBody,
     RunInvestigationOut,
     RunInvestigationRef,
+    RunRerunBody,
 )
 from app.sync.protection import (
     ROLLBACK_REFUSED_DETAIL,
@@ -187,6 +189,147 @@ async def create_run(
     _dispatch_run(run_id)
 
     # Reload to return fresh state (host_runs will be empty at this point)
+    run = await db.get(ActionRun, run_id)
+    out = ActionRunOut.model_validate(run)
+    out.skipped_protected = skipped_protected
+    return out
+
+
+# ---------------------------------------------------------------------------
+# POST /actions/runs/{id}/rerun — Rerun a finished run, or its failed hosts
+# ---------------------------------------------------------------------------
+
+#: A run in one of these has ended.
+TERMINAL_RUN_STATUSES = ("succeeded", "partial", "failed", "cancelled")
+#: Statuses a run can be retried from: any that has ended.
+RERUNNABLE_STATUSES = TERMINAL_RUN_STATUSES
+
+
+@router.post("/runs/{id}/rerun", response_model=ActionRunOut, status_code=201)
+async def rerun_run(
+    id: int,
+    body: RunRerunBody,
+    user: User = Depends(require("actions.run", scope=row_scope(ActionRun, "id"))),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start a new run linked to run ``id`` (C-017): its whole target, or
+    with ``failed_only`` only the group members that failed in it.
+
+    The stored parameters are checked against the action as it is now, and
+    one it no longer accepts is a 422: the server never drops a parameter.
+    The dialog drops them, where the operator sees it."""
+    original = await db.get(ActionRun, id)
+    if original is None:
+        raise HTTPException(status_code=404, detail="Action run not found")
+    if original.status not in RERUNNABLE_STATUSES:
+        raise HTTPException(
+            status_code=409, detail="This run has not finished yet; wait for it to end."
+        )
+    if original.target_kind == "fleet":
+        raise HTTPException(
+            status_code=409,
+            detail="Fleet runs are started by a schedule; run it again from Scheduled actions.",
+        )
+    if original.host_id is None and original.group_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The {original.target_kind} this run targeted was deleted.",
+        )
+
+    if body.parameters is not None:
+        parameters = body.parameters
+    else:
+        parameters = {
+            k: v for k, v in (original.parameters or {}).items() if not k.startswith("__")
+        }
+    create = RunCreateBody(
+        action_key=original.action_key,
+        host_id=original.host_id,
+        group_id=original.group_id,
+        parameters=parameters,
+        parallelism=body.parallelism if body.parallelism is not None else original.parallelism,
+        # A bare rerun of a preview stays a preview: never turn it real
+        # because a client left the flag out.
+        dry_run=(
+            body.dry_run
+            if body.dry_run is not None
+            else bool((original.parameters or {}).get(DRY_RUN_PARAM, False))
+        ),
+        metrics_destinations=(
+            body.metrics_destinations
+            if body.metrics_destinations is not None
+            else (original.parameters or {}).get(METRICS_DESTINATIONS_PARAM)
+        ),
+    )
+    action = _runnable_action(create)
+    stored_parameters = await _stored_parameters(db, create, action)
+
+    subset: list[int] | None = None
+    if body.failed_only and original.group_id is not None:
+        if not action.supports_host:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This action runs once across the whole group, so it cannot be "
+                    "limited to the failed hosts; rerun the whole group."
+                ),
+            )
+        from app.models.host import HostGroupMembership  # noqa: PLC0415
+
+        members = set(
+            (
+                await db.execute(
+                    select(HostGroupMembership.c.host_id).where(
+                        HostGroupMembership.c.group_id == original.group_id
+                    )
+                )
+            ).scalars()
+        )
+        failed = (
+            await db.execute(
+                select(ActionHostRun.host_id)
+                .where(
+                    ActionHostRun.action_run_id == original.id,
+                    ActionHostRun.status == "failed",
+                    ActionHostRun.host_id.is_not(None),
+                )
+                .order_by(ActionHostRun.id)
+            )
+        ).scalars()
+        subset = []
+        for host_id in failed:
+            if host_id in members and host_id not in subset:
+                subset.append(host_id)
+        if not subset:
+            raise HTTPException(
+                status_code=409,
+                detail="No host failed in this run that is still in the group; nothing to rerun.",
+            )
+
+    if subset is not None:
+        await require_on(user, "actions.run", hosts=subset)
+    else:
+        await require_on(
+            user,
+            "actions.run",
+            hosts=[create.host_id] if create.host_id is not None else [],
+            groups=[create.group_id] if create.group_id is not None else [],
+        )
+    await _require_target(db, create)
+    skipped_protected = await _refuse_protected_target(db, create, action)
+    if subset is not None and not action.allow_on_protected:
+        skipped = set(skipped_protected)
+        if all(h in skipped for h in subset):
+            from app.sync.protection import ALL_MEMBERS_PROTECTED_DETAIL  # noqa: PLC0415
+
+            raise HTTPException(status_code=409, detail=ALL_MEMBERS_PROTECTED_DETAIL)
+        skipped_protected = [h for h in skipped_protected if h in subset]
+    await _refuse_duplicate_run(db, create)
+    run_id = await _insert_run(
+        db, create, action, stored_parameters, user, rerun_of=original, target_host_ids=subset
+    )
+    _dispatch_run(run_id)
+
     run = await db.get(ActionRun, run_id)
     out = ActionRunOut.model_validate(run)
     out.skipped_protected = skipped_protected
@@ -351,13 +494,39 @@ async def _refuse_duplicate_run(db: AsyncSession, body: RunCreateBody) -> None:
 
 
 async def _insert_run(
-    db: AsyncSession, body: RunCreateBody, action, stored_parameters: dict, user: User
+    db: AsyncSession,
+    body: RunCreateBody,
+    action,
+    stored_parameters: dict,
+    user: User,
+    *,
+    rerun_of: ActionRun | None = None,
+    target_host_ids: list[int] | None = None,
 ) -> int:
-    """Store the ``queued`` ActionRun and commit; returns its id."""
+    """Store the ``queued`` ActionRun and commit; returns its id.
+
+    ``rerun_of`` links a rerun to the run it retries and copies that run's
+    safety flags; ``target_host_ids`` narrows a group target (C-017)."""
     target_kind, target_label = await describe_target(
         db, host_id=body.host_id, group_id=body.group_id
     )
+    extra: dict = {}
+    if rerun_of is not None:
+        extra = {
+            "rerun_of_id": rerun_of.id,
+            "snapshot_enabled": rerun_of.snapshot_enabled,
+            "verify_enabled": rerun_of.verify_enabled,
+            "auto_rollback": rerun_of.auto_rollback,
+        }
+    if target_host_ids is not None:
+        if rerun_of is None:
+            raise ValueError("target_host_ids is set only for a rerun of failed hosts")
+        extra["target_host_ids"] = target_host_ids
+        n = len(target_host_ids)
+        what = f"{n} failed host{'' if n == 1 else 's'} of run #{rerun_of.id}"
+        target_label = f"{target_label} ({what})"[:255]
     run = ActionRun(
+        **extra,
         action_key=body.action_key,
         action_version=action.version,
         host_id=body.host_id,
@@ -624,7 +793,7 @@ async def get_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Action run not found")
 
-    host_runs_result = await db.execute(
+    stmt = (
         select(ActionHostRun, Host.hostname)
         .outerjoin(Host, Host.id == ActionHostRun.host_id)
         .where(ActionHostRun.action_run_id == id)
@@ -635,11 +804,26 @@ async def get_run(
         # /host-runs/{id}/output when it shows it.
         .options(defer(ActionHostRun.output))
     )
-    host_runs = host_runs_result.all()
+    finished = run.status in TERMINAL_RUN_STATUSES
+    if not finished:
+        # The same for structured results (S-013), up to 64 KiB a host:
+        # served once the run has ended, not on every poll while it runs.
+        stmt = stmt.options(defer(ActionHostRun.results))
+    host_runs = (await db.execute(stmt)).all()
 
     out = ActionRunOut.model_validate(run)
+    out.reruns = list(
+        (
+            await db.execute(
+                select(ActionRun.id).where(ActionRun.rerun_of_id == id).order_by(ActionRun.id)
+            )
+        ).scalars()
+    )
     host_runs_out: list[ActionHostRunOut] = []
     for hr, hostname in host_runs:
+        if not finished:
+            # Read as None rather than lazy-loaded (which async cannot do).
+            set_committed_value(hr, "results", None)
         hr_out = ActionHostRunOut.model_validate(hr)
         # The live name when the host is still there, the dispatch-time
         # snapshot when it is not. The outer join yields NULL for a

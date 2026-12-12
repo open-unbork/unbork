@@ -30,11 +30,12 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import host_claim
 from app.ai.gate import target_host
 from app.ai.models import AIApprovalRequest, AISession, AIToolCall
 from app.ai.safety import Verdict
 from app.ai.snapshots import SnapshotFailed, snapshot_before_change
-from app.ai.tools import TOOL_REGISTRY, ToolContext, ToolResult
+from app.ai.tools import TOOL_REGISTRY, ToolContext, ToolHandler, ToolResult
 from app.settings_service import get_setting_typed
 
 logger = logging.getLogger(__name__)
@@ -196,6 +197,43 @@ async def execute_approved(
         await db.flush()
         return ToolResult(refusal, ok=False, target_host_id=approval.target_host_id)
 
+    # The host is claimed in the per-host queue before the snapshot and
+    # released on every exit, as for a full-auto command (C-021).
+    held = None
+    if approval.target_host_id is not None:
+        held = await host_claim.claim_or_wait(
+            db,
+            session,
+            approval.target_host_id,
+            record.id if record is not None else None,
+        )
+        if held.busy is not None:
+            message = (
+                "The approved command was not run. "
+                + host_claim.busy_refusal(session, held.busy).removeprefix("Not run: ")
+                + " Ask for approval again once the host is free."
+            )
+            if record is not None:
+                record.status = "blocked"
+                record.result_summary = message[:1000]
+                record.finished_at = datetime.now(UTC)
+            await db.flush()
+            return ToolResult(message, ok=False, target_host_id=approval.target_host_id)
+    try:
+        return await _run_approved(db, session, approval, handler, arguments, record)
+    finally:
+        await host_claim.release(db, held)
+
+
+async def _run_approved(
+    db: AsyncSession,
+    session: AISession,
+    approval: AIApprovalRequest,
+    handler: ToolHandler,
+    arguments: dict,
+    record: AIToolCall | None,
+) -> ToolResult:
+    """Snapshot, run and record an approved call whose host is claimed."""
     snapshot_name: str | None = None
     if approval.target_host_id is not None:
         try:

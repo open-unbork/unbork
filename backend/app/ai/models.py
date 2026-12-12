@@ -619,3 +619,53 @@ class AIRollback(Base):
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None
     )
+
+
+class AIHostClaim(Base):
+    """A host held in the per-host queue while one AI command changes it (C-021).
+
+    Inserted before the command's snapshot, under the host's advisory lock,
+    when ``check_host_busy`` says the host is free; set ``released`` once
+    the command has ended, before the host's queue is handed on (the
+    BUG-117 order). ``check_host_busy`` reads a ``running`` row as the host
+    being busy, so a sync or action run requested meanwhile waits. One per
+    command, never per session: the model's thinking time between commands
+    does not hold the host. ``app.ai.host_claim`` owns the protocol; the
+    remediation sweep releases a row a killed worker left running.
+    """
+
+    __tablename__ = "ai_host_claims"
+    __table_args__ = (
+        Index(
+            "uq_ai_host_claims_host_running",
+            "host_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
+        # For the foreign keys' cascades: a session's tool calls deleted,
+        # or a host deleted, would otherwise scan the whole table.
+        Index(
+            "ix_ai_host_claims_tool_call_id",
+            "tool_call_id",
+            postgresql_where=text("tool_call_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    host_id: Mapped[int] = mapped_column(
+        ForeignKey("hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tool_call_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ai_tool_calls.id", ondelete="SET NULL"), nullable=True, default=None
+    )
+    #: ``running`` | ``released``
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )

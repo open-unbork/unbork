@@ -158,7 +158,33 @@ the action's manifest has changed since, the dialog says so and leaves out
 any parameter the action no longer takes. The button is disabled for a
 fleet run (run its schedule again from
 [Scheduled actions](#scheduled-actions)), for a run whose host or group
-was deleted, and for an action no pack supplies any more.
+was deleted, and for an action no pack supplies any more. The new run is
+linked to the old one: its head says "rerun of #N", the old run's head
+lists "rerun as #M", and the Runs list tags it.
+
+**Schedule…**, next to it, turns the run into a schedule with the same
+action, target and parameters: see
+[Create a schedule from a run](scheduled-actions.md#create-a-schedule-from-a-run).
+
+#### Rerun failed hosts
+
+A finished group run where some hosts failed also offers **Rerun failed
+hosts (N)**. It opens the same dialog, but the new run targets only the
+hosts whose result was *failed*; hosts that were cancelled or skipped are
+not included. The run's target reads, for example, "web (2 failed hosts
+of run #41)". A failed host that has left the group since is not rerun,
+and the run page says so if that happens between starting and running.
+
+Before the run is stored, unbork checks its parameters against the action
+as it is now. A parameter the action no longer takes, or a value it no
+longer accepts, refuses the rerun with the reason (the dialog leaves such
+parameters out and tells you which). The rerun is also refused when the
+action's key is contested and no winner is pinned, when the action is
+gone, when the run has not finished yet, when no failed host is left in
+the group, and for a group-dispatch action (`supports_host: false`),
+whose playbook coordinates the whole group: rerun the whole group
+instead. You need the right to run actions on every host being rerun.
+A rerun is always an ad-hoc run, even of a scheduled run.
 
 A multi-host run survives unbork restarting in the middle of it — which
 upgrading Docker on unbork's own host will do. Within about ten minutes
@@ -698,7 +724,8 @@ What it costs:
   Services with short timeouts may notice.
 - It needs as much free space as the VM has memory, on the VM's state
   storage (`vmstate_storage`, else the first disk's storage), on top of
-  the free-space floor. In a group run the memory of every member whose
+  the free-space floor. In a group run, whether the action runs once for
+  the group or once per member, the memory of every member whose
   state goes to the same storage is added up: members are let in, in host
   order, while the storage holds them all, and the rest get disk-only
   snapshots ("memory not included: storage local-lvm has 100.0 GB free,
@@ -1029,6 +1056,44 @@ Each verdict runs as a real AI session: it appears under **Assistant**
 with its full transcript, counts against your AI budget, and is linked
 from the action run. If AI is disabled or no provider is configured, the
 step is skipped and the action's own result stands.
+
+### Returning results with `set_stats`
+
+A playbook can hand structured data back to unbork with
+`ansible.builtin.set_stats`. unbork stores it on each host's row of the
+run, returns it from `GET /api/actions/runs/{id}` as
+`host_runs[].results` once the run has ended (null while it runs), and
+shows it in a collapsed **results** block on
+the run page above that host's log:
+
+```yaml
+- name: Report what was done
+  ansible.builtin.set_stats:
+    data:
+      packages_upgraded: "{{ upgraded | length }}"
+      reboot_required: "{{ reboot_needed }}"
+```
+
+- Leave `set_stats`' own `per_host` option off (the default). Data set
+  with `per_host: true` never reaches unbork.
+- A per-host action runs one playbook per host, so the data is that
+  host's. A failed host keeps whatever was set before it failed.
+- A **group-dispatch** action (`supports_host: false`) runs one playbook
+  for the whole group. Every member gets the run-level data; to give a
+  member data of its own, put it under a top-level `per_host` key, by
+  inventory hostname. With `{summary: ok, per_host: {node-1: {x: 1}}}`,
+  node-1 stores `{summary: ok, x: 1}` and the other members
+  `{summary: ok}`.
+- The data is any JSON object, at most 64 KiB per host as JSON. A bigger
+  one is replaced by `{"_truncated": true, "_bytes": N}`; the run is not
+  affected.
+- Only the main playbook's data is stored, not the verify playbook's.
+  Built-in actions store nothing.
+- Results are visible to everyone who can view the run, like its log. Do
+  not put secrets in them.
+
+An extension's run-end listener reads them from the run's
+`action_host_runs` rows.
 
 ### Post-run reconciliation: sync and register
 

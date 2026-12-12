@@ -75,6 +75,22 @@ async def _prune() -> dict:
     return {"deleted": deleted, "retention_days": days}
 
 
+@celery_app.task(name="app.tasks.notifications.scan_certificates")
+def scan_certificates() -> dict:
+    """Queue ``ca_cert_expiring`` for managed CA certificates near expiry (C-013)."""
+    return asyncio.run(with_task_engine(_scan_certificates()))
+
+
+async def _scan_certificates() -> dict:
+    from app.db import task_session
+    from app.notifications.service import scan_expiring_ca_certs
+
+    async with task_session() as db:
+        queued = await scan_expiring_ca_certs(db)
+        await db.commit()
+    return {"queued": queued}
+
+
 def _register_beat_schedules() -> None:
     from app.tasks.beat_registry import ensure_entry
 
@@ -82,6 +98,12 @@ def _register_beat_schedules() -> None:
         name="deliver-notifications",
         task="app.tasks.notifications.deliver",
         run_every_seconds=TICK_SECONDS,
+        app=celery_app,
+    )
+    ensure_entry(
+        name="scan-ca-cert-expiry",
+        task="app.tasks.notifications.scan_certificates",
+        run_every_seconds=3600,
         app=celery_app,
     )
     ensure_entry(

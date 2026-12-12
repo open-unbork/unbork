@@ -15,9 +15,9 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import select
 
+from app.ai import host_claim
 from app.ai.alert_autonomy import (
     MIN_WEBHOOK_TOKEN_CHARS,
-    busy_refusal,
     resolve,
 )
 from app.ai.loop import ALERT_TURNS_BEYOND_COMMANDS, AgentLoop, LoopCaps, build_system_prompt
@@ -591,49 +591,37 @@ async def _running_sync(db, host_id: int) -> int:
 
 
 class TestBusyGuard:
-    async def test_a_change_waits_for_no_sync(self, db) -> None:
-        host = await create_host(db)
-        job_id = await _running_sync(db, host.id)
-        refusal = await busy_refusal(
-            db, _session(), classification="mutating", arguments={"host_id": host.id}
-        )
-        assert refusal is not None
-        assert f"sync {job_id}" in refusal
+    """C-021: the refusal text, once a command's wait for its host ran out."""
 
-    async def test_a_free_host_is_not_refused(self, db) -> None:
-        host = await create_host(db)
-        assert (
-            await busy_refusal(
-                db, _session(), classification="mutating", arguments={"host_id": host.id}
-            )
-            is None
-        )
+    @staticmethod
+    def _blocker(job_id: int, host_id: int):
+        from app.tasks.host_lock import BlockerInfo
 
-    async def test_reads_are_never_refused(self, db) -> None:
-        host = await create_host(db)
-        await _running_sync(db, host.id)
-        assert (
-            await busy_refusal(
-                db, _session(), classification="read_only", arguments={"host_id": host.id}
-            )
-            is None
-        )
+        return BlockerInfo(kind="sync", id=job_id, host_id=host_id)
+
+    def test_an_unattended_fix_is_told_to_report_instead(self) -> None:
+        refusal = host_claim.busy_refusal(_session(), self._blocker(47, 1))
+        assert "sync 47" in refusal
+        assert "Report the change you would make instead" in refusal
 
     @pytest.mark.parametrize(
         "mode,autonomy", [("chat", "full_auto"), ("alert_investigation", "approval")]
     )
-    async def test_only_unattended_remediation_is_guarded(self, db, mode, autonomy) -> None:
+    def test_anyone_else_is_told_to_try_again(self, mode, autonomy) -> None:
+        refusal = host_claim.busy_refusal(_session(mode, autonomy), self._blocker(47, 1))
+        assert refusal.startswith("Not run: unbork's sync 47")
+        assert "try again" in refusal
+        assert "Report the change" not in refusal
+
+    async def test_reads_claim_nothing_and_are_never_refused(self, db) -> None:
+        from app.ai import host_claim
+
         host = await create_host(db)
         await _running_sync(db, host.id)
-        assert (
-            await busy_refusal(
-                db,
-                _session(mode, autonomy),
-                classification="mutating",
-                arguments={"host_id": host.id},
-            )
-            is None
+        held, refusal = await host_claim.claim_for_call(
+            db, _session(), classification="read_only", arguments={"host_id": host.id}
         )
+        assert held is None and refusal is None
 
     async def test_the_loop_blocks_the_command_before_it_runs(self, db, ai_provider) -> None:
         """End to end through AgentLoop: the command is recorded as blocked
@@ -668,7 +656,10 @@ class TestBusyGuard:
                 ScriptedTurn(text="A sync was running, so I changed nothing."),
             ]
         )
-        with patch("app.ai.loop.snapshot_if_mutating") as snapshot:
+        with (
+            patch("app.ai.host_claim.COMMAND_WAIT_SECONDS", 0),
+            patch("app.ai.loop.snapshot_if_mutating") as snapshot,
+        ):
             outcome = await AgentLoop(db, session, ai_provider, LoopCaps(), provider=fake).run()
 
         snapshot.assert_not_called()

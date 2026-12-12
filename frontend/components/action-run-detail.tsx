@@ -5,12 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { API_BASE, apiFetch } from "@/lib/api"
 import { toast } from "sonner"
-import { Banner, PageHead, Pager, RunStatus, Table, Window, lastPage, pageSlice } from "@/components/ld"
+import { Banner, CodeBlock, Facts, PageHead, Pager, RunStatus, Table, Window, lastPage, pageSlice } from "@/components/ld"
 import { useLocalPref } from "@/lib/local-pref"
 import type { ActionHostRun, ActionRun } from "@/lib/types"
 import { AnsibleLog, findMatches } from "@/components/ansible-log"
 import { InvestigateRunButton } from "@/components/investigate-run-button"
 import { RerunActionButton } from "@/components/rerun-action-button"
+import { ScheduleRunButton } from "@/components/schedule-run-button"
 import { HostRollbackState } from "@/components/rollback"
 import { FAILURE_KINDS, parseAnsibleLog } from "@/lib/ansible-log"
 
@@ -267,6 +268,23 @@ export function ActionRunDetail({ runId }: { runId: number }) {
               </>
             )}
             {targetDeleted && <> · {run.target_label} (deleted)</>}
+            {run.rerun_of_id && (
+              <>
+                {" "}· rerun of{" "}
+                <Link href={`/actions/runs/${run.rerun_of_id}`} className="mono underline hover:text-text-2" data-testid="run-rerun-of">#{run.rerun_of_id}</Link>
+              </>
+            )}
+            {(run.reruns?.length ?? 0) > 0 && (
+              <>
+                {" "}· rerun as{" "}
+                {run.reruns!.map((id, i) => (
+                  <span key={id}>
+                    {i > 0 && ", "}
+                    <Link href={`/actions/runs/${id}`} className="mono underline hover:text-text-2" data-testid="run-rerun">#{id}</Link>
+                  </span>
+                ))}
+              </>
+            )}
             {(run.investigations?.length ?? 0) > 0 && (
               <>
                 {" "}· investigated in{" "}
@@ -281,7 +299,10 @@ export function ActionRunDetail({ runId }: { runId: number }) {
           </>
         )}
         actions={run && (isTerminal ? (
-          <RerunActionButton run={run} />
+          <>
+            <RerunActionButton run={run} />
+            <ScheduleRunButton run={run} />
+          </>
         ) : (
           <button type="button" className="btn btn-sm btn-danger" disabled={cancelling} onClick={handleCancel}>
             {cancelling ? "Cancelling…" : "Cancel run"}
@@ -332,6 +353,11 @@ export function ActionRunDetail({ runId }: { runId: number }) {
             />
           </div>
         )}
+
+        {(() => {
+          const shown = selectedHost ?? (!isMultiHost ? run?.host_runs[0] ?? null : null)
+          return shown?.results ? <RunResults key={shown.id} results={shown.results} /> : null
+        })()}
 
         <Window
           key={runId}
@@ -417,5 +443,31 @@ export function ActionRunDetail({ runId }: { runId: number }) {
         </Window>
       </div>
     </>
+  )
+}
+
+/** What a host's playbook handed back with `set_stats` (S-013): scalars as
+ *  a two-column table, anything nested as formatted JSON. Collapsed until
+ *  opened. */
+function isScalar(v: unknown): boolean {
+  return v === null || ["string", "number", "boolean"].includes(typeof v)
+}
+
+function RunResults({ results }: { results: Record<string, unknown> }) {
+  const entries = Object.entries(results)
+  const scalar = entries.filter(([, v]) => isScalar(v))
+  const nested = entries.filter(([, v]) => !isScalar(v))
+  return (
+    <details className="shrink-0 rounded-r border border-line bg-surface-2 p-[9px] text-[11.5px]" data-testid="run-results">
+      <summary className="cursor-pointer tt">results · {entries.length} {entries.length === 1 ? "value" : "values"}</summary>
+      {scalar.length > 0 && (
+        <Facts className="mt-2" items={scalar.map(([k, v]) => ({ k, v: v === null ? "null" : String(v), mono: true }))} />
+      )}
+      {nested.length > 0 && (
+        <CodeBlock className="mt-2" maxH={240}>
+          {JSON.stringify(Object.fromEntries(nested), null, 2)}
+        </CodeBlock>
+      )}
+    </details>
   )
 }

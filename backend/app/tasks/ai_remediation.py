@@ -5,7 +5,8 @@ Three entry points:
 * ``check_due_remediations`` — every minute. Finds full-auto alert
   sessions whose check has fallen due, claims each and hands it on, marks
   the ones too late to make as ``unchecked``, and closes whatever a
-  killed worker left running.
+  killed worker left running: rollbacks, and the host claims of AI
+  commands (:mod:`app.ai.host_claim`).
 * ``check_remediation`` — one alert's check, and the rollback when the fix
   made the host worse. On the long-running queue: the SSH probe alone can
   take a minute, and a rollback waits for the machine to come back.
@@ -31,7 +32,7 @@ SWEEP_INTERVAL_SECONDS = 60
 
 
 async def _sweep() -> dict:
-    from app.ai import remediation
+    from app.ai import host_claim, remediation
     from app.ai.models import AISession, AlertEvent
     from app.db import task_session
     from app.notifications.service import notify_remediation_checked
@@ -40,6 +41,7 @@ async def _sweep() -> dict:
     async with task_session() as db:
         now = datetime.now(UTC)
         abandoned, freed_hosts = await remediation.release_abandoned(db, now)
+        claim_hosts = await host_claim.release_abandoned(db, now)
         due, overdue = await remediation.find_due(db, now)
         claimed = [event_id for event_id in due if await remediation.claim(db, event_id, now)]
         late = [
@@ -72,23 +74,27 @@ async def _sweep() -> dict:
     # nor a queued sync before the abandoned rollback's row is closed.
     for host_id in freed_hosts:
         await release_host_queue(host_id, after="an abandoned rollback")
+    for host_id in claim_hosts:
+        await release_host_queue(host_id, after="an abandoned AI command")
     for event_id in claimed:
         celery_app.send_task(
             "app.tasks.ai_remediation.check_remediation", kwargs={"alert_event_id": event_id}
         )
-    if claimed or late or abandoned or freed_hosts:
+    if claimed or late or abandoned or freed_hosts or claim_hosts:
         logger.info(
             "ai_remediation: %d check(s) dispatched, %d too late, %d abandoned, "
-            "%d rollback(s) abandoned",
+            "%d rollback(s) abandoned, %d command claim(s) abandoned",
             len(claimed),
             len(late),
             len(abandoned),
             len(freed_hosts),
+            len(claim_hosts),
         )
     return {
         "dispatched": len(claimed),
         "unchecked": len(late) + len(abandoned),
         "rollbacks_abandoned": len(freed_hosts),
+        "claims_abandoned": len(claim_hosts),
     }
 
 

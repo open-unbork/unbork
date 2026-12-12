@@ -249,6 +249,8 @@ async def check_host(
                 )
             )
         ).scalar_one_or_none()
+        before = hms.sync_status if hms is not None else None
+        hostname = host.hostname
         ran = await check_one(host, hms, db)
     except Exception:
         # Each module records its own expected failures on the status row;
@@ -269,8 +271,39 @@ async def check_host(
         )
         return "deferred"
 
+    await _notify_if_drifted(db, host_id, hostname, module_type, before)
     await db.commit()
     return "checked" if ran else "skipped"
+
+
+async def _notify_if_drifted(
+    db: AsyncSession, host_id: int, hostname: str, module_type: str, before: str | None
+) -> None:
+    """Queue ``drift_detected`` when this check moved the module to
+    ``out_of_sync`` (C-013). Only the transition notifies: a host that stays
+    drifted does not mail every sweep. Runs in the verdict's transaction, so
+    a discarded verdict sends nothing. Never raises."""
+    try:
+        from sqlalchemy import select  # noqa: PLC0415
+
+        from app.models.host_module_status import HostModuleStatus  # noqa: PLC0415
+        from app.notifications.service import notify_drift_detected  # noqa: PLC0415
+
+        if before == "out_of_sync":
+            return
+        # Re-read: a module may have created the row in check_one.
+        now = (
+            await db.execute(
+                select(HostModuleStatus.sync_status).where(
+                    HostModuleStatus.host_id == host_id,
+                    HostModuleStatus.module_type == module_type,
+                )
+            )
+        ).scalar_one_or_none()
+        if now == "out_of_sync":
+            await notify_drift_detected(db, host_id, hostname, module_type)
+    except Exception:
+        logger.exception("drift sweep (%s): drift notification for host %d", module_type, host_id)
 
 
 async def _candidates(db: AsyncSession, module_type: str, host_gated: bool) -> list[int]:

@@ -100,4 +100,24 @@ test.describe("Run log", () => {
     await page.reload()
     await expect(page.getByTestId("run-log")).toHaveCSS("white-space", "pre")
   })
+
+  test("shows what the playbook handed back with set_stats (S-013)", async ({ page }) => {
+    await page.goto(
+      await mockRun(page, {
+        log: "ok",
+        hostRun: { results: { packages_upgraded: 3, reboot_required: false, held: ["nginx"] } },
+      }),
+    )
+    const results = page.getByTestId("run-results")
+    await expect(results).toContainText("results · 3 values")
+    await results.locator("summary").click()
+    await expect(results).toContainText("packages_upgraded")
+    await expect(results).toContainText("false")
+    await expect(results.locator("pre")).toContainText('"nginx"')
+  })
+
+  test("no results block when the playbook set nothing", async ({ page }) => {
+    await page.goto(await mockRun(page, { log: "ok" }))
+    await expect(page.getByTestId("run-results")).toHaveCount(0)
+  })
 })

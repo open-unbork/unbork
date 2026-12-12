@@ -209,6 +209,8 @@ class _RunCtx:
     #: snapshot instead of reverting (``rollback_policy.decide``).
     rollback_note: str | None = None
     unquiesce_owed: bool = False
+    #: The main playbook's ``set_stats`` data (S-013), written by phase G.
+    results: dict | None = None
 
 
 @dataclass
@@ -335,6 +337,8 @@ class _PlaybookResult:
     success: bool
     exit_code: int
     status: str
+    #: What the playbook set with ``set_stats`` (S-013), bounded; None for nothing.
+    results: dict | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -797,7 +801,12 @@ async def _snapshot_precheck_ok(ctx: _RunCtx, spec: _RunSpec, env: _Envelope) ->
     if env.resolve_error is not None:
         result = precheck.PrecheckResult(ok=False, reasons=(env.resolve_error,))
     elif env.can_snapshot:
-        result = await precheck.check_vm(*env.provider_and_vm(spec.host_id))
+        provider, vm = env.provider_and_vm(spec.host_id)
+        # The orchestrator may have checked the run's hosts together
+        # (C-071), with memory allotted across them: that answer stands.
+        result = precheck.load_run(
+            ctx.r, ctx.action_run_id, spec.host_id, provider, vm
+        ) or await precheck.check_vm(provider, vm)
     else:
         result = await precheck.check_vm(None, None)
     if result.ok:
@@ -1037,12 +1046,17 @@ def _phase_b_playbook(
     output: str = runner.stdout.read() if hasattr(runner.stdout, "read") else str(runner.stdout)
     output = cap_output(output, MAX_OUTPUT_BYTES)
 
+    from app.ansible_runtime.run_stats import bounded_results, run_stats
+
     result = _PlaybookResult(
         output=output,
         success=runner.status == "successful",
         exit_code=runner.rc,
         status=runner.status,
+        results=bounded_results(run_stats(getattr(runner, "events", None))),
     )
+    # Phase G writes it; a failed host keeps what was set before the failure.
+    ctx.results = result.results
     _log_step(ctx, f"[playbook] exit={result.exit_code} status={result.status}")
     ctx.step_log.append("=== Ansible output ===")
     ctx.step_log.append(result.output)
@@ -1592,6 +1606,7 @@ async def _phase_g_persist(
             hr.error_message = error_msg
         hr.rollback_state = ctx.rollback_state
         hr.unquiesce_owed = ctx.unquiesce_owed
+        hr.results = ctx.results
         final_status = hr.status
         await db.commit()
 
@@ -2044,3 +2059,68 @@ async def _run_action_host_async(action_run_id: int, host_run_id: int) -> None:
         await _unquiesce_after_abort(ctx)
         await _release_host(ctx)
         _remove_workspaces(ctx)
+
+
+# ---------------------------------------------------------------------------
+# For app.tasks.action_rollback (C-072)
+# ---------------------------------------------------------------------------
+# A confirmed or declined rollback runs pieces of this envelope on its own,
+# long after the run. These names are the pieces it may use; everything
+# else in this module stays private. Each delegates at call time, so a test
+# that replaces the private helper replaces it here too.
+
+RunCtx = _RunCtx
+Envelope = _Envelope
+RunSpec = _RunSpec
+
+
+def log_step(ctx: _RunCtx, msg: str) -> None:
+    _log_step(ctx, msg)
+
+
+def publish(ctx: _RunCtx, payload: dict) -> None:
+    _publish(ctx, payload)
+
+
+def write_ssh_key(ssh_key_path: str, private_key_text: str) -> None:
+    _write_ssh_key(ssh_key_path, private_key_text)
+
+
+def remove_workspaces(ctx: _RunCtx) -> None:
+    _remove_workspaces(ctx)
+
+
+def spec_from(
+    run: Any,
+    host: Any,
+    ssh_key: Any,
+    action: Any | None,
+    master_key: bytes,
+    private_key_text: str,
+) -> _RunSpec:
+    return _spec_from(run, host, ssh_key, action, master_key, private_key_text)
+
+
+async def build_inventory(
+    ctx: _RunCtx, spec: _RunSpec, ssh_key_path: str
+) -> tuple[str, dict | None, bool]:
+    return await _build_inventory(ctx, spec, ssh_key_path)
+
+
+async def rollback(
+    ctx: _RunCtx,
+    spec: _RunSpec,
+    env: _Envelope,
+    *,
+    trigger: Literal["automatic", "confirmed"] = "automatic",
+    user_id: int | None = None,
+) -> bool:
+    return await _rollback(ctx, spec, env, trigger=trigger, user_id=user_id)
+
+
+async def delete_run_snapshot(ctx: _RunCtx, spec: _RunSpec, env: _Envelope, *, note: str) -> None:
+    await _delete_snapshot(ctx, spec, env, note=note)
+
+
+async def unquiesce_if_needed(ctx: _RunCtx, *, outcome: str) -> tuple[bool, str | None]:
+    return await _unquiesce_if_needed(ctx, outcome=outcome)

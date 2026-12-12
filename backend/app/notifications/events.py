@@ -60,6 +60,22 @@ EVENT_TYPES: tuple[EventType, ...] = (
         "or one an alert started.",
     ),
     EventType(
+        "sync_failed",
+        "Sync failed",
+        "A sync to a host finished with one or more modules in error.",
+    ),
+    EventType(
+        "drift_detected",
+        "Drift detected",
+        "A periodic drift check found a host out of sync with its desired state. "
+        "Sent once per host and module per day.",
+    ),
+    EventType(
+        "ca_cert_expiring",
+        "Certificate expiry",
+        "A managed CA certificate expires in 30, 7 or 1 days, or has expired.",
+    ),
+    EventType(
         "alert_remediation",
         "Automatic fixes",
         "A full-auto alert investigation changed a host — what ran, and the snapshot taken — "

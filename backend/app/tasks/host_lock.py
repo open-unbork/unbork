@@ -12,8 +12,9 @@ to cover actions):
 
 1. The Celery task starts. It opens a short transaction, takes a
    transaction-level Postgres advisory lock keyed on host_id, and
-   checks `check_host_busy(...)` — which walks SyncJob AND ActionRun /
-   ActionHostRun looking for rows in `running` state for this host.
+   checks `check_host_busy(...)` — which walks SyncJob, ActionRun /
+   ActionHostRun and the assistant's rollbacks and command claims,
+   looking for rows in `running` state for this host.
 2. If busy: the caller marks its own row as `pending`, commits (which
    releases the advisory lock), and returns. The Celery task is done.
 3. If free: the caller marks its own row as `running`, commits, and
@@ -41,7 +42,10 @@ A rollback by the assistant (``AIRollback``, see `app.ai.remediation`)
 takes part as well, without a ``pending`` state of its own: it claims
 the host under the lock or is refused, its ``running`` row is what
 `check_host_busy` sees while Proxmox restores the machine, and it
-releases the host's queue when it ends.
+releases the host's queue when it ends. An assistant command that
+changes a host does the same, per command (``AIHostClaim``, see
+`app.ai.host_claim`): it claims the host or waits and is refused, and
+closes its claim before releasing the queue.
 
 Self-exclusion in the busy check is NOT needed for sync and group-action
 callers — their own rows are still in `queued`/`pending` state at the
@@ -78,7 +82,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-BlockerKind = Literal["sync", "action_host", "action_group", "ai_rollback", "action_rollback"]
+BlockerKind = Literal[
+    "sync", "action_host", "action_group", "ai_rollback", "action_rollback", "ai_command"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,12 +107,16 @@ class BlockerInfo:
       run is restoring the VM (``ActionHostRun.rollback_state ==
       'rolling_back'``, :mod:`app.tasks.action_rollback`); ``id`` is the
       host run.
+    * ``ai_command``   — an AI command that changes the host is running
+      (a ``running`` ``AIHostClaim``, :mod:`app.ai.host_claim`); ``id`` is
+      the AI session.
 
-    ``id`` is the primary key of the blocking row (``SyncJob.id``,
-    ``ActionRun.id`` or ``AIRollback.id``). ``host_id`` is the host being blocked (matters
-    for group dispatch — names the specific busy member, not the run's
-    nominal target). ``action_key`` is the action key for the two
-    ``action_*`` kinds; ``None`` for ``sync``.
+    ``id`` is as each kind above says: the blocking row's primary key,
+    except for ``ai_command``, where it is the AI session. ``host_id`` is
+    the host being blocked (matters for group dispatch — names the
+    specific busy member, not the run's nominal target). ``action_key``
+    is the action key for the two ``action_*`` kinds; ``None`` for
+    ``sync``.
     """
 
     kind: BlockerKind
@@ -314,6 +324,21 @@ async def check_host_busy(
     if rollback_hit is not None:
         return BlockerInfo(kind="ai_rollback", id=rollback_hit, host_id=host_id)
 
+    # 0a. An AI command changing this host (C-021). Assistant-only, like
+    # source 0: only its sweep reaps a claim a killed worker left running.
+    if assistant_enabled():
+        from app.ai.models import AIHostClaim
+
+        claim_hit = (
+            await db.execute(
+                select(AIHostClaim.session_id)
+                .where(AIHostClaim.host_id == host_id, AIHostClaim.status == "running")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if claim_hit is not None:
+            return BlockerInfo(kind="ai_command", id=claim_hit, host_id=host_id)
+
     # 0b. A confirmed rollback of an action run's snapshot (C-004).
     confirmed_hit = (
         await db.execute(
@@ -422,7 +447,7 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
     ("Waiting for sync 7 on host node-1").
 
     Equivalent to scanning each host via `check_host_busy` but
-    expressed as five queries instead of ``5N``.
+    expressed as one query per source instead of one per source and host.
 
     Args:
         db: An open async session inside a transaction holding locks
@@ -461,6 +486,24 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
         blockers.setdefault(
             row.host_id, BlockerInfo(kind="ai_rollback", id=row.id, host_id=row.host_id)
         )
+
+    from app.features import assistant_enabled
+
+    if assistant_enabled():
+        from app.ai.models import AIHostClaim
+
+        claim_rows = (
+            await db.execute(
+                select(AIHostClaim.session_id, AIHostClaim.host_id).where(
+                    AIHostClaim.host_id.in_(ordered), AIHostClaim.status == "running"
+                )
+            )
+        ).all()
+        for row in claim_rows:
+            blockers.setdefault(
+                row.host_id,
+                BlockerInfo(kind="ai_command", id=row.session_id, host_id=row.host_id),
+            )
 
     confirmed_rows = (
         await db.execute(
@@ -651,7 +694,10 @@ async def format_pending_reason(db: AsyncSession, blocker: BlockerInfo) -> str:
     ).scalar_one_or_none()
     host_display = hostname or f"host:{blocker.host_id}"
     suffix = f" ({blocker.action_key})" if blocker.action_key else ""
-    reason = f"Waiting for {blocker.kind} {blocker.id} on host {host_display}{suffix}"
+    if blocker.kind == "ai_command":
+        reason = f"Waiting for AI session {blocker.id}'s command on host {host_display}"
+    else:
+        reason = f"Waiting for {blocker.kind} {blocker.id} on host {host_display}{suffix}"
     if len(reason) > 255:
         reason = reason[:252] + "..."
     return reason

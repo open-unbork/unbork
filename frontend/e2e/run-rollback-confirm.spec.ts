@@ -82,7 +82,7 @@ test.describe("Rollback awaiting confirmation", () => {
     await dialog.getByRole("button", { name: "Roll back" }).click()
 
     await expect.poll(() => posted).toEqual(["POST"])
-    await expect(page.getByTestId("rollback-done-930200")).toContainText("20m32s of writes discarded")
+    await expect(page.getByTestId("rollback-done-930200")).toContainText("20m of writes discarded")
   })
 
   test("someone who may not run actions sees no buttons", async ({ page }) => {

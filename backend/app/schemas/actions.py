@@ -87,6 +87,21 @@ class RunCreateBody(BaseModel):
     metrics_destinations: dict[Literal["mimir", "loki"], int] | None = None
 
 
+class RunRerunBody(BaseModel):
+    """``POST /api/actions/runs/{id}/rerun`` (C-017). Fields left out (or
+    null) are taken from the run being retried: its parameters,
+    parallelism, dry-run flag and metrics destinations."""
+
+    #: Only the hosts that failed in the original (a group run only; a
+    #: host-targeted run is the same either way). False reruns the whole
+    #: target, still linked to the original.
+    failed_only: bool = True
+    parameters: dict[str, Any] | None = None
+    parallelism: int | None = None
+    dry_run: bool | None = None
+    metrics_destinations: dict[Literal["mimir", "loki"], int] | None = None
+
+
 class ActionHostRunOut(BaseModel):
     id: int
     action_run_id: int
@@ -104,6 +119,9 @@ class ActionHostRunOut(BaseModel):
     exit_code: int | None
     error_message: str | None
     snapshot_name: str | None = None
+    #: What the playbook set with ``set_stats`` (S-013); None when nothing.
+    #: Run detail endpoint only (the list returns no host rows).
+    results: dict | None = None
     #: Populated when ``status='pending'`` — human-readable string naming
     #: the in-flight op holding the host. NULL otherwise.
     pending_reason: str | None = None
@@ -210,6 +228,15 @@ class ActionRunOut(BaseModel):
     #: is filled in by the run detail endpoint.
     alert_event_id: int | None = None
     alertname: str | None = None
+    #: The run this one retries (C-017); NULL for a first run, or once the
+    #: original was deleted.
+    rerun_of_id: int | None = None
+    #: The hosts a rerun of failed hosts was limited to; NULL for the
+    #: whole target.
+    target_host_ids: list[int] | None = None
+    #: Runs that retry this one, oldest first. Filled in by the run detail
+    #: endpoint only.
+    reruns: list[int] = []
     parameters: dict
     parallelism: int
     #: Universal destructive-flow toggles, mirrored from the schedule

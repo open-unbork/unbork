@@ -101,6 +101,10 @@ All take `{"drift_check_enabled": true|false}`.
 Note the firewall row: its path ends `/settings`, not `/drift-settings`, and
 it writes the host record rather than a module row.
 
+A periodic check that finds a module newly out of sync can also send an
+email: subscribe to **Drift detected** on the
+[Notifications](notifications.md) page.
+
 ## What a check does not do
 
 - It does not change the host. A drift verdict is a status, not a repair.
