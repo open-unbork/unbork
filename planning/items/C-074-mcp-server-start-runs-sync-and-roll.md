@@ -29,7 +29,7 @@ Out of scope:
 - New ways to change a host. Every tool maps onto an existing route; there is no shell, no file edit, no config edit (rules, packages, users and the other modules stay UI and REST only for now).
 - Rolling back a run that succeeded, or an assistant session's rollback. Only the kept-rollback decision that already exists in the API.
 - Waiting inside a tool call for a run to finish. The tool returns the run id; the agent polls `get_run` (C-073). This keeps tool calls short and matches D-13 for the assistant's `propose_action`.
-- An approval step inside unbork for agent writes. The token's permissions, the protected-host flag and the run gate are the controls; a "needs a person's approval" flow can follow if Dennis wants one (see Assumptions).
+- An approval step inside unbork for agent writes (D-60: an agent's run does not wait for a person). The token's permissions, the protected-host flag and the run gate are the controls.
 
 ## Context
 - The routes the tools call (in process, with the caller's token, as in C-073): `POST /api/actions/runs` (`create_run`, `backend/app/api/actions.py`), which already applies `require_on`, `_refuse_protected_target`, `_runnable_action` (unresolved keys answer 409), `_refuse_duplicate_run` and the snapshot readiness rules; `POST /api/sync/hosts/{host_id}/sync`, `/groups/{group_id}/sync` and the plan routes (`backend/app/api/sync.py`); `POST /api/actions/runs/{id}/cancel`; `POST` and `DELETE /api/actions/runs/{id}/host-runs/{host_run_id}/rollback` (confirm and decline, which ask the run gate with kind `rollback`, `app/api/rollback_gate.py`).
@@ -75,7 +75,7 @@ Out of scope:
 
 ## Assumptions
 - Assumption (not yet confirmed): writes need their own setting, off by default, on top of `[mcp] enabled`.
-- Assumption (not yet confirmed): no in-unbork approval step for agent writes; the agent's client (for example Claude Code's own permission prompt) and the token's permissions are the human check. Question for Dennis at the stage review: should a destructive run started through MCP wait for a person in unbork, like the assistant's approval cards?
+- Decided (D-60, Dennis 2026-12-12): no in-unbork approval step for agent writes, destructive runs included. The agent's client (for example Claude Code's own permission prompt), the token's permissions, protected hosts and the run gate are the controls.
 - Assumption (not yet confirmed): `start_action_run` defaults to a dry run.
 
 ## Definition of done
