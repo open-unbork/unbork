@@ -654,7 +654,8 @@ async def _finalise_run(
     )
     if job.status == "failed":
         # C-013. Before the commit, in the same transaction; every failure
-        # path (the run, the BUG-39 compensation, the sweeper) comes here,
+        # of a sync that ran (the run, the BUG-39 compensation, the sweeper)
+        # comes here (a refusal before the start does not, by design),
         # and the dedupe key makes a second call for the job harmless.
         from app.notifications.service import notify_sync_failed  # noqa: PLC0415
 

@@ -306,7 +306,7 @@ async def test_a_certificate_crossing_seven_days_notifies_once(db, smtp_on):
     rows = await _queued(db, "ca_cert_expiring")
     assert len(rows) == 1
     assert rows[0].subject.endswith("Home CA expires in 7 days")
-    assert rows[0].dedupe_key == f"ca_cert:{rule.id}:7"
+    assert rows[0].dedupe_key == f"ca_cert:{rule.id}:{rule.not_after:%Y%m%d}:7"
     assert group.name in rows[0].body
     assert rows[0].link_path == f"/groups/{group.id}?tab=config&module=ca-certs"
 
@@ -348,3 +348,15 @@ async def test_the_scan_finishes_when_queueing_fails(db, smtp_on):
     await _cert(db, NOW + timedelta(days=6, hours=23))
     with patch("app.notifications.service.pg_insert", side_effect=RuntimeError("boom")):
         assert await scan_expiring_ca_certs(db, now=NOW) == 0
+
+
+async def test_a_certificate_replaced_in_place_is_told_again(db, smtp_on):
+    await _subscriber(db)
+    rule, _group = await _cert(db, NOW + timedelta(days=6, hours=23))
+    assert await scan_expiring_ca_certs(db, now=NOW) == 1
+
+    later = NOW + timedelta(days=200)
+    rule.not_after = later + timedelta(days=6, hours=23)  # the new certificate
+    await db.flush()
+    assert await scan_expiring_ca_certs(db, now=later) == 1
+    assert len(await _queued(db, "ca_cert_expiring")) == 2

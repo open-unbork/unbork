@@ -708,8 +708,10 @@ async def notify_sync_failed(
 ) -> int:
     """One message when a sync job ends ``failed``. Never raises.
 
-    Called from ``_finalise_run``, which every failure path goes through,
-    before its commit; ``sync_failed:<job id>`` dedupes a second call."""
+    Called from ``_finalise_run``, which every failure of a sync that ran
+    goes through, before its commit; ``sync_failed:<job id>`` dedupes a
+    second call. A sync refused before it started (a protected host, a run
+    gate) is not notified: nothing ran."""
     try:
         hostname = await _hostname(db, job.host_id) or f"host {job.host_id}"
         failed = sorted(
@@ -833,6 +835,8 @@ async def scan_expiring_ca_certs(db: AsyncSession, now: datetime | None = None) 
                 subject=subject,
                 body="\n".join(lines),
                 link_path=link,
-                dedupe_key=f"ca_cert:{rule.id}:{days}",
+                # The expiry date is in the key: a certificate replaced in place
+                # reaches the same threshold again and is told again.
+                dedupe_key=f"ca_cert:{rule.id}:{rule.not_after:%Y%m%d}:{days}",
             )
     return sent
