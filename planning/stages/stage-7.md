@@ -1,6 +1,6 @@
 # Stage 7: Integrations
 
-Goal: unbork fits into the tools an organisation already runs: scripts authenticate with tokens, secrets can live outside the database, and alerts arrive from more than Grafana.
+Goal: unbork fits into the tools an organisation already runs: scripts authenticate with tokens, secrets can live outside the database, and alerts arrive from more than Grafana. Alongside, the side rails get tighter defaults and can be resized.
 
 ## Entry criteria
 
@@ -16,7 +16,9 @@ Goal: unbork fits into the tools an organisation already runs: scripts authentic
 | 4 | [S-005](../items/S-005-alert-source-seam-with-grafana-as-the.md) | Alert source seam, with Grafana as the first source | B | M | C-022 |
 | 5 | [C-046](../items/C-046-zabbix-alert-intake.md) | Zabbix alert intake | B | M | S-005 |
 | 6 | [S-018](../items/S-018-extension-hook-register-an-external-sign-in.md) | Extension hook: register an external sign-in callback path | B | S | none |
-| 7 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 7 | | | all of the above |
+| 7 | [C-075](../items/C-075-review-the-spacing-of-every-side-rail.md) | Review the spacing of every side rail, starting with the Operations pane | B | S | none |
+| 8 | [C-076](../items/C-076-let-users-resize-and-collapse-side-rails.md) | Let users resize and collapse side rails, remembered per user | B | M | C-075 |
+| 9 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 7 | | | all of the above |
 
 Enterprise items in this stage, in the Enterprise repository (listed for transparency, with no dates or commitments): E-005 SAML sign-in; E-006 Secrets from HashiCorp Vault; E-007 Zabbix write-back: acknowledge problems with the run result, sync maintenance periods.
 
@@ -36,6 +38,8 @@ Behaviours to verify:
 - [ ] A ciphertext copied to another row no longer decrypts; existing rows are migrated; SEC-50 is deleted from `BUGS.md`.
 - [ ] A second alert source can be registered without touching dedupe or severity policy.
 - [ ] A Zabbix webhook creates an alert event and, under the severity policy, an investigation.
+- [ ] The Operations pane and every other side column use C-075's widths, with no truncated label in today's navigation, in either theme.
+- [ ] A resized or collapsed rail is the same after a reload for the same user, and a different user in that browser sees the defaults; Reset layout restores them.
 - [ ] An extension can register a sign-in callback path that accepts a cross-site POST larger than the login limiter's cap, and no other path gains that exemption.
 
 ## Where to test
