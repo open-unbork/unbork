@@ -501,3 +501,6 @@ scores, a stage and specs in Phases 4 and 5.
   maybe let users adjust them. Logged as D-61 and scheduled in stage 7:
   C-075 settles the widths, C-076 adds resize, collapse and a stored
   layout per user.
+- **C-077 faster Runs and Overview summary (Dennis, 2026-12-13).** Both
+  load slowly; investigate, and page Runs (50 by default). Logged under
+  D-61 and scheduled in stage 7.
