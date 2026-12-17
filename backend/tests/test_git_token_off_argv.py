@@ -49,6 +49,7 @@ class TestTheTokenIsNotOnArgv:
         from app.models.git_repository import GitAuthType, GitRepository
 
         repo = GitRepository(
+            id=1,  # a stored secret is bound to its row (C-060)
             name="r",
             url="https://example.com/team/r.git",
             branch="main",
@@ -80,6 +81,7 @@ class TestTheTokenIsNotOnArgv:
         from app.models.git_repository import GitAuthType, GitRepository
 
         repo = GitRepository(
+            id=1,  # a stored secret is bound to its row (C-060)
             name="r",
             url="https://example.com/r.git",
             branch="main",

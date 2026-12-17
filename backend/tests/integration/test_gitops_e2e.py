@@ -523,7 +523,7 @@ def _sign_github(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-def _make_file_url_repo(db, name: str, bare_dir: Path, secret: str) -> GitRepository:
+async def _make_file_url_repo(db, name: str, bare_dir: Path, secret: str) -> GitRepository:
     """Persist a GitRepository row that points at a local bare repo.
 
     `GitAuthType` doesn't have a ``none`` member yet — its enum only
@@ -542,9 +542,11 @@ def _make_file_url_repo(db, name: str, bare_dir: Path, secret: str) -> GitReposi
         branch="main",
         auth_type=GitAuthType.ssh_key,
     )
-    # SEC-28: the column is ciphertext now.
-    set_webhook_secret(repo, secret)
     db.add(repo)
+    # SEC-28: the column is ciphertext now; C-060 binds it to the row's
+    # id, so the row is flushed first.
+    await db.flush()
+    set_webhook_secret(repo, secret)
     return repo
 
 
@@ -633,7 +635,9 @@ class TestWebhookReceiver:
             )
 
             secret = "e2e-test-webhook-secret"  # noqa: S105 — test fixture
-            repo = _make_file_url_repo(db, f"e2e-webhook-{uuid.uuid4().hex[:6]}", bare_dir, secret)
+            repo = await _make_file_url_repo(
+                db, f"e2e-webhook-{uuid.uuid4().hex[:6]}", bare_dir, secret
+            )
             await db.flush()
 
             group = await create_group(
@@ -736,7 +740,7 @@ class TestWebhookReceiver:
                 "init",
             )
 
-            _make_file_url_repo(
+            await _make_file_url_repo(
                 db,
                 f"e2e-bad-sig-{uuid.uuid4().hex[:6]}",
                 bare_dir,
@@ -783,7 +787,7 @@ class TestWebhookReceiver:
             )
 
             secret = "branch-test"  # noqa: S105
-            _make_file_url_repo(db, f"e2e-branch-{uuid.uuid4().hex[:6]}", bare_dir, secret)
+            await _make_file_url_repo(db, f"e2e-branch-{uuid.uuid4().hex[:6]}", bare_dir, secret)
             await db.flush()
             await db.commit()
 
@@ -833,7 +837,7 @@ class TestAWebhookImportsTheBranchTip:
             )
             assert old_sha != tip_sha
 
-            repo = _make_file_url_repo(db, f"e2e-tip-{uuid.uuid4().hex[:6]}", bare_dir, "s")
+            repo = await _make_file_url_repo(db, f"e2e-tip-{uuid.uuid4().hex[:6]}", bare_dir, "s")
             await db.flush()
             group = await create_group(
                 db,

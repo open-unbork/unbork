@@ -30,9 +30,9 @@ async def _repo(db, branch: str, secret: str) -> GitRepository:
         branch=branch,
         auth_type=GitAuthType.https_token,
     )
-    set_webhook_secret(repo, secret)
     db.add(repo)
     await db.flush()
+    set_webhook_secret(repo, secret)  # bound to the row's id (C-060)
     group = await create_group(db, name=f"g-{uuid.uuid4().hex[:8]}")
     group.gitops_enabled = True
     group.git_repository_id = repo.id
