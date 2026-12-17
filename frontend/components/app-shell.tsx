@@ -5,7 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
 import { can, useAuth } from "@/lib/auth"
 import { useViewportWidth } from "@/hooks/use-viewport"
-import { MobileRail, RAIL_W, RAIL_W_EXPANDED, Rail, ThemeToggle } from "@/components/shell/rail"
+import { MobileRail, Rail, ThemeToggle } from "@/components/shell/rail"
+import { PANE_STRIP_W, RAIL_W, RAIL_W_EXPANDED } from "@/components/shell/widths"
 import { useLocalPref } from "@/lib/local-pref"
 import { Pane } from "@/components/shell/pane"
 import { Palette } from "@/components/shell/palette"
@@ -121,7 +122,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setPaneOpen(true)}
           title="Open pane — ["
           aria-label="Open pane"
-          className="w-[13px] shrink-0 border-0 border-r border-line bg-surface text-[9px] text-text-faint"
+          className="shrink-0 border-0 border-r border-line bg-surface text-[9px] text-text-faint"
+          style={{ width: PANE_STRIP_W }}
         >
           ›
         </button>

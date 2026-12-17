@@ -6,6 +6,7 @@ import { syncModuleLabel } from "@/lib/modules"
 import type { Host } from "@/lib/types"
 import { Dot, Empty, Panel, Tag, toneVar, type Tone } from "@/components/ld"
 import { OP, moduleErrors, realChanges, type HostPlan, type Phase, type PlanBreakdown } from "../model"
+import { PLAN_REVIEW_ASIDE_W } from "@/components/shell/widths"
 
 /** Step 2: every host's dry-run diff, with the run's selection on the left edge. */
 export function DiffPanel({
@@ -205,7 +206,7 @@ export function PlanSidebar({
 }) {
   const { changing, unchanged, skipped, errored, targets, excluded, selChanges } = plan
   return (
-    <aside className="scroll flex w-[288px] shrink-0 flex-col gap-[13px] border-l border-line bg-surface p-[13px]">
+    <aside style={{ width: PLAN_REVIEW_ASIDE_W }} className="scroll flex shrink-0 flex-col gap-[13px] border-l border-line bg-surface p-[13px]">
       <div>
         <span className="tt">
           blast radius {excluded > 0 && <span className="text-warn">· this run only</span>}

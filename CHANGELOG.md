@@ -81,6 +81,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Side rails, starting with the Operations pane, are narrower and evenly
+  spaced, leaving more room for the page. The pane is 168 px in every zone
+  (was 208), and its title lines up with its items.
+
 - Alert intake goes through a registry of sources; Grafana is the first.
   `/api/webhooks/alerts/grafana` is the new path and the old one
   (`/api/webhooks/grafana-alerts`) still works. `GET /api/alerts/intake`

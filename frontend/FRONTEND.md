@@ -26,7 +26,7 @@ There is no icon library: the design is text-first — `▾ ▸ →` glyphs,
 
 ## Shell: icon rail + contextual pane
 
-The navigation is four zones on a 50px icon rail, each with a 208px pane of
+The navigation is four zones on a 50px icon rail, each with a 168px pane of
 destinations, plus Settings at the foot of the rail. The rail never grows
 with the feature count — new destinations go into a zone's pane, or into
 the command palette. Config is deliberately not a zone: a module's desired
@@ -63,6 +63,33 @@ default and expands to icons with names (the `»`/`«` button at its foot, or
 overlay pane starts at the rail's current width. Keyboard: `⌘K`/`Ctrl+K`
 palette, `[` toggles the pane, `]` expands or collapses the rail, `t`
 toggles the theme (never while typing in a field).
+
+### Side column widths
+
+Every side column takes its width from `components/shell/widths.ts`; never
+write a `w-[NNNpx]` for one inline.
+
+| Constant | px | Column |
+|---|---|---|
+| `RAIL_W` / `RAIL_W_EXPANDED` | 50 / 150 | the zone rail, icons only / with names |
+| `PANE_W` | 168 | the zone pane, every zone |
+| `PANE_STRIP_W` | 13 | the strip that reopens a collapsed pane |
+| `MODULE_LIST_W` | 180 | a group's Config tab, the module list (md and up) |
+| `SESSION_LIST_W` | 260 | the Assistant's session list (lg and up) |
+| `SESSION_ASIDE_W` | 268 | the Assistant's session settings (lg and up) |
+| `PLAN_REVIEW_ASIDE_W` | 288 | the plan review step's summary |
+
+Choosing a width for a new column: measure the widest thing it must hold
+in the app font (self-hosted, so the same on every platform), add its
+padding, and leave a few px of slack. A navigation column must hold its
+longest label in bold (the active row) with the widest count or badge it
+shows; a longer label (an extension's) truncates and shows in full on
+hover. A content column is sized for reading and wraps inside. One width
+per column, not per page, so the content edge does not jump. A column
+that needs a width only from a breakpoint up sets `--col-w` from the
+constant and uses `md:w-(--col-w)`. The pane's row padding is 8 px
+(container) + 9 px (row); its header label starts at the same 17 px so
+the title and the items line up.
 
 **Legacy routes** (`/dashboard`, `/hosts/discovery`, `/hosts/pending`,
 `/hosts/discover`, `/hosts/scans`, `/schedules`, `/action-packs`,

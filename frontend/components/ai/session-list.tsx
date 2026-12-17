@@ -8,6 +8,7 @@ import { shortAgo } from "@/lib/fleet"
 import { AI_SESSION_STATUS, def } from "@/lib/status"
 import { formatTimestamp } from "@/lib/utils"
 import type { AISession } from "@/lib/types"
+import { SESSION_LIST_W } from "@/components/shell/widths"
 
 export type SessionView = "active" | "archived"
 
@@ -72,7 +73,8 @@ export function SessionList({
   return (
     <section
       aria-label="sessions"
-      className="flex shrink-0 flex-col border-b border-line bg-surface lg:min-h-0 lg:w-[260px] lg:border-b-0 lg:border-r"
+      className="flex shrink-0 flex-col border-b border-line bg-surface lg:min-h-0 lg:w-(--col-w) lg:border-b-0 lg:border-r"
+      style={{ "--col-w": `${SESSION_LIST_W}px` } as React.CSSProperties}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-3 py-2">
         <span className="tt text-text-2">sessions</span>

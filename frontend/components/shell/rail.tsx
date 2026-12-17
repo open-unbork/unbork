@@ -8,6 +8,7 @@ import { BrandWordmark } from "../brand-wordmark"
 import { AccountMenu } from "./account-menu"
 import { useAuth } from "@/lib/auth"
 import { SETTINGS_ZONE, zonesFor, type ShellCounts, type ZoneKey } from "./zones"
+import { RAIL_W, RAIL_W_EXPANDED } from "./widths"
 
 function Badge({ n }: { n: number }) {
   return (
@@ -46,14 +47,8 @@ export function ThemeToggle({ compact }: { compact?: boolean }) {
   )
 }
 
-/**
- * Rail widths: icons only, and icons with their names. The expanded width
- * fits the widest row (Overview with a "99+" badge, a few px wider than
- * Operations) with a little slack for font differences between platforms.
- * Widen it if a longer zone name is added.
- */
-export const RAIL_W = 50
-export const RAIL_W_EXPANDED = 150
+// The rail widths live with every other column's, in `widths.ts`.
+export { RAIL_W, RAIL_W_EXPANDED } from "./widths"
 
 /**
  * Pattern A shell: a rail of four zones at a fixed cost, plus Settings and

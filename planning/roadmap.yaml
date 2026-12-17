@@ -1040,8 +1040,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-075-review-the-spacing-of-every-side-rail.md
     notes: "D-61: Dennis finds the Operations pane (fixed 208 px) too wide; measure every side column and settle one set of widths."
   - id: C-076
