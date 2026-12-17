@@ -8,12 +8,16 @@ index that starts with ``created_at`` (only ``(status, created_at)``), so
 the page.
 
 Built ``CONCURRENTLY`` like 0034, for the same reason: these tables are
-allowed to get large, and a plain build blocks writes. Additive; the
-downgrade drops only these two.
+allowed to get large, and a plain build blocks writes. A concurrent build
+that fails leaves an INVALID index under its name, which ``IF NOT EXISTS``
+would then keep for good, so a rerun drops an invalid one first.
+Additive; the downgrade drops only these two.
 
 Revision ID: 0074_run_stream_indexes
 Revises: 0073_bind_secrets_to_rows
 """
+
+import sqlalchemy as sa
 
 from alembic import op
 
@@ -31,6 +35,15 @@ _INDEXES = (
 def upgrade() -> None:
     with op.get_context().autocommit_block():
         for name, table, columns in _INDEXES:
+            invalid = op.get_bind().execute(
+                sa.text(
+                    "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                    "WHERE c.relname = :name AND NOT i.indisvalid"
+                ),
+                {"name": name},
+            )
+            if invalid.first() is not None:
+                op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
             op.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {table} {columns}")
 
 

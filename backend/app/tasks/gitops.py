@@ -45,8 +45,10 @@ async def _process_webhook_async(task, repo_id: int, commit_sha: str):
             if repo is None:
                 return
 
-            ssh_private_key = await _ssh_private_key(db, repo)
             try:
+                # Inside the try: a secret provider that is briefly
+                # unavailable is retried like a failed clone.
+                ssh_private_key = await _ssh_private_key(db, repo)
                 _git_repo, repo_dir = clone_repo(repo, ssh_private_key=ssh_private_key)
             except Exception as e:
                 logger.error("GitOps: failed to clone repo %s: %s", repo.name, e)

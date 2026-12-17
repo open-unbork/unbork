@@ -422,6 +422,8 @@ def load_run(
         return None
     try:
         checked_at = json.loads(raw).get("checked_at")
+        if checked_at is None:
+            return None  # written before answers carried their time: stale
         age = (time.time() if now is None else now) - float(checked_at)
         if age > max_age:
             logger.info(
