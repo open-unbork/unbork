@@ -185,7 +185,7 @@ async def drain(
 
     groups = list(by_recipient.values())
     emails = [compose(group, base_url) for group in groups]
-    config = smtp_config(settings_row)
+    config = await asyncio.to_thread(smtp_config, settings_row)
 
     try:
         results = await asyncio.to_thread(send, config, emails)

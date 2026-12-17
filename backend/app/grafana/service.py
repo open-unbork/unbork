@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,7 +36,9 @@ async def get_default_instance(db: AsyncSession, kind: str) -> GrafanaInstance |
 async def get_default_client(db: AsyncSession, kind: str = "mimir"):
     """A query client for the default instance of ``kind``, or ``None``."""
     instance = await get_default_instance(db, kind)
-    return client_for_instance(instance) if instance is not None else None
+    if instance is None:
+        return None
+    return await asyncio.to_thread(client_for_instance, instance)
 
 
 def client_for_instance(instance: GrafanaInstance):

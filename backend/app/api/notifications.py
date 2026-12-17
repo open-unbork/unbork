@@ -160,7 +160,7 @@ async def send_test_email(
         else stored.encrypted_password,
     )
     try:
-        config = smtp_config(draft, password=body.password or None)
+        config = await asyncio.to_thread(smtp_config, draft, password=body.password or None)
     except Exception:
         return EmailTestResponse(
             success=False,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -368,7 +369,9 @@ async def get_fleet_metrics(
         if inst is None:
             continue
         try:
-            part, sampled = await fetch_fleet_metrics(client_for_instance(inst), names)
+            part, sampled = await fetch_fleet_metrics(
+                await asyncio.to_thread(client_for_instance, inst), names
+            )
         except PrometheusError as exc:
             errors.append(f"{inst.name}: {exc}" if len(by_instance) > 1 else str(exc))
             continue
@@ -400,7 +403,9 @@ async def get_host_metrics(
     if resolved.instance is None:
         return HostMetrics(configured=False, unconfigured_reason=await _unconfigured_reason(db))
     try:
-        return await fetch_host_metrics(client_for_instance(resolved.instance), host_id)
+        return await fetch_host_metrics(
+            await asyncio.to_thread(client_for_instance, resolved.instance), host_id
+        )
     except PrometheusError as exc:
         return HostMetrics(configured=True, error=str(exc))
 

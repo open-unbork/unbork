@@ -58,7 +58,8 @@ async def _poll() -> dict:
             if inst is None:
                 continue
             try:
-                raw.extend(await client_for_instance(inst).get_alertmanager_alerts())
+                client = await asyncio.to_thread(client_for_instance, inst)
+                raw.extend(await client.get_alertmanager_alerts())
             except PrometheusError as exc:
                 logger.warning("alert_poll: Alertmanager poll of %s failed: %s", inst.name, exc)
                 errors.append(f"{inst.name}: {exc}")

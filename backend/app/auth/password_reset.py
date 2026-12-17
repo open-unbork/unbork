@@ -61,7 +61,10 @@ async def _mail_settings() -> MailSettings | None:
         base = await public_url(db)
         if not is_usable(row) or not base:
             return None
-        return MailSettings(config=smtp_config(row), public_url=base)  # type: ignore[arg-type]
+        return MailSettings(
+            config=await asyncio.to_thread(smtp_config, row),  # type: ignore[arg-type]
+            public_url=base,
+        )
 
 
 def reset_link(public_url: str, token: str) -> str:

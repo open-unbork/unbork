@@ -214,7 +214,9 @@ async def _host_metrics(db: AsyncSession, host_id: int):  # noqa: ANN202 - HostM
     if resolved.instance is None:
         return "No Mimir instance is set up for this host, so unbork has no metrics for it."
     try:
-        return await fetch_host_metrics(client_for_instance(resolved.instance), host_id)
+        return await fetch_host_metrics(
+            await asyncio.to_thread(client_for_instance, resolved.instance), host_id
+        )
     except PrometheusError as exc:
         return f"Mimir did not answer: {_sanitise(exc)}"
     except Exception as exc:  # noqa: BLE001 - a mission without numbers still helps

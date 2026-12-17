@@ -103,3 +103,16 @@ async def test_a_wrong_signature_is_401(external_client, db):
 
     assert resp.status_code == 401
     assert sent == []
+
+
+async def test_a_row_whose_secret_cannot_be_read_does_not_fail_its_siblings(external_client, db):
+    main = await _repo(db, "main", "main-secret")
+    broken = await _repo(db, "dev", "dev-secret")
+    # A blob bound to another row fails to decrypt (C-060).
+    broken.encrypted_webhook_secret = main.encrypted_webhook_secret
+    await db.flush()
+
+    resp, sent = await _deliver(external_client, _push("main"), "main-secret")
+
+    assert resp.status_code == 200, resp.text
+    assert len(sent) == 1

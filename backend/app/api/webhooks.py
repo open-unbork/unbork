@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -82,22 +83,42 @@ async def _find_repos_by_url(url: str, db: AsyncSession) -> list[GitRepository]:
     return list(result.scalars().all())
 
 
-def _authenticated(
+async def _authenticated(
     repos: list[GitRepository], check: Callable[[str], bool], *, what: str
 ) -> list[GitRepository]:
     """The rows whose own webhook secret verifies this request.
 
     Each row has its own secret, so each is checked; 401 when none does.
+    A row whose secret cannot be read is skipped (and logged), so one bad
+    row does not fail its siblings' deliveries; when no row can be read
+    the error is raised.
     """
     # SEC-28: ciphertext on the row; decrypted only to compare against
-    # the signature on this request and never returned anywhere.
-    secrets = [(repo, get_webhook_secret(repo)) for repo in repos]
+    # the signature on this request and never returned anywhere. One
+    # thread for all rows: a secret provider may do network I/O (S-004).
+    secrets, errors = await asyncio.to_thread(_read_secrets, repos)
+    if errors and len(errors) == len(repos):
+        raise errors[0]
     if not any(secret for _, secret in secrets):
         raise HTTPException(status_code=401, detail="Webhook secret not configured")
     verified = [repo for repo, secret in secrets if secret and check(secret)]
     if not verified:
         raise HTTPException(status_code=401, detail=f"Invalid {what}")
     return verified
+
+
+def _read_secrets(
+    repos: list[GitRepository],
+) -> tuple[list[tuple[GitRepository, str | None]], list[Exception]]:
+    secrets: list[tuple[GitRepository, str | None]] = []
+    errors: list[Exception] = []
+    for repo in repos:
+        try:
+            secrets.append((repo, get_webhook_secret(repo)))
+        except Exception as exc:
+            logger.error("webhook: cannot read the secret of repository %d", repo.id, exc_info=True)
+            errors.append(exc)
+    return secrets, errors
 
 
 def _on_branch(repos: list[GitRepository], ref: str) -> list[GitRepository]:
@@ -158,7 +179,7 @@ async def github_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     sig = request.headers.get("X-Hub-Signature-256")
-    repos = _authenticated(
+    repos = await _authenticated(
         repos, lambda secret: _verify_github_signature(body, secret, sig), what="signature"
     )
 
@@ -199,7 +220,9 @@ async def gitlab_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     token = request.headers.get("X-Gitlab-Token")
-    repos = _authenticated(repos, lambda secret: _verify_gitlab_token(secret, token), what="token")
+    repos = await _authenticated(
+        repos, lambda secret: _verify_gitlab_token(secret, token), what="token"
+    )
 
     # Check for branch deletion
     after = payload.get("checkout_sha") or payload.get("after", "")
@@ -232,7 +255,7 @@ async def gitea_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     sig = request.headers.get("X-Gitea-Signature")
-    repos = _authenticated(
+    repos = await _authenticated(
         repos, lambda secret: _verify_gitea_signature(body, secret, sig), what="signature"
     )
 
