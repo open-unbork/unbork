@@ -10,6 +10,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Extension hook for sign-in callbacks.** An extension can register one
+  exact path that an identity provider posts a sign-in response to. A
+  Community install registers none. Plugin API 1.13.
+
 - **Zabbix alert intake.** A webhook media type sends Zabbix problems to
   unbork, where they are deduplicated and handled like Grafana alerts
   (`docs/examples/zabbix/`).

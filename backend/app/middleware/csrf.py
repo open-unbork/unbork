@@ -19,6 +19,11 @@ clearing the session must succeed regardless of token state):
   - POST /api/auth/reset-password
   - POST /api/auth/jwt/logout   — must not block sign-out; the middleware
                                    also clears the csrf cookie on this path.
+  - POST to a sign-in callback path an extension registers in
+    ``app.auth.login_paths`` (S-018): an identity provider posts the
+    sign-in response there from its own site. POST only, exact paths only;
+    the handler authenticates from the signed body alone. None in
+    Community.
 
 Bearer requests (C-030): a request that carries ``Authorization: Bearer``
 and no session cookie is authenticated by the token it carries, so it is
@@ -42,7 +47,7 @@ import logging
 
 from fastapi import Request, Response
 
-from app.auth.login_paths import is_password_login_path
+from app.auth.login_paths import is_external_callback_path, is_password_login_path
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -125,6 +130,7 @@ class CSRFMiddleware:
                 path not in _EXEMPT_PATHS
                 and not path.startswith(_EXEMPT_PREFIXES)
                 and not is_password_login_path(path)
+                and not (method == "POST" and is_external_callback_path(path))
                 and not _is_bearer_without_session(request)
             ):
                 cookie_val = request.cookies.get(_CSRF_COOKIE, "")

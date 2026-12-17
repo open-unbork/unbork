@@ -199,6 +199,9 @@ def _build_login_limiter():
 #: Most a login body may be before we stop buffering it to find the
 #: account name. A real one is a couple of hundred bytes; the cap keeps
 #: an attacker from making the middleware hold arbitrary memory.
+#: Sign-in callback paths (``register_external_callback_path``) are left
+#: out of this limiter on purpose, not by oversight: a signed response is
+#: larger than this and names no account until it is verified.
 _MAX_LOGIN_BODY = 8192
 
 #: Identities longer than this are truncated before they become part of

@@ -436,6 +436,11 @@ snapshot provider through `register_snapshot_provider` (1.8).
 - `app/auth/login_paths.py`: `register_password_login_path()` makes an
   extension's own password endpoint CSRF-exempt and login-rate-limited,
   like `/api/auth/jwt/login`. Exact paths only.
+  `register_external_callback_path()` (1.13) makes the exact path an
+  identity provider posts a sign-in response to CSRF-exempt for POST only,
+  outside the login limiter; a path is one kind or the other. Its handler
+  must authenticate from the signed body alone, never act on the session
+  cookie, bound the body it reads, and answer with a redirect, never data.
 - `users.hashed_password` is nullable: NULL is a directory-only account,
   which password login and `PATCH /api/users/me` refuse.
 - `app/audit` (1.3): `register_audit_subscriber(fn)` hands every

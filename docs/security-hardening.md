@@ -140,6 +140,13 @@ broken setup locks browsers out for the max-age window.
 `session_lifetime_seconds` defaults to 86 400 (24 h). Lower it for
 high-sensitivity environments; users will re-login more often.
 
+State-changing requests from the browser need the CSRF token (the
+`unbork_csrf` cookie echoed in an `X-CSRF-Token` header); sign-in forms,
+webhooks and API-token requests are the exceptions. An installed extension
+may also register a sign-in callback path that an identity provider posts
+to, which takes POST without the token. Each one is named in the startup
+log ("Sign-in callback path registered"); a Community install has none.
+
 ---
 
 ## Security headers and CSP

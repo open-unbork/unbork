@@ -914,8 +914,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-018-extension-hook-register-an-external-sign-in.md
     notes: "Found while writing specs: a SAML response is a cross-site POST larger than the login limiter allows; the only existing exemption is for password logins."
   - id: C-010

@@ -8,6 +8,7 @@ import uuid
 from http.cookies import SimpleCookie
 from importlib.metadata import EntryPoint
 
+import httpx
 import pytest
 from fastapi import FastAPI, Response
 from fastapi_users.password import PasswordHelper
@@ -355,8 +356,10 @@ def login_paths():
     from app.auth import login_paths as lp
 
     lp.reset_password_login_paths()
+    lp.reset_external_callback_paths()
     yield lp
     lp.reset_password_login_paths()
+    lp.reset_external_callback_paths()
 
 
 class TestPasswordLoginPaths:
@@ -380,6 +383,134 @@ class TestPasswordLoginPaths:
         assert login_paths.is_password_login_path("/api/auth/jwt/login")
         assert login_paths.is_password_login_path("/api/auth/register")
         assert not login_paths.is_password_login_path("/api/hosts")
+
+
+# ── Sign-in callback paths (S-018) ───────────────────────────────────────────
+
+_ACS = "/api/auth/test-idp/acs"
+
+
+def _register_idp(app):
+    """A stand-in extension: one callback path, and a sibling that is not."""
+    from fastapi import APIRouter, Request
+
+    from app.auth.login_paths import register_external_callback_path
+
+    router = APIRouter()
+
+    @router.post(_ACS)
+    @router.put(_ACS)
+    @router.patch(_ACS)
+    @router.delete(_ACS)
+    async def acs(request: Request):
+        return {"length": len(await request.body())}
+
+    @router.post("/api/auth/test-idp/other")
+    async def other():
+        return {"reached": True}
+
+    register_external_callback_path(_ACS)
+    # Before the SPA fallback, as create_app() loads plugins.
+    app.router.routes[0:0] = router.routes
+
+
+_register_idp.requires_plugin_api = "1.13"
+
+
+@pytest.fixture
+def idp(app, login_paths):
+    """Load the stand-in, and take its routes off the shared app afterwards."""
+    routes = list(app.router.routes)
+
+    def load():
+        assert [p.name for p in load_plugins(app, [_ep("idp", "_register_idp")])] == ["idp"]
+
+    yield load
+    app.router.routes[:] = routes
+
+
+class TestExternalCallbackPaths:
+    async def test_a_registered_path_takes_a_post_without_a_token(self, external_client, idp):
+        before = await external_client.post(_ACS, data={"SAMLResponse": "x"})
+        assert before.status_code == 403  # the CSRF middleware answers first
+
+        idp()
+        after = await external_client.post(_ACS, data={"SAMLResponse": "x"})
+        assert after.status_code == 200, after.text
+        assert after.json() == {"length": len("SAMLResponse=x")}
+
+    async def test_a_large_body_reaches_the_route(self, external_client, idp):
+        idp()
+        body = {"SAMLResponse": "A" * 20_000}
+        resp = await external_client.post(_ACS, data=body)
+        assert resp.status_code == 200
+        assert resp.json()["length"] > 20_000
+
+    @pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+    async def test_other_methods_stay_guarded(self, external_client, idp, method):
+        idp()
+        resp = await external_client.request(method, _ACS)
+        assert resp.status_code == 403
+
+    async def test_a_sibling_path_stays_guarded(self, external_client, idp):
+        idp()
+        resp = await external_client.post("/api/auth/test-idp/other")
+        assert resp.status_code == 403
+
+    @pytest.mark.parametrize(
+        "path",
+        ["/api/auth/saml/acs?provider=x", "/api/auth/{slug}/acs", "/acs", "api/x"],
+    )
+    def test_only_exact_api_paths(self, login_paths, path):
+        with pytest.raises(ValueError):
+            login_paths.register_external_callback_path(path)
+
+    def test_a_path_is_one_kind_or_the_other(self, login_paths):
+        with pytest.raises(ValueError):
+            login_paths.register_external_callback_path("/api/auth/jwt/login")
+        login_paths.register_external_callback_path(_ACS)
+        with pytest.raises(ValueError):
+            login_paths.register_password_login_path(_ACS)
+        assert not login_paths.is_password_login_path(_ACS)
+
+    def test_community_registers_none(self, login_paths):
+        for path in ("/api/auth/jwt/login", "/api/webhooks/alerts/zabbix", _ACS, "/api/hosts"):
+            assert not login_paths.is_external_callback_path(path)
+
+    def test_registering_twice_is_harmless(self, login_paths, caplog):
+        caplog.set_level("INFO", logger="app.auth.login_paths")
+        login_paths.register_external_callback_path(_ACS)
+        login_paths.register_external_callback_path(_ACS)
+        assert caplog.text.count(_ACS) == 1
+
+    async def test_the_login_limiter_does_not_run_for_it(self, login_paths):
+        from app.main import _LoginRateLimitMiddleware
+
+        login_paths.register_external_callback_path(_ACS)
+        reached: list = []
+
+        async def inner(scope, receive, send):
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body"):
+                    break
+            reached.append(len(body))
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        class RefuseAll:
+            def hit(self, key):  # pragma: no cover - must never be asked
+                raise AssertionError("the login limiter ran for a callback path")
+
+        mw = _LoginRateLimitMiddleware(inner, login_limiter=RefuseAll())
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=mw), base_url="http://t"
+        ) as c:
+            resp = await c.post(_ACS, data={"SAMLResponse": "A" * 20_000})
+        assert resp.status_code == 200
+        assert reached and reached[0] > 8192
 
 
 _migrated: list[str] = []

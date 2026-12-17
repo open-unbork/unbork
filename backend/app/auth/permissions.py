@@ -108,7 +108,10 @@ logger = logging.getLogger(__name__)
 #: 1.12 ``app.alerts.sources``: ``AlertSource``, ``register_alert_source``,
 #:      ``ingest``, ``normalize`` (an extension adds an alert source; its
 #:      webhook is served at ``/api/webhooks/alerts/<slug>``).
-PLUGIN_API = "1.12"
+#: 1.13 ``app.auth.login_paths``: ``register_external_callback_path`` (a
+#:      CSRF-exempt POST path for a sign-in response from an identity
+#:      provider; not in the login limiter).
+PLUGIN_API = "1.13"
 
 
 class Role(StrEnum):
