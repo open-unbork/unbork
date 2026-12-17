@@ -24,7 +24,7 @@ from sqlalchemy import and_, case, false, func, literal, not_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.api.actions import runs_with_tallies
+from app.api.actions import LIST_RUN_OPTIONS, runs_with_tallies
 from app.api.sync import SyncJobResponse, jobs_with_modules
 from app.auth.permissions import anywhere, require, visible_filter
 from app.db import get_db
@@ -191,7 +191,11 @@ async def run_stream(
     runs: list[ActionRun] = []
     if run_ids:
         runs = list(
-            (await db.execute(select(ActionRun).where(ActionRun.id.in_(run_ids)))).scalars()
+            (
+                await db.execute(
+                    select(ActionRun).options(LIST_RUN_OPTIONS).where(ActionRun.id.in_(run_ids))
+                )
+            ).scalars()
         )
 
     hostnames: dict[int, str] = {}
@@ -201,27 +205,23 @@ async def run_stream(
         )
         hostnames = {hid: name for hid, name in rows.all()}
 
-    # Counts in one pass over each table.
-    async def facet(col_jobs, col_runs, *, use_kind: bool, use_status: bool) -> dict[str, int]:
-        out: dict[str, int] = {}
-        for col, src, where in (
-            (col_jobs, SyncJob, job_where(use_kind=use_kind, use_status=use_status)),
-            (col_runs, ActionRun, run_where(use_kind=use_kind, use_status=use_status)),
-        ):
-            rows = await db.execute(
-                select(col, func.count()).select_from(src).where(*where).group_by(col)
-            )
-            for word, n in rows.all():
-                out[word] = out.get(word, 0) + n
-        return out
+    # Counts: one GROUP BY (kind, status) per table under visibility alone;
+    # each filter's counts are then the other filter applied in Python.
+    kinds: dict[str, int] = {}
+    statuses: dict[str, int] = {}
+    for kind_col, status_col, src, visible in (
+        (literal("apply"), _status_expr(SyncJob.status, _JOB_STATUSES), SyncJob, jobs_visible),
+        (_run_kind_expr(), _status_expr(ActionRun.status, _RUN_STATUSES), ActionRun, runs_visible),
+    ):
+        q = select(kind_col, status_col, func.count()).select_from(src)
+        if visible is not None:
+            q = q.where(visible)
+        for k, st, n in (await db.execute(q.group_by(kind_col, status_col))).all():
+            if status is None or st == status:
+                kinds[k] = kinds.get(k, 0) + n
+            if kind is None or k == kind:
+                statuses[st] = statuses.get(st, 0) + n
 
-    kinds = await facet(literal("apply"), _run_kind_expr(), use_kind=False, use_status=True)
-    statuses = await facet(
-        _status_expr(SyncJob.status, _JOB_STATUSES),
-        _status_expr(ActionRun.status, _RUN_STATUSES),
-        use_kind=True,
-        use_status=False,
-    )
     total = statuses.get(status, 0) if status is not None else sum(statuses.values())
 
     return ActivityPage(

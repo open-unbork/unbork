@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import ValidationError
 from sqlalchemy import case, exists, func, select, text, update
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from sqlalchemy.orm.attributes import set_committed_value
@@ -587,7 +588,13 @@ async def list_runs(
     host rows, so a list of group runs can say "17 ok, 1 failed on media"
     in two extra queries however many runs it holds.
     """
-    q = select(ActionRun).order_by(ActionRun.created_at.desc()).limit(limit).offset(offset)
+    q = (
+        select(ActionRun)
+        .options(LIST_RUN_OPTIONS)
+        .order_by(ActionRun.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     if host_id is not None:
         q = q.where(ActionRun.host_id == host_id)
     if group_id is not None:
@@ -612,11 +619,19 @@ async def list_runs(
     return await runs_with_tallies(db, list(result.scalars().all()))
 
 
+#: Load options for run lists: no ``results`` (read through runs_with_tallies).
+LIST_RUN_OPTIONS = defer(ActionRun.results)
+
+
 async def runs_with_tallies(db: AsyncSession, runs: list[ActionRun]) -> list[ActionRunOut]:
     """``runs`` as list rows: each with ``host_counts`` and ``first_failure``,
     in two extra queries however many runs there are. Also used by the
     merged activity stream (``app/api/activity.py``)."""
-    # Results (up to 64 KiB) are for the run page, not for lists.
+    # Results (up to 64 KiB) are for the run page, not for lists: list
+    # queries leave the column out (LIST_RUN_OPTIONS), and it reads as None.
+    for r in runs:
+        if "results" in sa_inspect(r).unloaded:
+            set_committed_value(r, "results", None)
     out = [ActionRunOut.model_validate(r).model_copy(update={"results": None}) for r in runs]
     if not out:
         return out
