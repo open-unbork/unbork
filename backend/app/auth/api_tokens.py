@@ -32,7 +32,7 @@ from app.models.api_token import ApiToken
 
 logger = logging.getLogger(__name__)
 
-TOKEN_PREFIX = "unb_"
+TOKEN_PREFIX = "unb_"  # nosec B105 - a public prefix, not a secret
 #: Characters of the token kept for display: ``unb_`` and eight more.
 SHOWN_PREFIX_LEN = 12
 #: ``last_used_at`` is written at most this often per token.
