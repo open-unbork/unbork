@@ -98,6 +98,8 @@ class TestStartup:
         assert not [m for m in without if m.rsplit(".", 1)[-1].startswith("ai_")]
         assert set(task_modules(True)) == set(without) | set(AI_TASK_MODULES)
         assert "app.tasks.alert_poll" in without
+        # PR-32: what the assistant left on the hypervisor still expires.
+        assert "app.tasks.assistant_snapshot_retention" in without
 
     def test_beat_deletes_the_assistants_schedules(self, assistant_off):
         from app.tasks import beat_registry, celery_app

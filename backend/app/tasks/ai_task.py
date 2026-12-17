@@ -63,7 +63,7 @@ def _ensure_program() -> None:
         raise AIDisabledError(str(exc)) from exc
 
 
-def build_runner(
+async def build_runner(
     db,
     session: AISession,
     provider_row: AIProvider,
@@ -87,9 +87,13 @@ def build_runner(
     The import is deferred because the Agent SDK is an optional extra;
     a package install without it must still be able to run the HTTP
     backends.
+
+    The install runs in a thread (PR-31): the one session that has to
+    download Claude Code must not stall the event loop it shares with the
+    rest of the worker's work, such as a group verify's other members.
     """
     if uses_subscription(provider_row):
-        _ensure_program()
+        await asyncio.to_thread(_ensure_program)
     if not runs_on_agent_sdk(provider_row):
         return AgentLoop(db, session, provider_row, caps, publish=publish)
 
@@ -192,7 +196,7 @@ async def _run_session_async(session_id: int) -> dict:
 
         caps = await LoopCaps.for_session(db, session)
         prompt = await _follow_up_prompt(db, session)
-        loop = build_runner(db, session, provider_row, caps, publish, prompt=prompt)
+        loop = await build_runner(db, session, provider_row, caps, publish, prompt=prompt)
 
         try:
             outcome = await loop.run()
@@ -347,7 +351,7 @@ async def _resume_session_async(session_id: int) -> dict:
         await db.commit()
 
         caps = await LoopCaps.for_session(db, session)
-        runner = build_runner(db, session, provider_row, caps, publish, prompt=prompt)
+        runner = await build_runner(db, session, provider_row, caps, publish, prompt=prompt)
 
         try:
             outcome = await runner.run()
@@ -468,7 +472,7 @@ async def _run_action_session(session_id: int, action_run_id: int) -> tuple[bool
             return False, str(exc)
 
         caps = await LoopCaps.for_session(db, session)
-        loop = build_runner(db, session, provider_row, caps, publish)
+        loop = await build_runner(db, session, provider_row, caps, publish)
         try:
             outcome = await loop.run()
             await db.commit()

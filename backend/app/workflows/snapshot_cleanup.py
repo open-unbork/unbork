@@ -25,7 +25,7 @@ that removed it the next hour would take that away.
 
 AI sessions' snapshots (``unbork-ai-<session>-<ts>``) are never touched
 here. Their number is a session id, not a run id, and they have their own
-retention window and sweep (:mod:`app.tasks.ai_snapshots`).
+retention window and sweep (:mod:`app.tasks.assistant_snapshot_retention`).
 """
 
 import logging

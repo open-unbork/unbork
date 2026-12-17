@@ -251,7 +251,9 @@ SDK and the two assistant pages, and writes `app/_built_without_assistant`
 so no config can turn it back on. Off: `app.api.ai` and the two
 `assistant_router`s (`api/alerts.py`, `api/actions.py`) are not included,
 `AI_TASK_MODULES` are not in `conf.include` and beat deletes their
-`AI_ENTRY_NAMES`, `ai.*` settings are not served, `/api/users/me` omits
+`AI_ENTRY_NAMES` (the assistant's snapshot retention,
+`app.tasks.assistant_snapshot_retention`, is a base module and keeps
+running), `ai.*` settings are not served, `/api/users/me` omits
 `ai.use`/`ai.approve`, `resolve_provider()` refuses (an AI verify step ends
 inconclusive), `wants_ai()` is false, the AI built-ins and notification
 events are not offered. `GET /api/version` carries `features`, which

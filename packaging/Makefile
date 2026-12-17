@@ -20,7 +20,7 @@ COMMIT_SHA   ?= $(shell git rev-parse HEAD 2>/dev/null || echo "")
 BUILD_DATE   ?= $(shell date -u +'%Y-%m-%dT%H:%M:%SZ')
 
 # --- Phony targets ---
-.PHONY: help build build-venv _build-venv build-frontend _build-frontend bake-build-info notices clean deb rpm tarball all
+.PHONY: help build build-venv _build-venv copy-backend build-frontend _build-frontend bake-build-info notices clean deb rpm tarball all
 
 # --- Default ---
 help:
@@ -28,6 +28,7 @@ help:
 	@echo ""
 	@echo "  build           Build all components (venv + frontend)"
 	@echo "  build-venv      Create Python venv with production dependencies"
+	@echo "  copy-backend    Copy the backend source into staging (every build)"
 	@echo "  build-frontend  Build Next.js static export"
 	@echo "  deb             Build .deb package (requires nfpm)"
 	@echo "  rpm             Build .rpm package (requires nfpm)"
@@ -40,7 +41,7 @@ help:
 	@echo "  DESTDIR=$(DESTDIR)  PREFIX=$(PREFIX)"
 
 # --- Aggregate ---
-build: build-venv build-frontend bake-build-info notices
+build: build-venv copy-backend build-frontend bake-build-info notices
 
 # --- bake-build-info ---
 # Always re-runs (no skip-if-cached check) so a rebuild with a fresh
@@ -120,15 +121,26 @@ _build-venv:
 	@echo "[build-venv] Stripping bytecode..."
 	@find $(DESTDIR)$(PREFIX)/venv -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
 	@find $(DESTDIR)$(PREFIX)/venv -name "*.pyc" -delete 2>/dev/null; true
-	@echo "[build-venv] Copying backend source..."
+	@test -x $(DESTDIR)$(PREFIX)/venv/bin/ansible-playbook \
+		|| (echo "ERROR: ansible-playbook not found in venv — check backend dependencies" && exit 1)
+	@echo "✓ venv built at $(DESTDIR)$(PREFIX)/venv"
+
+# --- copy-backend ---
+# Always runs, unlike build-venv, which is skipped once its venv exists:
+# the backend source used to be copied inside it, so a rebuild without
+# --clean packaged the previous source (PR-34). The old copy is removed
+# first so a deleted module does not survive either; bake-build-info runs
+# after this and writes _build_info.py into the fresh copy.
+copy-backend:
+	@echo "[copy-backend] Copying backend source..."
+	@rm -rf $(DESTDIR)$(PREFIX)/backend/app $(DESTDIR)$(PREFIX)/backend/alembic \
+		$(DESTDIR)$(PREFIX)/backend/alembic.ini
 	@mkdir -p $(DESTDIR)$(PREFIX)/backend
 	@cp -r ../backend/app ../backend/alembic ../backend/alembic.ini $(DESTDIR)$(PREFIX)/backend/
 	@# A leftover bundled-pack checkout from an old dev clone; nothing
 	@# reads it any more, so keep it out of the package.
 	@rm -rf $(DESTDIR)$(PREFIX)/backend/app/ansible
-	@test -x $(DESTDIR)$(PREFIX)/venv/bin/ansible-playbook \
-		|| (echo "ERROR: ansible-playbook not found in venv — check backend dependencies" && exit 1)
-	@echo "✓ venv built at $(DESTDIR)$(PREFIX)/venv"
+	@find $(DESTDIR)$(PREFIX)/backend -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
 
 # --- build-frontend ---
 build-frontend:

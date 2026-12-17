@@ -403,3 +403,24 @@ def test_a_killed_download_is_cleaned_up(isolated, server, pinned):
     (leftover / "sdk.whl").write_bytes(b"partial")
     claude_code.install()
     assert not leftover.exists()
+
+
+async def test_the_install_runs_off_the_event_loop(monkeypatch):
+    """PR-31: a session that downloads Claude Code must not block the loop."""
+    import threading
+    from types import SimpleNamespace
+
+    from app.ai.service import AIDisabledError
+    from app.tasks import ai_task
+
+    seen: list[bool] = []
+
+    def install():
+        seen.append(threading.current_thread() is threading.main_thread())
+        raise AIDisabledError("stop here")
+
+    monkeypatch.setattr(ai_task, "_ensure_program", install)
+    monkeypatch.setattr(ai_task, "uses_subscription", lambda _row: True)
+    with pytest.raises(AIDisabledError, match="stop here"):
+        await ai_task.build_runner(None, SimpleNamespace(), SimpleNamespace(), None, None)
+    assert seen == [False]

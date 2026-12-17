@@ -109,8 +109,9 @@ AI_ENTRY_NAMES = (
     "expire-stale-ai-approvals",
     "check-due-remediations",
     "archive-old-ai-sessions",
-    "prune-ai-snapshots",
 )
+# "prune-ai-snapshots" is not here: snapshots the assistant took before it
+# was turned off still expire (PR-32, app.tasks.assistant_snapshot_retention).
 
 
 def remove_assistant_entries(app) -> dict[str, str]:

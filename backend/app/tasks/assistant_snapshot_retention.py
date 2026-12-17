@@ -26,6 +26,11 @@ calls away, so any snapshot it took becomes an orphan this sweep can no
 longer see. The delete endpoint records the names in its audit entry for
 exactly that reason, and the ``unbork-ai-`` prefix makes orphans
 identifiable in the Proxmox UI.
+
+The sweep runs whether or not the assistant is enabled (PR-32): snapshots
+it took before it was turned off still need to expire. So this module is
+a base task module, not one of ``AI_TASK_MODULES``, and is not named
+``ai_*``; it needs only the tables and the Proxmox client, which stay.
 """
 
 from __future__ import annotations
@@ -44,7 +49,7 @@ SWEEP_INTERVAL_SECONDS = 86_400
 
 
 @celery_app.task(
-    name="app.tasks.ai_snapshots.prune_ai_snapshots",
+    name="app.tasks.assistant_snapshot_retention.prune_ai_snapshots",
     queue="default",
 )
 def prune_ai_snapshots() -> dict:
@@ -174,7 +179,7 @@ def _register_beat_schedules() -> None:
 
     ensure_entry(
         name="prune-ai-snapshots",
-        task="app.tasks.ai_snapshots.prune_ai_snapshots",
+        task="app.tasks.assistant_snapshot_retention.prune_ai_snapshots",
         run_every_seconds=SWEEP_INTERVAL_SECONDS,
         app=celery_app,
     )
