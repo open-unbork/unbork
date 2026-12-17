@@ -64,6 +64,12 @@ def is_usable(row: ApiToken, now: datetime | None = None) -> bool:
     return row.expires_at is None or row.expires_at > now
 
 
+#: When this process last recorded each token's use. Concurrent requests
+#: with one token then open one extra session a minute between them, not
+#: one each (every request already holds a pool connection).
+_touched: dict[int, datetime] = {}
+
+
 async def _touch(token_id: int, now: datetime) -> None:
     """Record a use, at most once a minute, in a session of its own.
 
@@ -109,7 +115,11 @@ class ApiTokenStrategy(Strategy[models.UP, models.ID]):
         if user is None:
             return None
         user._api_token = row  # noqa: SLF001 - read through token_in_use()
-        if row.last_used_at is None or row.last_used_at < now - LAST_USED_RESOLUTION:
+        stale = now - LAST_USED_RESOLUTION
+        seen = _touched.get(row.id)
+        db_stale = row.last_used_at is None or row.last_used_at < stale
+        if db_stale and (seen is None or seen < stale):
+            _touched[row.id] = now
             await _touch(row.id, now)
         return user
 

@@ -204,6 +204,28 @@ class TestManagement:
         assert {a.action for a in audits} == {"api_token_created", "api_token_revoked"}
         assert all(token not in repr(a.after_state) + repr(a.before_state) for a in audits)
 
+    async def test_the_plaintext_is_never_logged(self, app, db, external_client, caplog):
+        caplog.set_level("DEBUG")
+        c = await _session_client(app, await _user(db, "operator"))
+        try:
+            token = (await c.post("/api/users/me/tokens", json={"name": "logs"})).json()["token"]
+        finally:
+            await c.aclose()
+        assert (await external_client.get("/api/hosts", headers=_bearer(token))).status_code == 200
+        assert caplog.records
+        assert all(token not in r.getMessage() for r in caplog.records)
+
+    async def test_a_token_cannot_reset_anyones_password(self, db, external_client):
+        other = await _user(db, "viewer")
+        token = await _token(db, await _user(db, "admin"))
+        resp = await external_client.post(
+            f"/api/admin/users/{other.id}/reset-password",
+            headers=_bearer(token),
+            json={"password": "AnotherPass1!-long"},
+        )
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "token_cannot_manage_tokens"
+
     async def test_requested_permissions_must_be_held(self, app, db):
         c = await _session_client(app, await _user(db, "viewer"))
         try:
@@ -237,6 +259,12 @@ class TestManagement:
                 "PATCH",
                 "/api/users/me",
                 {"password": "AnotherPass1!-long", "current_password": PASSWORD},
+            ),
+            ("PATCH", f"/api/admin/users/{user.id}", {"email": "taken@example.com"}),
+            (
+                "POST",
+                f"/api/admin/users/{user.id}/reset-password",
+                {"password": "AnotherPass1!-long"},
             ),
         ):
             resp = await external_client.request(method, path, headers=h, json=body)
