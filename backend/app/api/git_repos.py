@@ -108,14 +108,13 @@ async def create_git_repo(
         auth_type=GitAuthType(auth_type),
         ssh_key_id=body.ssh_key_id if auth_type == "ssh_key" else None,
     )
-    # SEC-28: encrypted at rest like the token beside it, never echoed back.
-    set_webhook_secret(repo, body.webhook_secret)
-
-    if body.https_token and auth_type == "https_token":
-        store(repo, "encrypted_https_token", body.https_token)
-
     db.add(repo)
     await _flush_or_conflict(db)
+    # Both bound to the id the flush gave the row (C-060).
+    # SEC-28: encrypted at rest like the token beside it, never echoed back.
+    set_webhook_secret(repo, body.webhook_secret)
+    if body.https_token and auth_type == "https_token":
+        store(repo, "encrypted_https_token", body.https_token)
 
     await log_action(
         db=db,

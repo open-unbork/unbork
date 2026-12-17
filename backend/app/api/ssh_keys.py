@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import anywhere, require
-from app.crypto.secrets import store
+from app.crypto.secrets import store_new
 from app.db import get_db
 from app.models.host import Host
 from app.models.scan_config import ScanConfig
@@ -46,9 +46,7 @@ async def create_ssh_key(
         ssh_user=body.ssh_user,
         is_default=body.is_default,
     )
-    store(key, "encrypted_private_key", body.private_key)
-    db.add(key)
-    await db.flush()
+    await store_new(db, key, "encrypted_private_key", body.private_key)
 
     await log_action(
         db=db,

@@ -303,43 +303,6 @@ here.
 
 ---
 
-## Open — 2026-11-08 security and bug audit
-
-Filed 2026-11-08 from a whitebox review of the backend at `9e0f8b0`
-(`dev`), aimed at injection, authentication, data handling, logic bugs,
-edge cases and races. BUGS.md on every open branch was read first, so
-nothing here repeats an entry on `dev` or on the PR #270 branch
-(`BUG-127` to `BUG-133`). Entries marked *Reproduced* were run against
-the real code (ansible-core 2.21.1 from `uv.lock` where Ansible is
-involved); the rest were traced by reading. Each carries a fix direction
-for the fix thread; none is fixed here.
-
-### Security — Low
-
-- [ ] **SEC-50** `backend/app/crypto/encryption.py:21,35` — stored secrets
-      are encrypted without binding them to their row
-
-      Symptom: `context_id` (the AES-GCM associated data) is never passed
-      by any caller, so a ciphertext copied from one row to another
-      decrypts fine; someone with database write access can swap which SSH
-      key a host or repo uses without knowing the master key.
-
-      Fix direction: pass `"<table>:<id>:<column>"` as `context_id` on
-      encrypt and decrypt, with a migration that re-encrypts existing rows
-      (try with context, fall back to none, rewrite).
-
-      Severity Low: needs database write access.
-
-      Left open by the 2026-11-08 fix pass (PR #275): the binding needs
-      the row's id at all 67 encrypt/decrypt call sites, several of which
-      pass ciphertext around without its row (`clone_repo`,
-      `ssh_connect_host`), plus a re-encrypting migration and a change to
-      the key-rotation script. That is a refactor of its own, and someone
-      with database write access can already make themselves superuser,
-      so it buys little until the database is otherwise trusted less.
-
----
-
 ## Open — 2026-09 whitebox audit
 
 Filed 2026-09-03 from a full whitebox review (security, correctness,

@@ -76,6 +76,25 @@ told and allowed to run.
 One exception: a fix that closes a security hole may refuse something
 that used to work, in any release. Its upgrade notes say so.
 
+### Upgrading past 2.0.0: stored secrets are bound to their row
+
+The upgrade re-encrypts every stored credential (SSH keys, Proxmox, Git,
+Grafana and AI provider tokens, the SMTP password) so that each one is
+bound to its row and column (migration `0073_bind_secrets_to_rows`). It
+needs `security.encryption_key` to be present when the migration runs,
+as it always is when `python -m app` starts. The log reports how many
+secrets were bound per column. A secret that decrypts neither way stops
+the migration with nothing changed: the configured key is not the one
+the database was written with.
+
+A database restored into another install keeps working, because a
+restore keeps row ids. A ciphertext copied by hand to another row does
+not decrypt any more; enter that credential again in the UI.
+
+To go back to the previous release, run `alembic downgrade
+0072_api_tokens` **before** installing it: that re-encrypts the secrets
+without the binding. The previous release cannot read bound secrets.
+
 ### Upgrading past 2.0.0: refusing hosts that cannot be snapshotted
 
 Before a destructive action with snapshots on, unbork now asks whether

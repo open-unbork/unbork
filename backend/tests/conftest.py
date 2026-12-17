@@ -372,13 +372,17 @@ async def create_ssh_key(db, name=None):
         )
         .decode()
     )
-    encrypted = encrypt_ssh_key(pem, get_master_key())
     ssh_key = SSHKey(
         name=name or f"key-{uuid.uuid4().hex[:8]}",
         public_key=pub,
-        encrypted_private_key=encrypted,
+        encrypted_private_key=b"",
     )
     db.add(ssh_key)
+    await db.flush()
+    # Bound to the row, as the application stores it (C-060).
+    ssh_key.encrypted_private_key = encrypt_ssh_key(
+        pem, get_master_key(), f"ssh_keys:{ssh_key.id}:encrypted_private_key"
+    )
     await db.flush()
     return ssh_key
 

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
-from app.crypto.secrets import reveal, store
+from app.crypto.secrets import reveal, store, store_new
 from app.db import get_db
 from app.models.user import User
 from app.proxmox.client import ProxmoxClient, ProxmoxError
@@ -48,9 +48,7 @@ async def create_proxmox_node(
         verify_ssl=body.verify_ssl,
         ca_cert_pem=body.ca_cert_pem,
     )
-    store(node, "encrypted_token_secret", body.token_secret)
-    db.add(node)
-    await db.flush()
+    await store_new(db, node, "encrypted_token_secret", body.token_secret)
 
     await log_action(
         db=db,

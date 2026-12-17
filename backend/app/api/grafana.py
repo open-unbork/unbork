@@ -135,9 +135,9 @@ async def create_instance(
         ca_cert_pem=body.ca_cert_pem,
         is_default=make_default,
     )
-    store(inst, "encrypted_token", secret)
     db.add(inst)
     await db.flush()
+    store(inst, "encrypted_token", secret)
     if make_default:
         await _unset_other_defaults(db, inst.kind, keep_id=inst.id)
 

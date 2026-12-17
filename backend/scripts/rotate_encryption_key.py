@@ -28,10 +28,12 @@ from typing import Any
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# The cipher directly, not app.crypto.secrets: rotation rewrites whatever
-# blob is stored in the database and must never ask a secret provider an
-# extension registered (S-004).
-from app.crypto.encryption import decrypt_ssh_key, encrypt_ssh_key
+# The cipher, not app.crypto.secrets' reveal/store: rotation rewrites
+# whatever blob is stored in the database and must never ask a secret
+# provider an extension registered (S-004). decrypt_bound and context_for
+# are cipher-level helpers that keep each blob bound to its row (C-060).
+from app.crypto.encryption import encrypt_ssh_key
+from app.crypto.secrets import SecretRef, context_for, decrypt_bound
 
 # ---------------------------------------------------------------------------
 # Column registry — every encrypted column that must be rotated.
@@ -175,8 +177,11 @@ async def rotate(
 
         rotated = 0
         for row_id, blob in result.all():
-            plaintext = decrypt_ssh_key(blob, old_key)
-            new_blob = encrypt_ssh_key(plaintext, new_key)
+            # Bound to the row under the old key (an unbound blob is read
+            # while the fallback is on), and bound under the new one.
+            ref = SecretRef(Model.__tablename__, row_id, col_name)
+            plaintext = decrypt_bound(blob, ref, old_key)
+            new_blob = encrypt_ssh_key(plaintext, new_key, context_for(ref))
             await session.execute(
                 update(Model).where(Model.id == row_id).values({col_name: new_blob})
             )

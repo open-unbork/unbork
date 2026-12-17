@@ -10,7 +10,8 @@ unbork's database (`ssh_keys.encrypted_private_key`,
 `ai_providers.encrypted_api_key`, and
 `smtp_settings.encrypted_password`).
 
-Rotation rewrites only what is stored in the database. A credential an
+Rotation keeps each secret bound to its row and column, under the new
+key. Rotation rewrites only what is stored in the database. A credential an
 extension serves from an external secret store is not touched.
 
 ---

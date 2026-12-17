@@ -32,7 +32,9 @@ SECRET = "s3cr3t-webhook-key"
 
 
 def _repo(**kw) -> GitRepository:
+    # An id, because a stored secret is bound to its row (C-060).
     return GitRepository(
+        id=kw.pop("id", 1),
         name=kw.pop("name", "r"),
         url=kw.pop("url", "https://example.com/r.git"),
         branch="main",
@@ -57,7 +59,7 @@ class TestTheValueIsNotStoredInTheClear:
     def test_two_repos_with_the_same_secret_do_not_share_ciphertext(self):
         """AES-GCM with a random nonce — identical plaintext must not be
         identifiable as identical from the stored bytes."""
-        a, b = _repo(name="a"), _repo(name="b")
+        a, b = _repo(name="a"), _repo(name="b", id=2)
         set_webhook_secret(a, SECRET)
         set_webhook_secret(b, SECRET)
         assert a.encrypted_webhook_secret != b.encrypted_webhook_secret
@@ -202,9 +204,10 @@ class TestTheVerifiersStillWork:
 
     @pytest.fixture
     async def repo(self, db):
-        repo = _repo(name="wh-verify", url="https://example.com/hooks.git")
-        set_webhook_secret(repo, SECRET)
+        repo = _repo(name="wh-verify", url="https://example.com/hooks.git", id=None)
         db.add(repo)
+        await db.flush()
+        set_webhook_secret(repo, SECRET)
         await db.flush()
         return repo
 
@@ -260,7 +263,7 @@ class TestTheVerifiersStillWork:
         assert resp.json()["status"] == "accepted"
 
     async def test_a_repo_with_no_secret_configured_refuses(self, client, db):
-        repo = _repo(name="wh-unset", url="https://example.com/unset.git")
+        repo = _repo(name="wh-unset", url="https://example.com/unset.git", id=None)
         db.add(repo)
         await db.flush()
         body = json.dumps(self._github_payload(repo.url)).encode()

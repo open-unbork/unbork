@@ -529,6 +529,13 @@ tokens). It is the single most sensitive piece of state in the system.
   unreadable ciphertext. Key without database = key with nothing
   to decrypt.
 
+Each stored secret is bound to its row and column (the AES-GCM
+associated data is `<table>:<id>:<column>`). Someone who can write to the
+database but does not have the key cannot move a ciphertext to another
+row or column to make a host or repository use a different credential:
+the moved value no longer decrypts, and the read fails with a log line
+naming the row.
+
 For periodic rotation of the key (re-encrypting every column under
 a fresh key), see `docs/encryption-key-rotation.md`. Until that
 runbook lands, the documented response to a suspected key leak is

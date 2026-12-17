@@ -114,6 +114,12 @@ The format follows [Keep a Changelog]; unbork follows
 - Migration 0068 adds partial indexes on `sync_jobs` and `action_runs`
   for rows a run gate holds, which the retry task claims every minute.
 
+### Security
+
+- Stored secrets are bound to their row and column, so a ciphertext moved
+  to another row no longer decrypts (SEC-50). Existing secrets are
+  re-encrypted on upgrade; see `docs/upgrade.md` before downgrading.
+
 ### Fixed
 
 - Changing a setting is recorded in the audit log (`setting_updated`, with

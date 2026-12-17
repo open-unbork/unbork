@@ -518,7 +518,9 @@ snapshot provider through `register_snapshot_provider` (1.8).
   plaintext, `None` for "not mine", or raises `SecretUnavailable` (no
   fallback to the column). `reveal` runs providers in a thread. Writes
   always go to the column; `scripts/rotate_encryption_key.py` keeps
-  calling the cipher, because it rewrites what is stored.
+  calling the cipher, because it rewrites what is stored. Each blob is
+  bound to `<table>:<id>:<column>` (C-060), so `store()` needs the row's
+  id: flush a new row first, or use `store_new(db, row, column, value)`.
 - API tokens (1.10): `Authorization: Bearer unb_...` is a second
   fastapi-users backend after the cookie (`app/auth/api_tokens.py`); a
   token acts as its owner, and `permissions_for()` intersects the

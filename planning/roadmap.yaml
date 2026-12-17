@@ -872,8 +872,8 @@ items:
     depends_on: [S-004]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-060-bind-stored-secrets-to-their-row-sec.md
     notes: "Accepted proposal PR-04: same call sites as S-004, so one pass."
   - id: S-005
