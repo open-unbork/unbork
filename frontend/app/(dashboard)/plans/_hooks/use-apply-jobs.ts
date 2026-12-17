@@ -55,7 +55,7 @@ export function useApplyJobs(phase: Phase, setPhase: (phase: Phase) => void) {
     let stop = false
     const tick = async () => {
       try {
-        const rows = await apiFetch<SyncJob[]>(`/api/sync/jobs?ids=${ids.join(",")}`)
+        const rows = await apiFetch<SyncJob[]>(`/api/sync/jobs?ids=${ids.join(",")}&output=false`)
         if (stop) return
         setJobs((prev) => {
           const next = { ...prev }

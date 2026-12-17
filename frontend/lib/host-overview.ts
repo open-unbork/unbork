@@ -141,7 +141,7 @@ export function hostRunToItem(r: HostRunEntry, hostId: number, schedule: Schedul
 export function useHostFeed(hostId: number, hostname: string, runs: HostRunEntry[] | undefined, schedules: ScheduledAction[] | undefined) {
   const jobs = useQuery<SyncJobRow[]>({
     queryKey: ["sync-jobs", "host", hostId],
-    queryFn: () => apiFetch<SyncJobRow[]>(`/api/sync/jobs?host_id=${hostId}&limit=20`),
+    queryFn: () => apiFetch<SyncJobRow[]>(`/api/sync/jobs?host_id=${hostId}&limit=20&output=false`),
     refetchInterval: 30_000,
   })
   const alerts = useHostAlerts(hostId)

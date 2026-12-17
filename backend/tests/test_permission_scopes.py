@@ -305,3 +305,20 @@ class TestAlertActions:
         finally:
             set_permission_resolver(None)
             await client.aclose()
+
+
+async def test_the_run_stream_shows_only_granted_hosts(scoped, db, world):
+    """C-077: the merged Runs stream narrows like the two lists it replaces."""
+    db.add_all(
+        [
+            SyncJob(host_id=world["h_in"], status="success", module_type="bulk"),
+            SyncJob(host_id=world["h_out"], status="success", module_type="bulk"),
+        ]
+    )
+    await db.flush()
+    resp = await scoped.get("/api/activity/runs")
+    assert resp.status_code == 200, resp.text
+    page = resp.json()
+    assert {j["host_id"] for j in page["jobs"]} == {world["h_in"]}
+    assert page["total"] == 1
+    assert set(page["hostnames"]) == {str(world["h_in"])}

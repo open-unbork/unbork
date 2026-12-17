@@ -86,6 +86,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Operations → Runs pages its results (50 by default) and filters on the
+  server, over the whole history instead of the newest 100 of each kind;
+  the Overview and the sync job lists no longer download job transcripts
+  they do not show. `GET /api/sync/jobs` takes `output=false`.
+
 - Side rails, starting with the Operations pane, are narrower and evenly
   spaced, leaving more room for the page. The pane is 168 px in every zone
   (was 208), and its title lines up with its items.

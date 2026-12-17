@@ -24,6 +24,7 @@ from app.api.action_packs import router as action_packs_router
 from app.api.action_resolutions import router as action_resolutions_router
 from app.api.actions import assistant_router as actions_assistant_router
 from app.api.actions import router as actions_router
+from app.api.activity import router as activity_router
 from app.api.admin_users import router as admin_users_router
 from app.api.ai import router as ai_router
 from app.api.alerts import assistant_router as alerts_assistant_router
@@ -748,6 +749,7 @@ def _include_api_routers(app: FastAPI) -> None:
     app.include_router(scans_router, prefix="/api")
     app.include_router(admin_users_router, prefix="/api")
     app.include_router(api_tokens_router, prefix="/api")
+    app.include_router(activity_router, prefix="/api")
     app.include_router(settings_router, prefix="/api")
     app.include_router(services_router, prefix="/api")
     app.include_router(service_drift_router, prefix="/api")

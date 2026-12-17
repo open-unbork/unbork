@@ -609,7 +609,13 @@ async def list_runs(
         q = q.where(visible)
 
     result = await db.execute(q)
-    runs = result.scalars().all()
+    return await runs_with_tallies(db, list(result.scalars().all()))
+
+
+async def runs_with_tallies(db: AsyncSession, runs: list[ActionRun]) -> list[ActionRunOut]:
+    """``runs`` as list rows: each with ``host_counts`` and ``first_failure``,
+    in two extra queries however many runs there are. Also used by the
+    merged activity stream (``app/api/activity.py``)."""
     out = [ActionRunOut.model_validate(r) for r in runs]
     if not out:
         return out

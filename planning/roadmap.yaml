@@ -1068,8 +1068,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-077-make-the-runs-list-and-overview-summary.md
     notes: "D-61: measure first; Runs pages at 50 by default and filters on the server, the summary gets its counts from the server."
   - id: S-019
