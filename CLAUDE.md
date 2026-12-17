@@ -508,6 +508,14 @@ snapshot provider through `register_snapshot_provider` (1.8).
   (`app/snapshots/recover.py`). `tests/test_snapshot_provider.py` fails
   when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
   around the interface.
+- API tokens (1.10): `Authorization: Bearer unb_...` is a second
+  fastapi-users backend after the cookie (`app/auth/api_tokens.py`); a
+  token acts as its owner, and `permissions_for()` intersects the
+  resolver's answer with the token's `permissions` when it is limited, so
+  a scoped resolver needs no change. `token_in_use(user)` tells a token
+  request from a session; token management and `PATCH /api/users/me`
+  refuse tokens. The CSRF middleware skips a bearer request only when it
+  carries no session cookie. Every role holds `tokens.manage`.
 
 The frontend seam is `frontend/lib/extensions.ts`, six lists empty in
 Community: Settings sections, Users-page edit panels, navigation entries,

@@ -325,6 +325,16 @@ no second-person approval: the operator who asks for a change is the one
 who approves it. Treat enabling `ai.enabled` on a multi-user install as
 granting every operator the autonomy levels you allow.
 
+### API tokens
+
+A token acts as its owner (see [API tokens](./api-tokens.md)). Give each
+script its own token, limited to the permissions it needs and with an
+expiry, so that one leak is one revoke. Only a hash is stored, so a database
+dump does not reveal tokens; a token in a CI secret store or a shell history
+is as good as the owner's session until it is revoked or expires. The audit
+log records who created and revoked each token. Disabling an account stops
+all its tokens at once.
+
 ---
 
 ## The AI assistant

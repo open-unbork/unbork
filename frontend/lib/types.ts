@@ -1738,3 +1738,21 @@ export interface InvestigationRef {
   status: string
   created_at: string
 }
+
+/** An API token (C-030). The token itself is only in `ApiTokenCreated`. */
+export interface ApiToken {
+  id: number
+  user_id: number
+  name: string
+  token_prefix: string
+  /** The permissions the token is limited to; null for all its owner holds. */
+  permissions: string[] | null
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export interface ApiTokenCreated extends ApiToken {
+  token: string
+}

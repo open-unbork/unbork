@@ -15,6 +15,7 @@ that had imported ``ai_sessions`` but not ``action_runs``.
 """
 
 from app.models.action_run import ActionHostRun, ActionRun
+from app.models.api_token import ApiToken
 from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.drift_sample import DriftSample
@@ -97,6 +98,7 @@ __all__ = [
     "Base",
     "ActionRun",
     "ActionHostRun",
+    "ApiToken",
     "User",
     "UserIdentity",
     "HostGroup",

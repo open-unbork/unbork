@@ -10,6 +10,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **API tokens.** Call the API with `Authorization: Bearer`, limited to the
+  permissions you choose, with expiry and revocation (Settings › Access ›
+  API tokens; admins revoke anyone's on the Users page). Only a hash is
+  stored. See `docs/api-tokens.md`.
+
 - **Structured run results.** Data a playbook sets with `set_stats` is
   stored per host, returned by the run API (`host_runs[].results`) and
   shown on the run page. A group-dispatch playbook keys per-member data

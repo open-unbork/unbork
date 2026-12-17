@@ -97,7 +97,11 @@ logger = logging.getLogger(__name__)
 #:      is asked about before the host is claimed; a refusal or deferral
 #:      answers 409 and nothing is queued) and
 #:      ``RunRequest.action_host_run_id``.
-PLUGIN_API = "1.9"
+#: 1.10 API tokens: the ``tokens.manage`` permission (held by every role),
+#:      and :func:`permissions_for` narrows the resolver's answer to the
+#:      permissions of the API token in use, if it is limited
+#:      (``app.auth.api_tokens.token_in_use``).
+PLUGIN_API = "1.10"
 
 
 class Role(StrEnum):
@@ -125,9 +129,10 @@ class Permission(StrEnum):
     INTEGRATIONS_MANAGE = "integrations.manage"
     SETTINGS_MANAGE = "settings.manage"
     USERS_MANAGE = "users.manage"
+    TOKENS_MANAGE = "tokens.manage"
 
 
-_VIEWER = frozenset({Permission.HOSTS_VIEW, Permission.AUDIT_VIEW})
+_VIEWER = frozenset({Permission.HOSTS_VIEW, Permission.AUDIT_VIEW, Permission.TOKENS_MANAGE})
 _OPERATOR = _VIEWER | {
     Permission.CONFIG_EDIT,
     Permission.SYNC_RUN,
@@ -381,7 +386,13 @@ async def permissions_for(user: User, scope: BoundScope | None = None) -> frozen
     """What *user* may do, globally or within *scope*."""
     if not user.is_active:
         return frozenset()
-    return await _permission_resolver(user, scope)
+    granted = await _permission_resolver(user, scope)
+    # C-030: a limited API token narrows whatever the resolver answered,
+    # so a token never exceeds its owner, also under a scoped resolver.
+    token = getattr(user, "_api_token", None)
+    if token is not None and token.permissions is not None:
+        return frozenset(granted) & frozenset(token.permissions)
+    return granted
 
 
 async def visible_host_ids(user: User) -> set[int] | None:

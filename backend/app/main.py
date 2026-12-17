@@ -28,6 +28,7 @@ from app.api.admin_users import router as admin_users_router
 from app.api.ai import router as ai_router
 from app.api.alerts import assistant_router as alerts_assistant_router
 from app.api.alerts import router as alerts_router
+from app.api.api_tokens import router as api_tokens_router
 from app.api.audit import router as audit_router
 from app.api.auth_setup import me_router
 from app.api.auth_setup import router as auth_setup_router
@@ -743,6 +744,7 @@ def _include_api_routers(app: FastAPI) -> None:
     app.include_router(scheduled_actions_router, prefix="/api")
     app.include_router(scans_router, prefix="/api")
     app.include_router(admin_users_router, prefix="/api")
+    app.include_router(api_tokens_router, prefix="/api")
     app.include_router(settings_router, prefix="/api")
     app.include_router(services_router, prefix="/api")
     app.include_router(service_drift_router, prefix="/api")
