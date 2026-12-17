@@ -8,8 +8,8 @@ import { Dot, Empty, Panel, Tag, toneVar, type Tone } from "@/components/ld"
 import { OP, moduleErrors, realChanges, type HostPlan, type Phase, type PlanBreakdown } from "../model"
 import { ResizeHandle } from "@/components/ld/resize-handle"
 import { CollapsedStrip } from "@/components/shell/collapsed-strip"
-import { COLUMN_LIMITS, PANE_W, RAIL_W } from "@/components/shell/widths"
-import { fitWidth, roomFor, useRailLayout } from "@/lib/rail-layout"
+import { COLUMN_LIMITS } from "@/components/shell/widths"
+import { fitWidth, roomFor, shellWidth, useRailLayout } from "@/lib/rail-layout"
 import { useViewportWidth } from "@/hooks/use-viewport"
 
 /** Step 2: every host's dry-run diff, with the run's selection on the left edge. */
@@ -212,7 +212,7 @@ export function PlanSidebar({
   // Resizable and collapsible, remembered per user (C-076).
   const { layout, setWidth, setCollapsed } = useRailLayout()
   const vw = useViewportWidth()
-  const width = fitWidth("review", layout.cols.review?.width, roomFor(vw, RAIL_W + PANE_W))
+  const width = fitWidth("review", layout.cols.review?.width, roomFor(vw, shellWidth(layout)))
   if (layout.cols.review?.collapsed) {
     return <CollapsedStrip label="plan summary" edge="right" onOpen={() => setCollapsed("review", false)} />
   }

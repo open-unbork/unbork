@@ -11,18 +11,21 @@ export function CollapsedStrip({
   label,
   edge,
   onOpen,
+  title,
   className = "",
 }: {
   label: string
   edge: "left" | "right"
   onOpen: () => void
+  /** Tooltip, when it should say more than "Open <label>" (a shortcut). */
+  title?: string
   className?: string
 }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      title={`Open ${label}`}
+      title={title ?? `Open ${label}`}
       aria-label={`Open ${label}`}
       className={`shrink-0 border-0 border-line bg-surface text-[9px] text-text-faint ${edge === "left" ? "border-r" : "border-l"} ${className}`}
       style={{ width: COLLAPSED_STRIP_W }}

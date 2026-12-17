@@ -47,9 +47,6 @@ export function ThemeToggle({ compact }: { compact?: boolean }) {
   )
 }
 
-// The rail widths live with every other column's, in `widths.ts`.
-export { RAIL_W, RAIL_W_EXPANDED } from "./widths"
-
 /**
  * Pattern A shell: a rail of four zones at a fixed cost, plus Settings and
  * the account at the foot. The rail never grows with the feature count —

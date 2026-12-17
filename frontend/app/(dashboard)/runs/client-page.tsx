@@ -1,7 +1,7 @@
 "use client"
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { RUN_PAGE_SIZES, useRunStream, type ActivityKind, type ActivityStatus } from "@/lib/activity"
+import { RUN_PAGE_SIZES, RUN_PAGE_SIZE_DEFAULT, RUN_STREAM_MAX_OFFSET, useRunStream, type ActivityKind, type ActivityStatus } from "@/lib/activity"
 import { shortAgo } from "@/lib/fleet"
 import { JOB_STATUS, def } from "@/lib/status"
 import { Dot, Filter, PageHead, Pager, Table, Tag } from "@/components/ld"
@@ -26,8 +26,9 @@ export default function RunsPage() {
   const kind = kindParam && kindParam in KIND_LABEL ? (kindParam as ActivityKind) : "all"
   const status = statusParam && (STATUSES as string[]).includes(statusParam) ? (statusParam as ActivityStatus) : "all"
   const sizeParam = Number(search.get("size"))
-  const size = (RUN_PAGE_SIZES as readonly number[]).includes(sizeParam) ? sizeParam : 50
-  const page = Math.max(0, Math.floor(Number(search.get("page")) || 1) - 1)
+  const size = (RUN_PAGE_SIZES as readonly number[]).includes(sizeParam) ? sizeParam : RUN_PAGE_SIZE_DEFAULT
+  const lastServed = Math.floor(RUN_STREAM_MAX_OFFSET / size)
+  const page = Math.min(lastServed, Math.max(0, Math.floor(Number(search.get("page")) || 1) - 1))
   const setQuery = (patch: Record<string, string | null>) => {
     const q = new URLSearchParams(search.toString())
     for (const [k, v] of Object.entries(patch)) {
@@ -66,13 +67,15 @@ export default function RunsPage() {
           <Filter label="status" value={status} onChange={(k) => setQuery({ status: k === "all" ? null : k, page: null })} options={STATUSES.map((k) => ({ k, label: def(JOB_STATUS, k).label, n: data?.statuses[k] ?? 0 }))} />
           <span className="ml-auto">
             <Pager
-              total={total}
+              // The stream serves offsets up to RUN_STREAM_MAX_OFFSET; the
+              // pager offers no page past it.
+              total={Math.min(total, (lastServed + 1) * size)}
               page={page}
               size={size}
               sizes={RUN_PAGE_SIZES}
               noun="runs"
               onPage={(p) => setQuery({ page: p > 0 ? String(p + 1) : null })}
-              onSize={(n) => setQuery({ size: n === 50 ? null : String(n), page: null })}
+              onSize={(n) => setQuery({ size: n === RUN_PAGE_SIZE_DEFAULT ? null : String(n), page: null })}
             />
           </span>
         </div>

@@ -6,7 +6,7 @@ import { COLUMN_LIMITS } from "@/components/shell/widths"
 const auth = vi.hoisted(() => ({ user: { id: 1 } as { id: number } | null }))
 vi.mock("@/lib/auth", () => ({ useAuth: () => auth }))
 
-import { resetRailLayoutCache, useRailLayout } from "./rail-layout"
+import { flushRailLayout, resetRailLayoutCache, useRailLayout } from "./rail-layout"
 
 describe("useRailLayout", () => {
   beforeEach(() => {
@@ -19,11 +19,35 @@ describe("useRailLayout", () => {
     const { result } = renderHook(() => useRailLayout())
     act(() => result.current.setWidth("pane", 250))
     expect(result.current.layout.cols.pane?.width).toBe(250)
+    flushRailLayout()
     expect(JSON.parse(window.localStorage.getItem("unbork.layout.1")!).cols.pane.width).toBe(250)
 
     auth.user = { id: 2 }
     const other = renderHook(() => useRailLayout())
     expect(other.result.current.layout.cols.pane).toBeUndefined()
+  })
+
+  it("stores a drag once it pauses, and ignores moves that change nothing", () => {
+    vi.useFakeTimers()
+    try {
+      let renders = 0
+      const { result } = renderHook(() => {
+        renders += 1
+        return useRailLayout()
+      })
+      act(() => result.current.setWidth("pane", 200))
+      act(() => result.current.setWidth("pane", 210))
+      expect(window.localStorage.getItem("unbork.layout.1")).toBeNull()
+      const before = renders
+      act(() => result.current.setWidth("pane", 210))
+      act(() => result.current.setWidth("pane", 99_999))
+      act(() => result.current.setWidth("pane", 99_999))
+      expect(renders).toBe(before + 1) // only the move to the maximum
+      act(() => vi.advanceTimersByTime(200))
+      expect(JSON.parse(window.localStorage.getItem("unbork.layout.1")!).cols.pane.width).toBe(COLUMN_LIMITS.pane.max)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("survives a reload", () => {
@@ -43,6 +67,7 @@ describe("useRailLayout", () => {
     expect(result.current.layout).toEqual({ rail: { expanded: false }, cols: {} })
     // The old key is left in place, and no longer read for this user.
     expect(window.localStorage.getItem("unbork.rail")).not.toBeNull()
+    flushRailLayout() // a reload stores first (pagehide)
     resetRailLayoutCache()
     expect(renderHook(() => useRailLayout()).result.current.layout.rail.expanded).toBe(false)
   })

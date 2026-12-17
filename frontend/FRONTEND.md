@@ -73,7 +73,7 @@ write a `w-[NNNpx]` for one inline.
 |---|---|---|
 | `RAIL_W` / `RAIL_W_EXPANDED` | 50 / 150 | the zone rail, icons only / with names |
 | `PANE_W` | 168 | the zone pane, every zone |
-| `PANE_STRIP_W` | 13 | the strip that reopens a collapsed pane |
+| `COLLAPSED_STRIP_W` | 13 | the strip that reopens a collapsed column, the pane included |
 | `MODULE_LIST_W` | 180 | a group's Config tab, the module list (md and up) |
 | `SESSION_LIST_W` | 260 | the Assistant's session list (lg and up) |
 | `SESSION_ASIDE_W` | 268 | the Assistant's session settings (lg and up) |

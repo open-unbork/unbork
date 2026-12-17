@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { useAuth } from "@/lib/auth"
-import { COLUMN_LIMITS, CONTENT_MIN_W, type ResizableColumn } from "@/components/shell/widths"
+import { COLLAPSED_STRIP_W, COLUMN_LIMITS, CONTENT_MIN_W, RAIL_W, RAIL_W_EXPANDED, type ResizableColumn } from "@/components/shell/widths"
 
 /**
  * The shell's layout as an operator left it (C-076): the rail expanded or
@@ -50,6 +50,14 @@ export function fitWidth(col: ResizableColumn, stored: number | undefined, room?
   const w = clampWidth(col, stored ?? COLUMN_LIMITS[col].def)
   if (room === undefined) return w
   return Math.max(COLUMN_LIMITS[col].min, Math.min(w, Math.floor(room)))
+}
+
+/** The px the rail and a docked pane take in this layout, as drawn at
+ *  most (the shell may narrow the pane further on a small window). */
+export function shellWidth(layout: RailLayout): number {
+  const rail = layout.rail.expanded ? RAIL_W_EXPANDED : RAIL_W
+  const pane = layout.cols.pane?.collapsed ? COLLAPSED_STRIP_W : fitWidth("pane", layout.cols.pane?.width)
+  return rail + pane
 }
 
 /** `room` for a column beside `others` px of other columns in a window `viewport` wide. */
@@ -107,15 +115,34 @@ function read(key: string): RailLayout {
   return layout
 }
 
+// Storage writes wait for a quiet moment: a drag calls write() on every
+// pointer move, and setItem is synchronous.
+const STORE_DELAY_MS = 150
+const pending = new Map<string, RailLayout>()
+let storeTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Write the layouts still waiting to be stored (also run on pagehide). */
+export function flushRailLayout(): void {
+  if (storeTimer) clearTimeout(storeTimer)
+  storeTimer = null
+  pending.forEach((layout, key) => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(layout))
+    } catch {
+      /* unwritable: the change still applies to this page */
+    }
+  })
+  pending.clear()
+}
+
+if (typeof window !== "undefined") window.addEventListener("pagehide", flushRailLayout)
+
 function write(key: string, layout: RailLayout | null): void {
-  cache.set(key, layout ?? DEFAULT_LAYOUT)
-  try {
-    if (layout) window.localStorage.setItem(key, JSON.stringify(layout))
-    // Reset keeps an explicit default, so the legacy key is not read again.
-    else window.localStorage.setItem(key, JSON.stringify(DEFAULT_LAYOUT))
-  } catch {
-    /* unwritable: the change still applies to this page */
-  }
+  // Reset stores an explicit default, so the legacy key is not read again.
+  const next = layout ?? DEFAULT_LAYOUT
+  cache.set(key, next)
+  pending.set(key, next)
+  if (!storeTimer) storeTimer = setTimeout(flushRailLayout, STORE_DELAY_MS)
   listeners.forEach((l) => l())
 }
 
@@ -127,6 +154,9 @@ function subscribe(listener: () => void): () => void {
 /** For tests: forget what was read. */
 export function resetRailLayoutCache(): void {
   cache.clear()
+  pending.clear()
+  if (storeTimer) clearTimeout(storeTimer)
+  storeTimer = null
 }
 
 export interface RailLayoutApi {
@@ -151,6 +181,8 @@ export function useRailLayout(): RailLayoutApi {
   const patchCol = useCallback(
     (col: ResizableColumn, patch: ColumnState) => {
       const cur = read(key)
+      const prev = cur.cols[col]
+      if (Object.entries(patch).every(([k, v]) => prev?.[k as keyof ColumnState] === v)) return // clamped, or no change
       write(key, { ...cur, cols: { ...cur.cols, [col]: { ...cur.cols[col], ...patch } } })
     },
     [key],

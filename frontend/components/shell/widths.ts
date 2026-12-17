@@ -32,9 +32,6 @@ export const RAIL_W_EXPANDED = 150
  */
 export const PANE_W = 168
 
-/** The strip that reopens a collapsed pane. */
-export const PANE_STRIP_W = 13
-
 /** A group's Config tab: the module list beside the editor (md and up). */
 export const MODULE_LIST_W = 180
 
@@ -62,5 +59,5 @@ export type ResizableColumn = keyof typeof COLUMN_LIMITS
 /** The page content never gets narrower than this because of a column. */
 export const CONTENT_MIN_W = 480
 
-/** A collapsed column's strip, the same as the pane's. */
-export const COLLAPSED_STRIP_W = PANE_STRIP_W
+/** The strip a collapsed column (the pane included) leaves to reopen it. */
+export const COLLAPSED_STRIP_W = 13

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { COLUMN_LIMITS, CONTENT_MIN_W } from "@/components/shell/widths"
-import { clampWidth, fitWidth, layoutKey, parseLayout, roomFor } from "./rail-layout"
+import { COLLAPSED_STRIP_W, COLUMN_LIMITS, CONTENT_MIN_W, RAIL_W, RAIL_W_EXPANDED } from "@/components/shell/widths"
+import { DEFAULT_LAYOUT, clampWidth, fitWidth, layoutKey, parseLayout, roomFor, shellWidth } from "./rail-layout"
 
 describe("rail layout", () => {
   it("is keyed per user, with a key for nobody signed in", () => {
@@ -48,5 +48,13 @@ describe("rail layout", () => {
       null,
     )
     expect(got).toEqual({ rail: { expanded: true }, cols: { pane: { width: COLUMN_LIMITS.pane.max, collapsed: true }, sessions: {} } })
+  })
+})
+
+describe("shellWidth", () => {
+  it("counts the rail and the pane as the operator left them", () => {
+    expect(shellWidth(DEFAULT_LAYOUT)).toBe(RAIL_W + COLUMN_LIMITS.pane.def)
+    expect(shellWidth({ rail: { expanded: true }, cols: { pane: { width: 320 } } })).toBe(RAIL_W_EXPANDED + 320)
+    expect(shellWidth({ rail: { expanded: false }, cols: { pane: { width: 320, collapsed: true } } })).toBe(RAIL_W + COLLAPSED_STRIP_W)
   })
 })

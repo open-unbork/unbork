@@ -10,8 +10,8 @@ import { formatTimestamp } from "@/lib/utils"
 import type { AISession } from "@/lib/types"
 import { CollapsedStrip } from "@/components/shell/collapsed-strip"
 import { ResizeHandle } from "@/components/ld/resize-handle"
-import { COLUMN_LIMITS, PANE_W, RAIL_W, SESSION_ASIDE_W } from "@/components/shell/widths"
-import { fitWidth, roomFor, useRailLayout } from "@/lib/rail-layout"
+import { COLUMN_LIMITS, SESSION_ASIDE_W } from "@/components/shell/widths"
+import { fitWidth, roomFor, shellWidth, useRailLayout } from "@/lib/rail-layout"
 import { useViewportWidth } from "@/hooks/use-viewport"
 
 export type SessionView = "active" | "archived"
@@ -77,7 +77,7 @@ export function SessionList({
   // Width and collapse apply from lg up, where the list is a column (C-076).
   const { layout, setWidth, setCollapsed } = useRailLayout()
   const vw = useViewportWidth()
-  const width = fitWidth("sessions", layout.cols.sessions?.width, roomFor(vw, RAIL_W + PANE_W + SESSION_ASIDE_W))
+  const width = fitWidth("sessions", layout.cols.sessions?.width, roomFor(vw, shellWidth(layout) + SESSION_ASIDE_W))
   const collapsed = !!layout.cols.sessions?.collapsed
   return (
     <>

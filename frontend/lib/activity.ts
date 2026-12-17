@@ -183,8 +183,12 @@ export interface RunStreamPage {
   statuses: Partial<Record<ActivityStatus, number>>
 }
 
-/** Page sizes the Runs page offers; 50 is the default. */
+/** Page sizes the Runs page offers, and its default. */
 export const RUN_PAGE_SIZES = [25, 50, 100] as const
+export const RUN_PAGE_SIZE_DEFAULT = 50
+/** The deepest offset the run stream serves (``MAX_OFFSET`` in
+ *  ``app/api/activity.py``); the pager stops there. */
+export const RUN_STREAM_MAX_OFFSET = 10_000
 
 /**
  * One page of runs (C-077): merged, filtered, counted and paged by the

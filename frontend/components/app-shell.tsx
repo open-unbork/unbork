@@ -6,7 +6,8 @@ import { useTheme } from "next-themes"
 import { can, useAuth } from "@/lib/auth"
 import { useViewportWidth } from "@/hooks/use-viewport"
 import { MobileRail, Rail, ThemeToggle } from "@/components/shell/rail"
-import { PANE_STRIP_W, PANE_W, RAIL_W, RAIL_W_EXPANDED } from "@/components/shell/widths"
+import { PANE_W, RAIL_W, RAIL_W_EXPANDED } from "@/components/shell/widths"
+import { CollapsedStrip } from "@/components/shell/collapsed-strip"
 import { fitWidth, roomFor, useRailLayout } from "@/lib/rail-layout"
 import { Pane } from "@/components/shell/pane"
 import { Palette } from "@/components/shell/palette"
@@ -139,16 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="absolute inset-0 z-20" style={{ left: railW, background: "var(--scrim)" }} onClick={() => setPaneOpen(false)} aria-hidden />
       )}
       {!mobile && hasPane && !paneOpen && (
-        <button
-          type="button"
-          onClick={() => setPaneOpen(true)}
-          title="Open pane — ["
-          aria-label="Open pane"
-          className="shrink-0 border-0 border-r border-line bg-surface text-[9px] text-text-faint"
-          style={{ width: PANE_STRIP_W }}
-        >
-          ›
-        </button>
+        <CollapsedStrip label="pane" edge="left" title="Open pane — [" onOpen={() => setPaneOpen(true)} />
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
