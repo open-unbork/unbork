@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.ssh_key import SSHKey
@@ -46,8 +46,7 @@ async def get_service_inventory(
     # Decrypt SSH key
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    master_key = get_master_key()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     # Fetch inventory via SSH
     raw_services = await list_all_services(host, db, private_key_pem)
@@ -91,8 +90,7 @@ async def run_service_command(
     # Decrypt SSH key
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    master_key = get_master_key()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     is_protected = body.service_name in PROTECTED_SERVICES
 
@@ -149,8 +147,7 @@ async def get_unit_file(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    master_key = get_master_key()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     cmd = f"systemctl cat {shlex.quote(service_name)}"
 

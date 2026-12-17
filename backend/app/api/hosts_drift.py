@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import require
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.hosts_mgmt.collector import collect_hosts_file
 from app.hosts_mgmt.diff import compute_hosts_diff, diff_entry_dict
@@ -79,7 +78,7 @@ async def check_hosts_drift(
         if not ssh_key:
             raise ValueError("SSH key not found")
 
-        private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
         # Get desired hosts entries config
         desired = await get_effective_hosts_entries(host_id, db)

@@ -45,9 +45,9 @@ async def _process_webhook_async(task, repo_id: int, commit_sha: str):
             if repo is None:
                 return
 
-            encrypted_ssh_key = await _encrypted_ssh_key(db, repo)
+            ssh_private_key = await _ssh_private_key(db, repo)
             try:
-                _git_repo, repo_dir = clone_repo(repo, encrypted_ssh_key=encrypted_ssh_key)
+                _git_repo, repo_dir = clone_repo(repo, ssh_private_key=ssh_private_key)
             except Exception as e:
                 logger.error("GitOps: failed to clone repo %s: %s", repo.name, e)
                 raise task.retry(exc=e)
@@ -118,20 +118,20 @@ async def _repo_needing_import(db, repo_id: int, commit_sha: str):
     return repo
 
 
-async def _encrypted_ssh_key(db, repo) -> bytes | None:
-    """The linked SSH key's ciphertext, for an SSH-key repo that has one."""
+async def _ssh_private_key(db, repo) -> str | None:
+    """The linked SSH key, revealed, for an SSH-key repo that has one."""
     from sqlalchemy import select
 
+    from app.crypto.secrets import reveal
     from app.models.git_repository import GitAuthType
     from app.models.ssh_key import SSHKey
 
-    encrypted_ssh_key = None
     if repo.auth_type == GitAuthType.ssh_key and repo.ssh_key_id:
         key_result = await db.execute(select(SSHKey).where(SSHKey.id == repo.ssh_key_id))
         ssh_key = key_result.scalar_one_or_none()
         if ssh_key:
-            encrypted_ssh_key = ssh_key.encrypted_private_key
-    return encrypted_ssh_key
+            return await reveal(ssh_key, "encrypted_private_key")
+    return None
 
 
 def _branch_tip(git_repo, repo, commit_sha: str) -> str:

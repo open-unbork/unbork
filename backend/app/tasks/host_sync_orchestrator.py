@@ -54,7 +54,7 @@ from sqlalchemy import select
 
 from app.db import task_session, with_task_engine
 from app.enum_utils import enum_str
-from app.sync.orchestrator import build_host_sync_plan, execute_host_sync_plan
+from app.sync.orchestrator import build_host_sync_plan, execute_host_sync_plan, reveal_private_key
 from app.tasks import celery_app
 
 if TYPE_CHECKING:
@@ -910,7 +910,6 @@ async def _orchestrate(
     and becomes an all-error outcome map plus its redacted message, so
     the caller still finalises.
     """
-    from app.crypto import decrypt_ssh_key
 
     timeout = _compute_timeout(modules_to_orchestrate)
 
@@ -940,7 +939,7 @@ async def _orchestrate(
                     host_id,
                     orchestrator_filter,
                     db,
-                    decrypt_key_fn=decrypt_ssh_key,
+                    reveal_key_fn=reveal_private_key,
                     ssh_key_path=ssh_key_path,
                 )
             module_outcomes, _playbook, _inventory = execute_host_sync_plan(

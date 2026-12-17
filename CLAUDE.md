@@ -508,6 +508,17 @@ snapshot provider through `register_snapshot_provider` (1.8).
   (`app/snapshots/recover.py`). `tests/test_snapshot_provider.py` fails
   when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
   around the interface.
+- `app/crypto/secrets.py` (1.11): every stored credential (the seven
+  `encrypted_*` columns) is read with `reveal(row, column)` /
+  `reveal_sync(row, column)` and written with `store(row, column, value)`;
+  nothing outside `app/crypto/` calls `encrypt_ssh_key`/`decrypt_ssh_key`
+  (`tests/test_secret_seam.py` fails on a new call).
+  `register_secret_provider()` adds a `SecretProvider` whose
+  `resolve(SecretRef(table, row_id, column), stored)` returns the
+  plaintext, `None` for "not mine", or raises `SecretUnavailable` (no
+  fallback to the column). `reveal` runs providers in a thread. Writes
+  always go to the column; `scripts/rotate_encryption_key.py` keeps
+  calling the cipher, because it rewrites what is stored.
 - API tokens (1.10): `Authorization: Bearer unb_...` is a second
   fastapi-users backend after the cookie (`app/auth/api_tokens.py`); a
   token acts as its owner, and `permissions_for()` intersects the

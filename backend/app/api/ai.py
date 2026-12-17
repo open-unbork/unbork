@@ -67,7 +67,7 @@ from app.ai.schemas import (
 from app.ai.service import AIDisabledError, BudgetExceededError
 from app.audit.logger import log_action
 from app.auth.permissions import require, require_on
-from app.crypto import encrypt_ssh_key, get_master_key
+from app.crypto.secrets import store
 from app.db import get_db
 from app.models.user import User
 from app.settings_service import get_setting_typed
@@ -209,7 +209,7 @@ async def create_provider(
     await db.flush()
 
     if payload.api_key:
-        provider.encrypted_api_key = encrypt_ssh_key(payload.api_key, get_master_key())
+        store(provider, "encrypted_api_key", payload.api_key)
         provider.credential_set_at = datetime.now(UTC)
     if payload.is_default:
         await _unset_other_defaults(db, provider.id)
@@ -289,7 +289,7 @@ async def update_provider(
 
     # Tri-state: absent keeps, "" clears, a value replaces.
     if api_key is not None:
-        provider.encrypted_api_key = encrypt_ssh_key(api_key, get_master_key()) if api_key else None
+        store(provider, "encrypted_api_key", api_key or None)
         # Cleared with the key, so an emptied provider does not keep
         # reporting an expiry for a credential it no longer holds.
         provider.credential_set_at = datetime.now(UTC) if api_key else None

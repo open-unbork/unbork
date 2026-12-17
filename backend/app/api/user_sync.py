@@ -8,8 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api._group_sync import group_member_ids_or_400, sync_group_members
 from app.api.sync import SyncJobResponse
 from app.auth.permissions import require, row_scope
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.host_module_status import HostModuleStatus
@@ -76,7 +75,7 @@ async def check_user_drift(
         if not ssh_key:
             raise ValueError("SSH key not found")
 
-        private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
         desired_users = await get_effective_users(host_id, db)
         desired_groups = await get_effective_groups(host_id, db)
@@ -222,7 +221,7 @@ async def plan_user_sync(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     desired_users = [u.model_dump() for u in effective_users]
     desired_groups = [g.model_dump() for g in effective_groups]

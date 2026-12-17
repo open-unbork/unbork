@@ -35,8 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.actions.rollback_policy import HELD_STATES
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.models.action_run import ActionHostRun, ActionRun
 from app.proxmox.client import ProxmoxClient, ProxmoxError
 from app.proxmox.models import ProxmoxNode
@@ -119,12 +118,11 @@ async def find_orphaned_snapshots(
     nodes_result = await db.execute(select(ProxmoxNode))
     proxmox_nodes: list[ProxmoxNode] = list(nodes_result.scalars().all())
 
-    master_key = get_master_key()
     orphans: list[dict] = []
 
     for pn in proxmox_nodes:
         try:
-            token_secret = decrypt_ssh_key(pn.encrypted_token_secret, master_key)
+            token_secret = await reveal(pn, "encrypted_token_secret")
         except Exception as exc:
             logger.warning(
                 "Cannot decrypt token for ProxmoxNode id=%d name=%r: %s",
@@ -255,12 +253,11 @@ async def cleanup_orphaned_snapshots(
     nodes_result = await db.execute(select(ProxmoxNode))
     proxmox_nodes_by_id: dict[int, ProxmoxNode] = {pn.id: pn for pn in nodes_result.scalars().all()}
 
-    master_key = get_master_key()
     clients: dict[int, ProxmoxClient] = {}
 
     for node_id, pn in proxmox_nodes_by_id.items():
         try:
-            token_secret = decrypt_ssh_key(pn.encrypted_token_secret, master_key)
+            token_secret = await reveal(pn, "encrypted_token_secret")
             clients[node_id] = ProxmoxClient(
                 api_url=pn.api_url,
                 token_id=pn.token_id,

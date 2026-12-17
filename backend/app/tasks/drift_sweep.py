@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from app.models.host import Host
     from app.models.host_module_status import HostModuleStatus
 
+from app.crypto.secrets import reveal
 from app.tasks import celery_app
 
 logger = logging.getLogger(__name__)
@@ -418,8 +419,6 @@ async def load_private_key_pem(host: Host, db: AsyncSession) -> str | None:
     """
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.models.ssh_key import SSHKey
 
     if not host.ssh_key_id:
@@ -430,7 +429,7 @@ async def load_private_key_pem(host: Host, db: AsyncSession) -> str | None:
     if not ssh_key:
         return None
 
-    return decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    return await reveal(ssh_key, "encrypted_private_key")
 
 
 def write_drift_verdict(hms: HostModuleStatus, *, drifted: bool, collected_state: object) -> None:

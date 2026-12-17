@@ -250,9 +250,7 @@ class _Env:
         if self.spec.always_connects:
             ps.append(patch(f"{self.spec.module}._maybe_update_host_ip", new=AsyncMock()))
         if self.decrypt_error is not None:
-            ps.append(
-                patch("app.crypto.encryption.decrypt_ssh_key", side_effect=self.decrypt_error)
-            )
+            ps.append(patch("app.crypto.secrets.decrypt_ssh_key", side_effect=self.decrypt_error))
         return ps
 
 

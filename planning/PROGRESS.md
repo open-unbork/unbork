@@ -183,3 +183,5 @@ Work branch: `claude/project-thread-1jhtaa` (the session's assigned branch, in p
 ## 2026-12-17 Stage 7 started
 
 Work branch: `claude/project-thread-a582kz` (the session's assigned branch, in place of `roadmap/stage-7`). Base: `ab61ced` (dev after #330). Entry criterion: Dennis said to start ("Go ahead", 2026-12-17).
+- 2026-12-17 C-030 review 7b9aaf4. Migration 0072, PLUGIN_API 1.10. 20 new tests; permission, scope, auth, CSRF and extension suites pass. UI not yet checked in a browser.
+- 2026-12-17 S-004 review 537b56b. PLUGIN_API 1.11. 66 call sites in 45 files; 17 new tests; crypto, rotation, webhook-secret, git and SSH suites pass. No stack check on lin-manager-2 yet.

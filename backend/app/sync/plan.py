@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel
 
 from app.ansible_runtime.outcomes import determine_modules_to_run
+from app.crypto.secrets import reveal
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -469,7 +470,6 @@ async def prepare_host_plan(
     """
     from sqlalchemy import select
 
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.models.host import Host
     from app.models.ssh_key import SSHKey
 
@@ -485,7 +485,7 @@ async def prepare_host_plan(
             await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
         ).scalar_one_or_none()
         if ssh_key is not None:
-            private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+            private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     plans: list[tuple[str, Collect | Exception]] = []
     for module in modules:

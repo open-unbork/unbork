@@ -75,6 +75,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -654,7 +655,6 @@ async def _prepare_member(
     from sqlalchemy import select
 
     from app.ansible_runtime.known_hosts import write_known_hosts
-    from app.crypto import decrypt_ssh_key
     from app.models.action_run import ActionHostRun
     from app.models.ssh_key import SSHKey
 
@@ -683,7 +683,7 @@ async def _prepare_member(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_text = await reveal(ssh_key, "encrypted_private_key")
     key_path = _write_member_key(private_key_text)
     ssh_key_paths.append(key_path)
 

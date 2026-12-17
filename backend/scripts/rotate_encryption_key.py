@@ -28,6 +28,9 @@ from typing import Any
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# The cipher directly, not app.crypto.secrets: rotation rewrites whatever
+# blob is stored in the database and must never ask a secret provider an
+# extension registered (S-004).
 from app.crypto.encryption import decrypt_ssh_key, encrypt_ssh_key
 
 # ---------------------------------------------------------------------------

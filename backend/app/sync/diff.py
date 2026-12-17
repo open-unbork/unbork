@@ -1,6 +1,7 @@
 import logging
 from dataclasses import dataclass, field
 
+from app.crypto.secrets import reveal
 from app.enum_utils import enum_str
 from app.rules.model import ChainPolicies, FirewallRuleSpec
 
@@ -101,7 +102,6 @@ async def firewall_ssh_key(host, db) -> str | None:
     backend is known and the host has a key. ``None`` otherwise."""
     from sqlalchemy import select
 
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.models.ssh_key import SSHKey
 
     if enum_str(host.firewall_backend) == "unknown" or not host.ssh_key_id:
@@ -110,7 +110,7 @@ async def firewall_ssh_key(host, db) -> str | None:
     ssh_key = key_result.scalar_one_or_none()
     if not ssh_key:
         return None
-    return decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    return await reveal(ssh_key, "encrypted_private_key")
 
 
 async def read_firewall_state(host, private_key_pem: str | None, db=None, *, conn=None):
@@ -157,7 +157,6 @@ async def fetch_current_state(host_id: int, db) -> list[FirewallRuleSpec]:
     """
     from sqlalchemy import select
 
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.models.host import Host
     from app.models.ssh_key import SSHKey
     from app.sync.collector import collect_current_rules
@@ -176,8 +175,7 @@ async def fetch_current_state(host_id: int, db) -> list[FirewallRuleSpec]:
     if not ssh_key:
         return []
 
-    master_key = get_master_key()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     try:
         return await collect_current_rules(

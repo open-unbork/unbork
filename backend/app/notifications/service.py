@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.redaction import redact
+from app.crypto.secrets import reveal_sync
 from app.notifications.email import SMTPConfig
 from app.notifications.events import EVENT_KEYS
 from app.notifications.models import (
@@ -75,9 +76,7 @@ def smtp_config(row: SMTPSettings, *, password: str | None = None) -> SMTPConfig
     draft the operator has not saved yet.
     """
     if password is None and row.encrypted_password:
-        from app.crypto import decrypt_ssh_key, get_master_key
-
-        password = decrypt_ssh_key(row.encrypted_password, get_master_key())
+        password = reveal_sync(row, "encrypted_password")
     return SMTPConfig(
         host=row.host,
         port=row.port,

@@ -30,7 +30,7 @@ async def _run(db, conn, command="uptime"):
     ctx = ToolContext(db=db, session_id=1, autonomy_level="read_only", target_host_ids=[host.id])
     with (
         patch.object(ssh_tool, "ssh_connect_host", new=fake_connect),
-        patch.object(ssh_tool, "decrypt_ssh_key", return_value="pem"),
+        patch("app.crypto.secrets.decrypt_ssh_key", return_value="pem"),
         patch.object(ssh_tool.asyncssh, "import_private_key", return_value=object()),
     ):
         return await ssh_tool._run_ssh_command.run(ctx, {"host_id": host.id, "command": command})

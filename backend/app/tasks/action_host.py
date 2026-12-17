@@ -43,6 +43,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from app.crypto.key_files import key_tempfile
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -118,7 +119,6 @@ async def _preflight_reachable(host_id: int, ssh_key_path: str) -> tuple[bool, s
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.db import task_session
     from app.models.host import Host
     from app.models.ssh_key import SSHKey
@@ -140,7 +140,7 @@ async def _preflight_reachable(host_id: int, ssh_key_path: str) -> tuple[bool, s
                 ).scalar_one_or_none()
                 if ssh_key is None:
                     return False, "host has no SSH key"
-                private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+                private_pem = await reveal(ssh_key, "encrypted_private_key")
                 imported_key = asyncssh.import_private_key(private_pem)
                 async with ssh_connect_host(host, db, client_keys=[imported_key]) as conn:
                     await conn.run("true", check=False)
@@ -608,7 +608,7 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
     from sqlalchemy import select
 
     from app.actions.registry import ACTION_REGISTRY, ensure_registry_current
-    from app.crypto import decrypt_ssh_key, get_master_key
+    from app.crypto import get_master_key
     from app.db import task_session
     from app.models.action_run import ActionHostRun, ActionRun
     from app.models.host import Host
@@ -654,7 +654,7 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
             await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
         ).scalar_one()
         master_key = get_master_key()
-        private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+        private_key_text = await reveal(ssh_key, "encrypted_private_key")
 
         action = ACTION_REGISTRY.get(run.action_key)
         if action is None:

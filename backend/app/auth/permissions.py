@@ -101,7 +101,11 @@ logger = logging.getLogger(__name__)
 #:      and :func:`permissions_for` narrows the resolver's answer to the
 #:      permissions of the API token in use, if it is limited
 #:      (``app.auth.api_tokens.token_in_use``).
-PLUGIN_API = "1.10"
+#: 1.11 ``app.crypto.secrets``: ``SecretRef``, ``SecretProvider``,
+#:      ``register_secret_provider``, ``SecretUnavailable`` (answer for a
+#:      stored credential from somewhere else; asked in registration order,
+#:      then the database column is decrypted as before).
+PLUGIN_API = "1.11"
 
 
 class Role(StrEnum):

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
-from app.crypto import decrypt_ssh_key, encrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal, store
 from app.db import get_db
 from app.grafana.client import PrometheusClient, PrometheusError
 from app.grafana.metrics import fetch_fleet_metrics, fetch_host_metrics
@@ -52,7 +52,7 @@ async def _decrypt_token(inst: GrafanaInstance) -> str | None:
     if inst.encrypted_token is None:
         return None
     try:
-        return decrypt_ssh_key(inst.encrypted_token, get_master_key())
+        return await reveal(inst, "encrypted_token")
     except Exception:
         return None
 
@@ -131,11 +131,11 @@ async def create_instance(
         org_id=body.org_id,
         auth_type=body.auth_type,
         username=body.username if body.auth_type == "basic" else None,
-        encrypted_token=(encrypt_ssh_key(secret, get_master_key()) if secret else None),
         verify_ssl=body.verify_ssl,
         ca_cert_pem=body.ca_cert_pem,
         is_default=make_default,
     )
+    store(inst, "encrypted_token", secret)
     db.add(inst)
     await db.flush()
     if make_default:
@@ -207,7 +207,7 @@ async def update_instance(
         inst.username = body.username or None
     if body.token is not None:
         # Blank string = clear the secret; non-blank = replace.
-        inst.encrypted_token = encrypt_ssh_key(body.token, get_master_key()) if body.token else None
+        store(inst, "encrypted_token", body.token or None)
     if body.verify_ssl is not None:
         inst.verify_ssl = body.verify_ssl
     if body.ca_cert_pem is not None:

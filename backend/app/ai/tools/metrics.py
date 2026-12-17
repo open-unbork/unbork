@@ -12,8 +12,7 @@ import logging
 from typing import Any
 
 from app.ai.tools.base import ToolContext, ToolResult, tool
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.grafana.client import PrometheusClient, PrometheusError
 from app.grafana.schemas import derive_query_url
 from app.grafana.service import instance_for_query
@@ -87,7 +86,7 @@ async def _query_mimir(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     token: str | None = None
     if instance.encrypted_token:
         try:
-            token = decrypt_ssh_key(instance.encrypted_token, get_master_key())
+            token = await reveal(instance, "encrypted_token")
         except Exception:
             logger.warning("ai: could not decrypt Mimir token for instance %s", instance.id)
 
@@ -188,7 +187,7 @@ async def _query_mimir_range(ctx: ToolContext, args: dict[str, Any]) -> ToolResu
     token: str | None = None
     if instance.encrypted_token:
         try:
-            token = decrypt_ssh_key(instance.encrypted_token, get_master_key())
+            token = await reveal(instance, "encrypted_token")
         except Exception:
             logger.warning("ai: could not decrypt Mimir token for instance %s", instance.id)
 

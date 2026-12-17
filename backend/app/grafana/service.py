@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crypto.secrets import reveal_sync
 from app.grafana.models import GrafanaInstance
 
 
@@ -55,10 +56,7 @@ def client_for_instance(instance: GrafanaInstance):
     token: str | None = None
     if instance.encrypted_token:
         try:
-            from app.crypto import get_master_key
-            from app.crypto.encryption import decrypt_ssh_key
-
-            token = decrypt_ssh_key(instance.encrypted_token, get_master_key())
+            token = reveal_sync(instance, "encrypted_token")
         except Exception:
             import logging
 

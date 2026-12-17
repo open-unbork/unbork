@@ -26,6 +26,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from app.crypto.secrets import reveal_sync
 from app.snapshots.provider import GB as _GB
 from app.snapshots.provider import (
     Capabilities,
@@ -142,14 +143,12 @@ class MemoryPlan:
 
 def client_for(node: Any) -> Any:
     """An API client for a configured ``ProxmoxNode``."""
-    from app.crypto.encryption import decrypt_ssh_key  # noqa: PLC0415
-    from app.crypto.key_management import get_master_key  # noqa: PLC0415
     from app.proxmox import client as proxmox_client  # noqa: PLC0415
 
     return proxmox_client.ProxmoxClient(
         api_url=node.api_url,
         token_id=node.token_id,
-        token_secret=decrypt_ssh_key(node.encrypted_token_secret, get_master_key()),
+        token_secret=reveal_sync(node, "encrypted_token_secret"),
         verify_ssl=node.verify_ssl,
         ca_cert_pem=node.ca_cert_pem,
     )

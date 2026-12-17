@@ -29,8 +29,7 @@ from typing import Any
 
 from app.ai.redaction import redact
 from app.ai.tools.base import ToolContext, ToolResult, tool
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.grafana.client import PrometheusClient, PrometheusError
 from app.grafana.schemas import derive_query_url
 from app.grafana.service import instance_for_query
@@ -72,7 +71,7 @@ async def _client_for(
     token: str | None = None
     if instance.encrypted_token:
         try:
-            token = decrypt_ssh_key(instance.encrypted_token, get_master_key())
+            token = await reveal(instance, "encrypted_token")
         except Exception:
             logger.warning("ai: could not decrypt %s token for instance %s", kind, instance.id)
     return PrometheusClient(

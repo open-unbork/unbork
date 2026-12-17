@@ -15,6 +15,7 @@ nothing upstream of it does.
 import logging
 from datetime import UTC
 
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -38,8 +39,6 @@ async def _collect_and_diff(host, hms, db):
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.metrics.recorder import record_drift_sample
     from app.models.host_module_status import HostModuleStatus
     from app.models.ssh_key import SSHKey
@@ -59,7 +58,7 @@ async def _collect_and_diff(host, hms, db):
     if not ssh_key:
         return None
 
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     _t0 = time.monotonic()
     actual = await collect_resolver_state(host, db, private_key_pem, effective.resolver_type)

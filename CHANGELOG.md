@@ -73,6 +73,9 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Stored credentials are read through one module (`app.crypto.secrets`),
+  which an extension can extend with a secret provider. No behaviour
+  change.
 - Durations over a day show days ("3d 4h") everywhere they appear: the
   Overview, the sync tray, a host's recent runs, the pending-run reasons and
   a rollback's "writes discarded", which now uses that shared format too.

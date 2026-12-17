@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api._group_sync import group_member_ids_or_400, sync_group_members
 from app.api.sync import SyncJobResponse
 from app.auth.permissions import require, row_scope
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.ssh_key import SSHKey
@@ -61,8 +61,7 @@ async def plan_service_sync(
     # Decrypt SSH key for collection
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    master_key = get_master_key()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     # Collect current states
     service_names = [s.service_name for s in effective]

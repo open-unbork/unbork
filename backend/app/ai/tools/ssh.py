@@ -26,8 +26,7 @@ from sqlalchemy import select
 from app.ai.redaction import redact
 from app.ai.safety import Verdict, classify_command, is_allowed
 from app.ai.tools.base import ToolContext, ToolResult, tool
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.models.host import Host
 from app.models.ssh_key import SSHKey
 from app.ssh_utils import HostKeyMismatchError, ssh_connect_host
@@ -248,7 +247,7 @@ async def _host_and_client_key(
         )
 
     try:
-        private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_pem = await reveal(ssh_key, "encrypted_private_key")
         imported_key = asyncssh.import_private_key(private_pem)
     except Exception as exc:
         logger.warning("ai session %s: SSH key unusable: %s", ctx.session_id, exc)

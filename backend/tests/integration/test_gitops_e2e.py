@@ -559,7 +559,7 @@ def _patch_clone_for_file_url():
     """
     from app.gitops.git_service import clone_repo_local as _local
 
-    def _shim(repo, encrypted_ssh_key=None, target_dir=None):
+    def _shim(repo, ssh_private_key=None, target_dir=None):
         if target_dir is None:
             target_dir = Path(tempfile.mkdtemp(prefix="unbork-e2e-task-clone-"))
         url = repo.url.removeprefix("file://")

@@ -232,8 +232,8 @@ class TestSSHConnect:
             await open_ssh_shell(host_id=host.id, db=db)
 
     @patch("app.ssh_terminal.ssh_connect.asyncssh")
-    @patch("app.ssh_terminal.ssh_connect.decrypt_ssh_key", return_value="fake-pem")
-    @patch("app.ssh_terminal.ssh_connect.get_master_key", return_value=b"key")
+    @patch("app.crypto.secrets.decrypt_ssh_key", return_value="fake-pem")
+    @patch("app.crypto.secrets.get_master_key", return_value=b"key")
     async def test_successful_connection(
         self,
         mock_master,

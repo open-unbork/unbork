@@ -1,6 +1,7 @@
 import logging
 import re
 
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -110,8 +111,6 @@ async def _collect_host_facts_async(host_id: int) -> None:
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.db import task_session
     from app.discovery.verify import is_placeholder_hostname
     from app.models.host import FirewallBackend, Host
@@ -139,7 +138,7 @@ async def _collect_host_facts_async(host_id: int) -> None:
             )
             return
 
-        private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_key_pem = await reveal(ssh_key, "encrypted_private_key")
         imported_key = asyncssh.import_private_key(private_key_pem)
 
         try:

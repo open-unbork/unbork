@@ -858,8 +858,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-004-secret-provider-seam-for-stored-credentials.md
     notes: "Lets a credential be resolved from somewhere other than the database without touching 52 call sites twice."
   - id: C-060

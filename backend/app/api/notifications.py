@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
+from app.crypto.secrets import store
 from app.db import get_db
 from app.models.user import User
 from app.notifications import email as smtp
@@ -88,7 +89,6 @@ async def update_email_settings(
     user: User = Depends(require("integrations.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.crypto import encrypt_ssh_key, get_master_key
 
     row = await load_smtp(db)
     if row is None:
@@ -108,7 +108,7 @@ async def update_email_settings(
         row.encrypted_password = None
         password_changed = True
     elif body.password:
-        row.encrypted_password = encrypt_ssh_key(body.password, get_master_key())
+        store(row, "encrypted_password", body.password)
         password_changed = True
 
     await log_action(

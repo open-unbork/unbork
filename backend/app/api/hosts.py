@@ -10,8 +10,7 @@ from app.actions.rollback_policy import rollback_policy
 from app.audit.logger import log_action
 from app.auth.permissions import anywhere, require, require_on, visible_host_ids
 from app.ca_certs.actions import auto_enqueue_for_new_membership
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.enum_utils import enum_str
 from app.models.firewall_rule import FirewallRule
@@ -251,8 +250,7 @@ async def create_host(
     captured_host_key_entry: str | None = None
     if not hostname and ssh_key:
         try:
-            master_key = get_master_key()
-            private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+            private_pem = await reveal(ssh_key, "encrypted_private_key")
             imported_key = asyncssh.import_private_key(private_pem)
             # First contact: no Host row yet, so accept any key (TOFU) and
             # capture the server key to persist on the new row at create time.

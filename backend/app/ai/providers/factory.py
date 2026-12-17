@@ -15,7 +15,7 @@ from app.ai.providers.anthropic import AnthropicProvider
 from app.ai.providers.base import LLMProvider, LLMProviderError
 from app.ai.providers.claude_cli import ClaudeCLIProvider
 from app.ai.providers.openai_compat import OpenAICompatProvider
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal_sync
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ def decrypt_api_key(provider: AIProvider) -> str | None:
     """
     if not provider.encrypted_api_key:
         return None
-    return decrypt_ssh_key(provider.encrypted_api_key, get_master_key())
+    return reveal_sync(provider, "encrypted_api_key")
 
 
 def is_local_endpoint(base_url: str | None) -> bool:

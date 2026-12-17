@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import require
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.host_module_status import HostModuleStatus
@@ -78,7 +77,7 @@ async def check_service_drift(
         if not ssh_key:
             raise ValueError("SSH key not found")
 
-        private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
         # Get desired service config
         desired = await get_effective_services(host_id, db)
