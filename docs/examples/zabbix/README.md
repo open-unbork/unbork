@@ -15,6 +15,13 @@ long-standing macros, so 6.0 LTS is expected to work but is not tested.
    - `unbork_token`: `[alerts] webhook_token` from `unbork.toml`. It must
      be at least 32 characters before an alert may change a host (an
      action or a full-auto fix); a shorter one still records alerts.
+   - `hmac_secret`, `hmac_header`, `hmac_timestamp_header`: only when
+     `[alerts] webhook_hmac_secret` is set in `unbork.toml`, which then
+     applies to Zabbix as it does to Grafana. Copy the secret and the two
+     header names from there (`webhook_hmac_header`,
+     `webhook_hmac_timestamp_header`; leave the timestamp header empty when
+     unbork's is). Left empty, nothing is signed, and with a secret set
+     unbork answers 401 "Invalid or missing signature".
    - `zabbix_url`: set the global macro `{$ZABBIX.URL}` to your Zabbix
      frontend address, or write the address in here. It keeps alerts from
      two Zabbix servers apart.
@@ -53,7 +60,9 @@ key>` to run that action (it must be on Alerts › Handling's list), or
 same Grafana labels would. Anyone who can tag a trigger can ask for that,
 the same trust as editing a Grafana alert rule; the list of actions alerts
 may run still decides. A tag cannot override the alert's name, severity
-or host.
+or host: tags naming a host label (`hostname`, `instance`,
+`unbork_hostname` and the like) are dropped, and only `{HOST.HOST}` and
+`{HOST.IP}` say which host an event is about.
 
 ## Trying it locally
 

@@ -93,6 +93,27 @@ class TestParser:
         [a] = from_zabbix_webhook(body)
         assert a.severity == "critical" and a.labels["hostname"] == "zbx-web-1"
 
+    def test_a_tag_cannot_name_the_host(self):
+        body = _load("problem")
+        del body["host"], body["host_ip"]
+        body["tags"] = [
+            {"tag": "unbork_hostname", "value": "prod-db"},
+            {"tag": "hostname", "value": "prod-db"},
+            {"tag": "node", "value": "prod-db"},
+            {"tag": "service", "value": "web"},
+        ]
+        [a] = from_zabbix_webhook(body)
+        assert "prod-db" not in a.labels.values()
+        assert a.labels["service"] == "web"
+
+    @pytest.mark.parametrize(
+        ("field", "value"), [("started", "99999999999999999"), ("tags", 5), ("tags", "x")]
+    )
+    def test_malformed_fields_do_not_raise(self, field, value):
+        body = _load("problem")
+        body[field] = value
+        from_zabbix_webhook(body)  # no exception: a 500 would make Zabbix retry forever
+
     def test_epoch_timestamps_are_accepted(self):
         body = _load("problem")
         body["started"] = "1797501600"

@@ -16,8 +16,9 @@ nothing).
 Problem and recovery carry the same event id and start, so the recovery
 updates the problem's row. Event tags become labels, so a trigger tagged
 ``unbork_action`` or ``unbork_ai`` asks for what a Grafana label would;
-the core labels (name, severity, host) are set after the tags and cannot
-be overridden by one.
+the core labels (name, severity) are set after the tags, and tags that
+name a host label are dropped, so only ``host`` and ``host_ip`` say which
+host an event is about.
 """
 
 from __future__ import annotations
@@ -26,7 +27,11 @@ import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
+from app.ai.alerts import HOST_LABELS, UNBORK_HOSTNAME_LABEL
 from app.alerts.normalize import NormalizedAlert, normalize
+
+#: Labels a tag may not set: they decide which host the alert is about.
+_RESERVED_TAGS = frozenset({UNBORK_HOSTNAME_LABEL, *HOST_LABELS, "zabbix_trigger_id"})
 
 #: Zabbix severity number → (unbork severity, Zabbix name).
 SEVERITIES: dict[int, tuple[str, str]] = {
@@ -40,11 +45,15 @@ SEVERITIES: dict[int, tuple[str, str]] = {
 
 
 def _iso(raw: Any) -> str | None:
-    """An ISO string, or epoch seconds turned into one; None when absent."""
+    """An ISO string, or epoch seconds turned into one; None when absent
+    or out of range."""
     if raw in (None, "", "0", 0):
         return None
     if isinstance(raw, int | float) or (isinstance(raw, str) and raw.isdigit()):
-        return datetime.fromtimestamp(int(raw), UTC).isoformat()
+        try:
+            return datetime.fromtimestamp(int(raw), UTC).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
     return str(raw)
 
 
@@ -72,8 +81,9 @@ def from_zabbix_webhook(payload: Any) -> list[NormalizedAlert]:
     severity, zabbix_name = SEVERITIES.get(nseverity, SEVERITIES[0])
 
     labels: dict[str, Any] = {}
-    for tag in payload.get("tags") or []:
-        if isinstance(tag, dict) and tag.get("tag"):
+    tags = payload.get("tags")
+    for tag in tags if isinstance(tags, list) else []:
+        if isinstance(tag, dict) and tag.get("tag") and str(tag["tag"]) not in _RESERVED_TAGS:
             labels[str(tag["tag"])] = str(tag.get("value") or "")
     labels.update(
         {

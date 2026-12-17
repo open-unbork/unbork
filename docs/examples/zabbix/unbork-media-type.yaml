@@ -36,6 +36,12 @@ zabbix_export:
           value: '<alerts.webhook_token from unbork.toml>'
         - name: zabbix_url
           value: '{$ZABBIX.URL}'
+        - name: hmac_secret
+          value: ''
+        - name: hmac_header
+          value: 'X-Grafana-Alerting-Signature'
+        - name: hmac_timestamp_header
+          value: ''
       script: |
         // Sends one Zabbix event to unbork's alert intake (C-046).
         var p = JSON.parse(value);
@@ -79,7 +85,20 @@ zabbix_export:
         req.addHeader('Content-Type: application/json');
         req.addHeader('Authorization: Bearer ' + p.unbork_token);
         var url = p.unbork_url.replace(/\/+$/, '') + '/api/webhooks/alerts/zabbix';
-        var resp = req.post(url, JSON.stringify(body));
+        var data = JSON.stringify(body);
+        if (unexpanded(p.hmac_secret)) {
+            // The same signature unbork checks for Grafana ([alerts]
+            // webhook_hmac_*): hex HMAC-SHA256 of the body, or of
+            // "<epoch seconds>:<body>" when a timestamp header is set.
+            var signed = data;
+            if (unexpanded(p.hmac_timestamp_header)) {
+                var stamp = String(Math.floor(Date.now() / 1000));
+                req.addHeader(p.hmac_timestamp_header + ': ' + stamp);
+                signed = stamp + ':' + data;
+            }
+            req.addHeader(p.hmac_header + ': ' + hmac('sha256', p.hmac_secret, signed));
+        }
+        var resp = req.post(url, data);
         var status = req.getStatus();
         if (status < 200 || status >= 300) {
             throw 'unbork answered ' + status + ': ' + resp;
