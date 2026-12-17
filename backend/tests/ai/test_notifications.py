@@ -21,7 +21,7 @@ from app.ai import approvals
 from app.ai.models import AISession, AIToolCall, AlertEvent
 from app.ai.safety import classify_command
 from app.config import settings
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal_sync
 from app.models.app_setting import AppSetting
 from app.models.user import User
 from app.notifications import email as smtp
@@ -780,7 +780,7 @@ class TestAPI:
         assert body["ready"] is False  # no public URL yet
 
         row = await db.get(SMTPSettings, 1)
-        assert decrypt_ssh_key(row.encrypted_password, get_master_key()) == "s3cret-pass"
+        assert reveal_sync(row, "encrypted_password") == "s3cret-pass"
 
     async def test_saving_without_a_password_keeps_it(self, db, superuser_client) -> None:
         base = {"enabled": True, "host": "mail", "from_address": "unbork@home.arpa"}

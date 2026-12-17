@@ -73,6 +73,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- Alert intake goes through a registry of sources; Grafana is the first.
+  `/api/webhooks/alerts/grafana` is the new path and the old one
+  (`/api/webhooks/grafana-alerts`) still works. `GET /api/alerts/intake`
+  lists the sources.
 - Stored credentials are read through one module (`app.crypto.secrets`),
   which an extension can extend with a secret provider. No behaviour
   change.

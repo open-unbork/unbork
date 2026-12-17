@@ -413,7 +413,8 @@ class AIUsageDay(Base):
 #: Where an alert came from. Both producers write the same rows — the
 #: webhook is the fast path, the poller is the fallback for when Grafana
 #: cannot reach unbork — so the source is recorded rather than inferred.
-ALERT_SOURCES = ("grafana_webhook", "alertmanager_poll")
+# Alert sources (the values of ``AlertEvent.source``) are a registry since
+# S-005: ``app.alerts.sources.alert_sources()``.
 
 #: Alertmanager's own vocabulary, kept verbatim rather than mapped onto
 #: something unbork-flavoured: an operator comparing unbork against

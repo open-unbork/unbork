@@ -1483,6 +1483,17 @@ export interface AlertIntakeStatus {
   poll_minutes: number
   last_webhook_alert_at: string | null
   last_poll_alert_at: string | null
+  /** Every registered alert source (S-005), built-in ones first. */
+  sources?: AlertSourceStatus[]
+}
+
+/** One alert source: Grafana, the Alertmanager poll, Zabbix, or an extension's. */
+export interface AlertSourceStatus {
+  key: string
+  label: string
+  /** Where its sender posts; null for a source unbork pulls from. */
+  webhook_path: string | null
+  last_alert_at: string | null
 }
 
 /** GET /api/alerts/hosts/{id} — what alerts may do to one host: the

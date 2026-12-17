@@ -148,8 +148,10 @@ function LabelsPanel({ assistant }: { assistant: boolean }) {
 
 function IntakePanel({ s }: { s: AlertIntakeStatus | undefined }) {
   const origin = typeof window !== "undefined" ? window.location.origin : ""
-  const last = s ? [s.last_webhook_alert_at, s.last_poll_alert_at].filter((t): t is string => !!t).sort().at(-1) : undefined
+  const last = s ? [s.last_webhook_alert_at, s.last_poll_alert_at, ...(s.sources ?? []).map((x) => x.last_alert_at)].filter((t): t is string => !!t).sort().at(-1) : undefined
   const url = s ? `${origin}${s.webhook_path}` : ""
+  // Webhook sources besides Grafana (Zabbix, or one an extension adds).
+  const others = (s?.sources ?? []).filter((x) => x.webhook_path && x.key !== "grafana_webhook")
   return (
     <Panel title="intake" meta={!s ? "…" : s.intake_enabled ? "on" : "off"} actions={<Link href="/settings?section=fleet" className="btn btn-sm btn-ghost hover:no-underline">settings</Link>} pad={11}>
       {s && (
@@ -160,6 +162,14 @@ function IntakePanel({ s }: { s: AlertIntakeStatus | undefined }) {
             <span className="mono min-w-0 break-all text-text">POST {url}</span>
             <Copy text={url} />
           </span>
+          {others.map((x) => (
+            <span key={x.key} className="flex flex-wrap items-center gap-1.5" data-testid={`alert-source-${x.key}`}>
+              <span className="text-text-3">{x.label}:</span>
+              <span className="mono min-w-0 break-all text-text">POST {origin}{x.webhook_path}</span>
+              <Copy text={`${origin}${x.webhook_path}`} />
+              <span className="text-text-3">{x.last_alert_at ? `last alert ${shortAgo(x.last_alert_at)} ago` : "nothing received yet"}</span>
+            </span>
+          ))}
           {!s.token_set ? (
             <span style={{ color: "var(--danger)" }}>No [alerts] webhook_token in unbork.toml: the webhook refuses every alert.</span>
           ) : !s.token_long_enough_for_full_auto ? (

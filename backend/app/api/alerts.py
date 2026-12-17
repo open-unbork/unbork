@@ -41,6 +41,7 @@ from app.schemas.alerts import (
     AlertActionIn,
     AlertActionOut,
     AlertIntakeStatus,
+    AlertSourceStatus,
     HostAlertActionOut,
     HostAlertsResponse,
 )
@@ -264,6 +265,7 @@ async def alert_intake_status(
     """
     from app.ai.alert_autonomy import MIN_WEBHOOK_TOKEN_CHARS
     from app.ai.full_auto_rules import active_rules
+    from app.alerts.sources import ALERTMANAGER_POLL, GRAFANA_WEBHOOK, alert_sources
     from app.config import settings
 
     token = settings.alerts.webhook_token
@@ -295,8 +297,17 @@ async def alert_intake_status(
         full_auto_rules=len(rules),
         allowed_actions=allowed or 0,
         poll_minutes=int(await get_setting_typed("alerts.poll_minutes", db)),
-        last_webhook_alert_at=last.get("grafana_webhook"),
-        last_poll_alert_at=last.get("alertmanager_poll"),
+        last_webhook_alert_at=last.get(GRAFANA_WEBHOOK),
+        last_poll_alert_at=last.get(ALERTMANAGER_POLL),
+        sources=[
+            AlertSourceStatus(
+                key=s.key,
+                label=s.label,
+                webhook_path=s.webhook_path,
+                last_alert_at=last.get(s.key),
+            )
+            for s in alert_sources()
+        ],
     )
 
 

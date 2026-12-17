@@ -68,6 +68,21 @@ async def test_off_by_default_and_refusing_without_a_token(regular_user_client, 
         "poll_minutes": 0,
         "last_webhook_alert_at": None,
         "last_poll_alert_at": None,
+        # S-005: the registry, built-in sources first.
+        "sources": [
+            {
+                "key": "grafana_webhook",
+                "label": "Grafana",
+                "webhook_path": "/api/webhooks/alerts/grafana",
+                "last_alert_at": None,
+            },
+            {
+                "key": "alertmanager_poll",
+                "label": "Alertmanager poll",
+                "webhook_path": None,
+                "last_alert_at": None,
+            },
+        ],
     }
 
 

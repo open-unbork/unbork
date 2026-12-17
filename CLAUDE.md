@@ -521,6 +521,18 @@ snapshot provider through `register_snapshot_provider` (1.8).
   calling the cipher, because it rewrites what is stored. Each blob is
   bound to `<table>:<id>:<column>` (C-060), so `store()` needs the row's
   id: flush a new row first, or use `store_new(db, row, column, value)`.
+- `app/alerts/sources.py` (1.12): alert intake is a registry of
+  `AlertSource`s (`key` stored in `alert_events.source`, `parse(payload)`
+  to `NormalizedAlert`s built with `app.alerts.normalize.normalize`,
+  optional `webhook_slug`, `authenticate(request)`, `verify_body(request,
+  body)`, and `token_guarded`). `register_alert_source()` adds one, served
+  at `POST /api/webhooks/alerts/<slug>` behind the source allowlist and,
+  unless it brings its own checks, the shared token and signature
+  (`app/alerts/webhook_auth.py`). `ingest()` is the one entry into
+  recording, dedupe, notification and handling; the two token-length
+  checks read `token_guarded(event.source)`, never a source name.
+  Grafana (`grafana_webhook`, also at the old `/grafana-alerts`) and the
+  Alertmanager poll are built in.
 - API tokens (1.10): `Authorization: Bearer unb_...` is a second
   fastapi-users backend after the cookie (`app/auth/api_tokens.py`); a
   token acts as its owner, and `permissions_for()` intersects the

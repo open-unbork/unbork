@@ -62,6 +62,16 @@ class AlertActionOut(BaseModel):
     last_run_at: datetime | None = None
 
 
+class AlertSourceStatus(BaseModel):
+    """One registered alert source (S-005)."""
+
+    key: str
+    label: str
+    #: Where its sender posts; None for a source unbork pulls from.
+    webhook_path: str | None
+    last_alert_at: datetime | None
+
+
 class AlertIntakeStatus(BaseModel):
     """Whether alerts can reach unbork, for the Alerts › Handling tab.
 
@@ -96,6 +106,8 @@ class AlertIntakeStatus(BaseModel):
     #: When the newest alert first reached unbork by each route.
     last_webhook_alert_at: datetime | None
     last_poll_alert_at: datetime | None
+    #: Every registered source, Grafana and the poll first (S-005).
+    sources: list[AlertSourceStatus] = []
 
 
 class HostAlertActionOut(BaseModel):

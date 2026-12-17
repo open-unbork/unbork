@@ -886,8 +886,8 @@ items:
     depends_on: [C-022]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-005-alert-source-seam-with-grafana-as-the.md
     notes: "Intake is written for one sender; a normaliser per source keeps dedupe and severity policy in one place."
   - id: C-046

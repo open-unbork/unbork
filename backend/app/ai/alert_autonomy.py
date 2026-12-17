@@ -139,6 +139,7 @@ async def _full_auto_refusal(db: AsyncSession, event: Any) -> str | None:
 
     Cheapest checks first; the ones that need the lock last.
     """
+    from app.alerts.sources import token_guarded as alert_source_token_guarded
     from app.config import settings
     from app.settings_service import get_setting_typed
 
@@ -152,7 +153,7 @@ async def _full_auto_refusal(db: AsyncSession, event: Any) -> str | None:
         return "the alert does not name a host unbork manages"
 
     if (
-        event.source == "grafana_webhook"
+        alert_source_token_guarded(event.source)
         and len(settings.alerts.webhook_token) < MIN_WEBHOOK_TOKEN_CHARS
     ):
         return (

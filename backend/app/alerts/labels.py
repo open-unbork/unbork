@@ -138,13 +138,11 @@ async def scope_label(db: AsyncSession, entry: Any) -> str:
 async def _guard(db: AsyncSession, entry: Any, event: Any, now: datetime) -> tuple[str, str]:
     """``("started", "")`` if a run may be made, else the skip and why."""
     from app.ai.alert_autonomy import MIN_WEBHOOK_TOKEN_CHARS
+    from app.alerts.sources import token_guarded
     from app.config import settings
     from app.models.action_run import ActionRun
 
-    if (
-        event.source == "grafana_webhook"
-        and len(settings.alerts.webhook_token) < MIN_WEBHOOK_TOKEN_CHARS
-    ):
+    if token_guarded(event.source) and len(settings.alerts.webhook_token) < MIN_WEBHOOK_TOKEN_CHARS:
         return (
             "skipped_token",
             f"the alert webhook token is shorter than {MIN_WEBHOOK_TOKEN_CHARS} characters, "

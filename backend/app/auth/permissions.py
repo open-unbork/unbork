@@ -105,7 +105,10 @@ logger = logging.getLogger(__name__)
 #:      ``register_secret_provider``, ``SecretUnavailable`` (answer for a
 #:      stored credential from somewhere else; asked in registration order,
 #:      then the database column is decrypted as before).
-PLUGIN_API = "1.11"
+#: 1.12 ``app.alerts.sources``: ``AlertSource``, ``register_alert_source``,
+#:      ``ingest``, ``normalize`` (an extension adds an alert source; its
+#:      webhook is served at ``/api/webhooks/alerts/<slug>``).
+PLUGIN_API = "1.12"
 
 
 class Role(StrEnum):

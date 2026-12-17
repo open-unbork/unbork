@@ -105,13 +105,24 @@ webhook_hmac_max_skew_seconds = 300                       # the default
 Point a webhook contact point at:
 
 ```
-POST https://unbork.example.com/api/webhooks/grafana-alerts
+POST https://unbork.example.com/api/webhooks/alerts/grafana
 Authorization: Bearer <your webhook_token>
 ```
 
 Basic auth works too — unbork accepts the token as either the username or
 the password, because which fields a contact-point form offers varies by
 Grafana version.
+
+The older address, `/api/webhooks/grafana-alerts`, still works and goes
+through the same intake, so a contact point set up before needs no
+change.
+
+Every alert source unbork knows is served under
+`/api/webhooks/alerts/<source>`, and Alerts › Handling lists them with
+the last alert each sent. All of them share the token, the source
+allowlist and the body signature below, and every alert goes through the
+same deduplication, host matching, labels and severity policy, whoever
+sent it.
 
 ### Alertmanager poll (catch-up)
 
