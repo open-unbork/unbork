@@ -10,6 +10,11 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Resizable side columns.** The pane, the Assistant's session list and the
+  plan review's summary can be resized (drag or keyboard) and collapsed; the
+  layout is remembered for each user in this browser, and **Reset layout**
+  in the account menu restores the defaults.
+
 - **Extension hook for sign-in callbacks.** An extension can register one
   exact path that an identity provider posts a sign-in response to. A
   Community install registers none. Plugin API 1.13.

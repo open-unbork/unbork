@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth"
-import { PANE_W } from "./widths"
+import { ResizeHandle } from "@/components/ld/resize-handle"
+import { COLUMN_LIMITS, PANE_W } from "./widths"
 import { itemIsActive, zoneDef, type ShellCounts, type ZoneKey } from "./zones"
 
 /**
@@ -16,6 +17,8 @@ export function Pane({
   counts,
   overlay,
   left,
+  width = PANE_W,
+  onResize,
   onClose,
 }: {
   zone: ZoneKey
@@ -23,6 +26,10 @@ export function Pane({
   overlay: boolean
   /** Where an overlay pane starts: the rail's current width. */
   left: number
+  /** The pane's width; the operator's when docked (C-076). */
+  width?: number
+  /** Given when the pane may be resized (docked only). */
+  onResize?: (width: number) => void
   onClose: () => void
 }) {
   const { user } = useAuth()
@@ -36,8 +43,18 @@ export function Pane({
     <aside
       aria-label={`${z.label} navigation`}
       className={`pane-enter flex shrink-0 flex-col border-r border-line bg-surface ${overlay ? "absolute bottom-0 top-0 z-30 shadow-ld" : "relative"}`}
-      style={overlay ? { width: PANE_W, left } : { width: PANE_W }}
+      style={overlay ? { width, left } : { width }}
     >
+      {onResize && (
+        <ResizeHandle
+          label="Resize pane"
+          value={width}
+          min={COLUMN_LIMITS.pane.min}
+          max={COLUMN_LIMITS.pane.max}
+          defaultValue={COLUMN_LIMITS.pane.def}
+          onChange={onResize}
+        />
+      )}
       <header className="flex items-center gap-2 pb-[9px] pl-[17px] pr-2 pt-[11px]">
         <span className="text-[12.5px] font-semibold">{z.label}</span>
         <button

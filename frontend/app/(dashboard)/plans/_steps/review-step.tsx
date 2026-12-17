@@ -6,7 +6,11 @@ import { syncModuleLabel } from "@/lib/modules"
 import type { Host } from "@/lib/types"
 import { Dot, Empty, Panel, Tag, toneVar, type Tone } from "@/components/ld"
 import { OP, moduleErrors, realChanges, type HostPlan, type Phase, type PlanBreakdown } from "../model"
-import { PLAN_REVIEW_ASIDE_W } from "@/components/shell/widths"
+import { ResizeHandle } from "@/components/ld/resize-handle"
+import { CollapsedStrip } from "@/components/shell/collapsed-strip"
+import { COLUMN_LIMITS, PANE_W, RAIL_W } from "@/components/shell/widths"
+import { fitWidth, roomFor, useRailLayout } from "@/lib/rail-layout"
+import { useViewportWidth } from "@/hooks/use-viewport"
 
 /** Step 2: every host's dry-run diff, with the run's selection on the left edge. */
 export function DiffPanel({
@@ -205,106 +209,134 @@ export function PlanSidebar({
   onApply: () => void
 }) {
   const { changing, unchanged, skipped, errored, targets, excluded, selChanges } = plan
+  // Resizable and collapsible, remembered per user (C-076).
+  const { layout, setWidth, setCollapsed } = useRailLayout()
+  const vw = useViewportWidth()
+  const width = fitWidth("review", layout.cols.review?.width, roomFor(vw, RAIL_W + PANE_W))
+  if (layout.cols.review?.collapsed) {
+    return <CollapsedStrip label="plan summary" edge="right" onOpen={() => setCollapsed("review", false)} />
+  }
   return (
-    <aside style={{ width: PLAN_REVIEW_ASIDE_W }} className="scroll flex shrink-0 flex-col gap-[13px] border-l border-line bg-surface p-[13px]">
-      <div>
-        <span className="tt">
-          blast radius {excluded > 0 && <span className="text-warn">· this run only</span>}
-        </span>
-        <div className="mt-2 grid grid-cols-2 gap-[9px]">
-          {(
-            [
-              ["hosts in this run", targets.length, "accent"],
-              ["excluded", excluded, excluded ? "warn" : "idle"],
-              ["changes", selChanges.length, "hold"],
-              ["ssh-affecting", selSsh ? "yes" : "no", selSsh ? "warn" : "idle"],
-            ] as [string, string | number, Tone][]
-          ).map(([l, v, t]) => (
-            <div key={l} className="flex flex-col gap-[3px] rounded-r border border-line bg-surface-2 p-[9px]">
-              <span className="tt text-[8.5px]">{l}</span>
-              <span className="mono num text-[17px] font-semibold" style={{ color: toneVar(t) }}>
-                {v}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-[7px] text-[11px] leading-[1.5] text-text-3">
-          Plan covers {scopeHosts.length} host{scopeHosts.length === 1 ? "" : "s"}: {changing.length} changing, {unchanged.length} unchanged
-          {skipped.length ? `, ${skipped.length} skipped (no SSH key)` : ""}
-          {errored.length ? `, ${errored.length} with a preview error` : ""}.
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="tt">pre-flight checks</span>
-        {(
-          [
-            modules.includes("firewall")
-              ? { label: "SSH lockout prevention", state: "pass", note: "unbork injects its control-plane SSH rule into every firewall apply; it cannot be removed by a group or a host." }
-              : null,
-            skipped.length || errored.length
-              ? {
-                  label: "Reachability",
-                  state: "warn",
-                  note: [
-                    skipped.length ? `${skipped.map((p) => p.host.hostname).join(", ")} ${skipped.length === 1 ? "has" : "have"} no SSH key — skipped, not failed` : "",
-                    errored.length ? `${errored.map((p) => p.host.hostname).join(", ")} could not be fully previewed — see the diff for the error` : "",
-                  ]
-                    .filter(Boolean)
-                    .join("; "),
-                }
-              : { label: "Reachability", state: "pass", note: `all ${scopeHosts.length} host${scopeHosts.length === 1 ? "" : "s"} answered the dry run` },
-            unknownBackend.length
-              ? { label: "Firewall backend", state: "warn", note: `${unknownBackend.map((h) => h.hostname).join(", ")}: backend not yet detected — it is picked on first apply` }
-              : modules.includes("firewall")
-                ? { label: "Firewall backend", state: "pass", note: "every host in scope has a known backend" }
-                : null,
-            { label: "Plan required before apply", state: "pass", note: "this screen is the plan; Apply is armed only after the acknowledgements" },
-            {
-              label: "Rollback",
-              state: "off",
-              note: pveInScope
-                ? `syncs do not snapshot — ${pveInScope} of ${scopeHosts.length} host${scopeHosts.length === 1 ? " is a" : "s are"} Proxmox guest${pveInScope === 1 ? "" : "s"}, so a manual snapshot first is possible`
-                : "syncs do not snapshot, and no host in scope is a Proxmox guest",
-            },
-          ].filter((c): c is { label: string; state: string; note: string } => c !== null) as { label: string; state: string; note: string }[]
-        ).map((c) => (
-          <div key={c.label} className="flex items-start gap-2">
-            <div className="mt-1">
-              <Dot tone={c.state === "pass" ? "ok" : c.state === "warn" ? "warn" : "idle"} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-text">
-                {c.label}{" "}
-                <span className="tt" style={{ color: c.state === "warn" ? "var(--warn)" : c.state === "off" ? "var(--text-faint)" : "var(--ok)" }}>
-                  {c.state}
+    <div className="relative flex shrink-0" style={{ width }}>
+      <ResizeHandle
+        label="Resize plan summary"
+        edge="left"
+        value={width}
+        min={COLUMN_LIMITS.review.min}
+        max={COLUMN_LIMITS.review.max}
+        defaultValue={COLUMN_LIMITS.review.def}
+        onChange={(px) => setWidth("review", px)}
+      />
+      <aside aria-label="plan summary" className="scroll flex min-w-0 flex-1 flex-col gap-[13px] border-l border-line bg-surface p-[13px]">
+        <div>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost float-right"
+            style={{ padding: "2px 5px" }}
+            onClick={() => setCollapsed("review", true)}
+            title="Collapse the plan summary"
+            aria-label="Collapse plan summary"
+          >
+            <span className="mono text-[10px] text-text-faint">›</span>
+          </button>
+          <span className="tt">
+            blast radius {excluded > 0 && <span className="text-warn">· this run only</span>}
+          </span>
+          <div className="mt-2 grid grid-cols-2 gap-[9px]">
+            {(
+              [
+                ["hosts in this run", targets.length, "accent"],
+                ["excluded", excluded, excluded ? "warn" : "idle"],
+                ["changes", selChanges.length, "hold"],
+                ["ssh-affecting", selSsh ? "yes" : "no", selSsh ? "warn" : "idle"],
+              ] as [string, string | number, Tone][]
+            ).map(([l, v, t]) => (
+              <div key={l} className="flex flex-col gap-[3px] rounded-r border border-line bg-surface-2 p-[9px]">
+                <span className="tt text-[8.5px]">{l}</span>
+                <span className="mono num text-[17px] font-semibold" style={{ color: toneVar(t) }}>
+                  {v}
                 </span>
               </div>
-              <div className="text-[11px] leading-[1.45] text-text-3">{c.note}</div>
-            </div>
+            ))}
           </div>
-        ))}
-      </div>
-
-      {phase === "review" && (
-        <div className="mt-auto flex flex-col gap-[9px] rounded-r border border-line-strong bg-surface-2 p-[11px]">
-          <span className="tt text-text-2">to apply, confirm you have read</span>
-          {acks.map((a) => (
-            <label key={a.k} className="flex cursor-pointer items-start gap-2 text-[11.5px]">
-              <input type="checkbox" checked={!!ack[a.k]} onChange={(e) => setAck((s) => ({ ...s, [a.k]: e.target.checked }))} style={{ accentColor: "var(--accent)", marginTop: 2 }} />
-              <span style={{ color: ack[a.k] ? "var(--text-2)" : "var(--text)" }}>{a.label}</span>
-            </label>
-          ))}
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px]">Type the host count to arm Apply</span>
-            <input className="inp mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={String(targets.length)} style={{ width: 90 }} aria-label="host count" />
-          </label>
-          <button type="button" className="btn btn-primary justify-center" disabled={!allAck} onClick={onApply}>
-            {targets.length ? `Apply to ${targets.length} host${targets.length === 1 ? "" : "s"}` : "Select at least one host"}
-          </button>
-          <span className="text-[10.5px] leading-[1.45] text-text-3">Apply runs one coalesced playbook per host. Hosts already busy queue behind the running operation.</span>
+          <div className="mt-[7px] text-[11px] leading-[1.5] text-text-3">
+            Plan covers {scopeHosts.length} host{scopeHosts.length === 1 ? "" : "s"}: {changing.length} changing, {unchanged.length} unchanged
+            {skipped.length ? `, ${skipped.length} skipped (no SSH key)` : ""}
+            {errored.length ? `, ${errored.length} with a preview error` : ""}.
+          </div>
         </div>
-      )}
-    </aside>
+
+        <div className="flex flex-col gap-2">
+          <span className="tt">pre-flight checks</span>
+          {(
+            [
+              modules.includes("firewall")
+                ? { label: "SSH lockout prevention", state: "pass", note: "unbork injects its control-plane SSH rule into every firewall apply; it cannot be removed by a group or a host." }
+                : null,
+              skipped.length || errored.length
+                ? {
+                    label: "Reachability",
+                    state: "warn",
+                    note: [
+                      skipped.length ? `${skipped.map((p) => p.host.hostname).join(", ")} ${skipped.length === 1 ? "has" : "have"} no SSH key — skipped, not failed` : "",
+                      errored.length ? `${errored.map((p) => p.host.hostname).join(", ")} could not be fully previewed — see the diff for the error` : "",
+                    ]
+                      .filter(Boolean)
+                      .join("; "),
+                  }
+                : { label: "Reachability", state: "pass", note: `all ${scopeHosts.length} host${scopeHosts.length === 1 ? "" : "s"} answered the dry run` },
+              unknownBackend.length
+                ? { label: "Firewall backend", state: "warn", note: `${unknownBackend.map((h) => h.hostname).join(", ")}: backend not yet detected — it is picked on first apply` }
+                : modules.includes("firewall")
+                  ? { label: "Firewall backend", state: "pass", note: "every host in scope has a known backend" }
+                  : null,
+              { label: "Plan required before apply", state: "pass", note: "this screen is the plan; Apply is armed only after the acknowledgements" },
+              {
+                label: "Rollback",
+                state: "off",
+                note: pveInScope
+                  ? `syncs do not snapshot — ${pveInScope} of ${scopeHosts.length} host${scopeHosts.length === 1 ? " is a" : "s are"} Proxmox guest${pveInScope === 1 ? "" : "s"}, so a manual snapshot first is possible`
+                  : "syncs do not snapshot, and no host in scope is a Proxmox guest",
+              },
+            ].filter((c): c is { label: string; state: string; note: string } => c !== null) as { label: string; state: string; note: string }[]
+          ).map((c) => (
+            <div key={c.label} className="flex items-start gap-2">
+              <div className="mt-1">
+                <Dot tone={c.state === "pass" ? "ok" : c.state === "warn" ? "warn" : "idle"} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-text">
+                  {c.label}{" "}
+                  <span className="tt" style={{ color: c.state === "warn" ? "var(--warn)" : c.state === "off" ? "var(--text-faint)" : "var(--ok)" }}>
+                    {c.state}
+                  </span>
+                </div>
+                <div className="text-[11px] leading-[1.45] text-text-3">{c.note}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {phase === "review" && (
+          <div className="mt-auto flex flex-col gap-[9px] rounded-r border border-line-strong bg-surface-2 p-[11px]">
+            <span className="tt text-text-2">to apply, confirm you have read</span>
+            {acks.map((a) => (
+              <label key={a.k} className="flex cursor-pointer items-start gap-2 text-[11.5px]">
+                <input type="checkbox" checked={!!ack[a.k]} onChange={(e) => setAck((s) => ({ ...s, [a.k]: e.target.checked }))} style={{ accentColor: "var(--accent)", marginTop: 2 }} />
+                <span style={{ color: ack[a.k] ? "var(--text-2)" : "var(--text)" }}>{a.label}</span>
+              </label>
+            ))}
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px]">Type the host count to arm Apply</span>
+              <input className="inp mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={String(targets.length)} style={{ width: 90 }} aria-label="host count" />
+            </label>
+            <button type="button" className="btn btn-primary justify-center" disabled={!allAck} onClick={onApply}>
+              {targets.length ? `Apply to ${targets.length} host${targets.length === 1 ? "" : "s"}` : "Select at least one host"}
+            </button>
+            <span className="text-[10.5px] leading-[1.45] text-text-3">Apply runs one coalesced playbook per host. Hosts already busy queue behind the running operation.</span>
+          </div>
+        )}
+      </aside>
+    </div>
   )
 }

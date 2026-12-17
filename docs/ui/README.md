@@ -21,11 +21,25 @@ host's page.
 
 **Settings** sits at the foot of the rail, with the theme toggle (dark is
 the default; `t` switches), the palette button and your account — the avatar
-opens a menu with your email, **Change password…**, **About unbork** and
-**Log out**. `[` collapses and reopens the pane. The `»` button at the
-very foot of the rail (or `]`) expands it to show each zone's name next to
-its icon; `«` (or `]` again) collapses it back to icons. Your browser
-remembers the choice.
+opens a menu with your email, **Change password…**, **About unbork**,
+**Reset layout** and **Log out**. `[` collapses and reopens the pane. The
+`»` button at the very foot of the rail (or `]`) expands it to show each
+zone's name next to its icon; `«` (or `]` again) collapses it back to icons.
+
+### Resizing and collapsing columns
+
+Drag the inner edge of the pane, of the Assistant's session list or of the
+plan review's summary to make it wider or narrower; double-click the edge
+for its default width. From the keyboard, Tab to the edge, then use the
+arrow keys (16 px a step), Home and End for the narrowest and widest, and
+Enter for the default. The `‹`/`›` button in each column collapses it to a
+thin strip, which opens it again.
+
+The layout (rail, widths, collapsed columns) is remembered for you in this
+browser, so someone else signing in on the same browser keeps theirs. It
+does not follow you to another browser. A window too narrow for a width
+you set gives the page room first, without changing what is stored.
+**Reset layout** in the account menu puts everything back to its default.
 
 On a tablet the pane is an overlay that closes when you navigate; on a phone
 the rail becomes a bottom tab bar. Old links keep working: `/dashboard`,

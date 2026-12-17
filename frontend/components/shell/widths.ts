@@ -46,3 +46,21 @@ export const SESSION_ASIDE_W = 268
 
 /** The plan review step's summary, on the right. */
 export const PLAN_REVIEW_ASIDE_W = 288
+
+/**
+ * How far an operator may resize a column (C-076), and the least the page
+ * beside them keeps when the window is too narrow for a stored width.
+ */
+export const COLUMN_LIMITS = {
+  pane: { def: PANE_W, min: 140, max: 320 },
+  sessions: { def: SESSION_LIST_W, min: 200, max: 480 },
+  review: { def: PLAN_REVIEW_ASIDE_W, min: 240, max: 480 },
+} as const
+
+export type ResizableColumn = keyof typeof COLUMN_LIMITS
+
+/** The page content never gets narrower than this because of a column. */
+export const CONTENT_MIN_W = 480
+
+/** A collapsed column's strip, the same as the pane's. */
+export const COLLAPSED_STRIP_W = PANE_STRIP_W

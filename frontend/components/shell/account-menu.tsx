@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useAuth } from "@/lib/auth"
+import { useRailLayout } from "@/lib/rail-layout"
 import { apiFetch } from "@/lib/api"
 import { passwordChangeSchema, type PasswordChangeInput } from "@/lib/schemas"
 import { showSuccess, showError } from "@/lib/toast"
@@ -17,6 +18,7 @@ import { Field, Modal } from "@/components/ld"
  */
 export function AccountMenu({ compact }: { compact?: boolean }) {
   const { user, logout } = useAuth()
+  const { reset: resetLayout } = useRailLayout()
   const [open, setOpen] = useState(false)
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -104,6 +106,19 @@ export function AccountMenu({ compact }: { compact?: boolean }) {
           >
             About unbork
           </Link>
+          <button
+            role="menuitem"
+            type="button"
+            className="rounded-r px-2.5 py-1.5 text-left text-xs text-text-2 hover:bg-surface-2 hover:text-text"
+            title="Every side column back to its default width, open, and the rail to icons only"
+            onClick={() => {
+              setOpen(false)
+              resetLayout()
+              showSuccess("Layout reset")
+            }}
+          >
+            Reset layout
+          </button>
           <div className="mx-1 border-t border-line-faint" />
           <button
             role="menuitem"

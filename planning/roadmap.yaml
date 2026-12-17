@@ -1054,8 +1054,8 @@ items:
     depends_on: [C-075]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-076-let-users-resize-and-collapse-side-rails.md
     notes: "D-61: drag handles, collapse and a Reset layout, stored per user in the browser; builds on C-075's defaults."
   - id: C-077

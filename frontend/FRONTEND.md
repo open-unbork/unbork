@@ -91,6 +91,15 @@ constant and uses `md:w-(--col-w)`. The pane's row padding is 8 px
 (container) + 9 px (row); its header label starts at the same 17 px so
 the title and the items line up.
 
+Three columns are resizable (C-076): the pane, the session list and the
+plan review aside, each with a `ResizeHandle` (`components/ld`) between
+`COLUMN_LIMITS` and a strip (`components/shell/collapsed-strip.tsx`) when
+collapsed. Their state, with the rail's, is `useRailLayout()`
+(`lib/rail-layout.ts`): one store per user in this browser
+(`unbork.layout.<user id>`), read once from the old `unbork.rail` key.
+Draw with `fitWidth(col, stored, roomFor(viewport, others))` so the page
+keeps `CONTENT_MIN_W`. A new resizable column adds a `COLUMN_LIMITS` entry.
+
 **Legacy routes** (`/dashboard`, `/hosts/discovery`, `/hosts/pending`,
 `/hosts/discover`, `/hosts/scans`, `/schedules`, `/action-packs`,
 `/settings/about`, `/settings/proxmox`, `/pending`, the per-module
