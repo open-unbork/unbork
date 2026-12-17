@@ -139,6 +139,7 @@ async def ingest(db: AsyncSession, source: AlertSource, payload: Any) -> IngestR
 
 GRAFANA_WEBHOOK = "grafana_webhook"
 ALERTMANAGER_POLL = "alertmanager_poll"
+ZABBIX_WEBHOOK = "zabbix_webhook"
 
 
 def _parse_grafana(payload: Any) -> list[NormalizedAlert]:
@@ -151,6 +152,12 @@ def _parse_alertmanager(payload: Any) -> list[NormalizedAlert]:
     from app.ai.alerts import from_alertmanager_v2  # noqa: PLC0415
 
     return from_alertmanager_v2(payload if isinstance(payload, list) else [])
+
+
+def _parse_zabbix(payload: Any) -> list[NormalizedAlert]:
+    from app.alerts.zabbix import from_zabbix_webhook  # noqa: PLC0415
+
+    return from_zabbix_webhook(payload)
 
 
 def _register_builtins() -> None:
@@ -170,6 +177,15 @@ def _register_builtins() -> None:
             # Pulled by unbork from an address in its own settings; no
             # sender to vouch for.
             token_guarded=False,
+        )
+    )
+    # C-046: the shared token, like Grafana.
+    register_alert_source(
+        AlertSource(
+            key=ZABBIX_WEBHOOK,
+            label="Zabbix",
+            webhook_slug="zabbix",
+            parse=_parse_zabbix,
         )
     )
 

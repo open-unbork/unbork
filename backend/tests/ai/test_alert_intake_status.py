@@ -82,6 +82,12 @@ async def test_off_by_default_and_refusing_without_a_token(regular_user_client, 
                 "webhook_path": None,
                 "last_alert_at": None,
             },
+            {
+                "key": "zabbix_webhook",
+                "label": "Zabbix",
+                "webhook_path": "/api/webhooks/alerts/zabbix",
+                "last_alert_at": None,
+            },
         ],
     }
 

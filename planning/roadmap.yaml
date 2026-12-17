@@ -900,8 +900,8 @@ items:
     depends_on: [S-005]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-046-zabbix-alert-intake.md
     notes: "D-05: intake is Community, an adapter on the S-005 seam."
   - id: S-018

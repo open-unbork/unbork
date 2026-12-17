@@ -186,3 +186,4 @@ Work branch: `claude/project-thread-a582kz` (the session's assigned branch, in p
 - 2026-12-17 C-030 review 7b9aaf4. Migration 0072, PLUGIN_API 1.10. 20 new tests; permission, scope, auth, CSRF and extension suites pass. UI not yet checked in a browser.
 - 2026-12-17 S-004 review f511403. PLUGIN_API 1.11. 66 call sites in 45 files; 17 new tests; crypto, rotation, webhook-secret, git and SSH suites pass. No stack check on lin-manager-2 yet.
 - 2026-12-17 C-060 review d7a0b31. Migration 0073 (binds, unbinds on downgrade). 7 new tests in test_secret_binding.py; rotation, seam, crypto, webhook-secret suites pass. Rehearsal on a real dump on lin-manager-2 not done yet.
+- 2026-12-17 S-005 review b27dc94. PLUGIN_API 1.12. 9 new tests; alert, intake, labels, remediation, hardening, permission and CSRF suites pass (387).

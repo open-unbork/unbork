@@ -124,6 +124,29 @@ allowlist and the body signature below, and every alert goes through the
 same deduplication, host matching, labels and severity policy, whoever
 sent it.
 
+### Zabbix
+
+A Zabbix server sends its problems through a webhook media type that
+unbork ships, `docs/examples/zabbix/unbork-media-type.yaml`, to
+`POST /api/webhooks/alerts/zabbix` with the same token. The
+[setup steps](../examples/zabbix/README.md) cover the import, the user
+and the action.
+
+| Zabbix severity | unbork |
+|---|---|
+| Not classified, Information | `info` |
+| Warning, Average | `warning` |
+| High, Disaster | `critical` |
+
+The host is matched by the Zabbix host name, then its address. Event
+tags become labels, so a trigger tagged `unbork_action` or `unbork_ai`
+asks for what the same Grafana label would. A recovery resolves the
+problem's alert; acknowledgements and comments record nothing.
+
+If nothing arrives: the media type's **Test** button shows unbork's
+answer (401 is the token, 403 the source allowlist), and the Zabbix
+action log shows failed sends.
+
 ### Alertmanager poll (catch-up)
 
 ```
