@@ -41,8 +41,8 @@ stages:
     items: [C-017, C-018, C-013, S-013, C-014, C-015, C-021, C-070, C-071, C-072]
   - stage: 7
     goal: "Integrations"
-    base_commit: null
-    status: todo
+    base_commit: ab61ced5b821b8b32546af33728f0f865f1698be
+    status: in_progress
     items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077]
   - stage: 8
     goal: "A safer assistant"
