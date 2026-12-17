@@ -1079,11 +1079,12 @@ the run page above that host's log:
 - A per-host action runs one playbook per host, so the data is that
   host's. A failed host keeps whatever was set before it failed.
 - A **group-dispatch** action (`supports_host: false`) runs one playbook
-  for the whole group. Every member gets the run-level data; to give a
-  member data of its own, put it under a top-level `per_host` key, by
-  inventory hostname. With `{summary: ok, per_host: {node-1: {x: 1}}}`,
-  node-1 stores `{summary: ok, x: 1}` and the other members
-  `{summary: ok}`.
+  for the whole group. The run-level data is stored once, on the run, and
+  returned as the run's own `results`, shown as **run results** above the
+  hosts. To give a member data of its own, put it under a top-level
+  `per_host` key, by inventory hostname: that member's `results` hold only
+  its entry. With `{summary: ok, per_host: {node-1: {x: 1}}}`, the run
+  stores `{summary: ok}`, node-1 `{x: 1}` and the other members nothing.
 - The data is any JSON object, at most 64 KiB per host as JSON. A bigger
   one is replaced by `{"_truncated": true, "_bytes": N}`; the run is not
   affected.
@@ -1093,7 +1094,8 @@ the run page above that host's log:
   not put secrets in them.
 
 An extension's run-end listener reads them from the run's
-`action_host_runs` rows.
+`action_host_runs` rows, and a group run's run-level data from
+`action_runs.results`.
 
 ### Post-run reconciliation: sync and register
 

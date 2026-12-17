@@ -43,7 +43,7 @@ stages:
     goal: "Integrations"
     base_commit: ab61ced5b821b8b32546af33728f0f865f1698be
     status: in_progress
-    items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077]
+    items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077, C-078, C-079]
   - stage: 8
     goal: "A safer assistant"
     base_commit: null
@@ -189,6 +189,35 @@ items:
     branch: claude/project-thread-1jhtaa
     spec: items/C-072-stage-5-tidy-up.md
     notes: "PR-44, scheduled by D-58."
+
+  - id: C-078
+    title: "Stage 6 follow-ups in the run engine: fresher pre-checks, group results once, one busy rule"
+    edition: community
+    source: proposed
+    tier: P2
+    score: 3.0
+    stage: 7
+    depends_on: [C-071, S-013]
+    autonomy: B
+    effort: S
+    status: review
+    branch: claude/project-thread-a582kz
+    spec: items/C-078-stage-6-follow-ups-run-engine.md
+    notes: "PR-46, PR-48, PR-49, scheduled by D-59."
+  - id: C-079
+    title: "Assistant and packaging follow-ups: install off the event loop, pruning with the assistant off, fresh backend copy"
+    edition: community
+    source: proposed
+    tier: P3
+    score: 2.0
+    stage: 7
+    depends_on: [S-009, C-026]
+    autonomy: A
+    effort: S
+    status: done
+    branch: claude/project-thread-a582kz
+    spec: items/C-079-stage-2-and-3-follow-ups.md
+    notes: "PR-31, PR-32, PR-34, scheduled by D-59."
 
   - id: S-012
     title: "Copyright holder line in LICENSE"

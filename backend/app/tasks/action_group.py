@@ -404,8 +404,11 @@ class _MemberOutcomes:
 
     succeeded: dict[int, bool]
     error_message: dict[int, str]
-    #: Each member's ``set_stats`` results (S-013), bounded; None for nothing.
+    #: Each member's own ``set_stats`` results (its ``per_host`` entry,
+    #: S-013), bounded; None for nothing.
     results: dict[int, dict | None] = field(default_factory=dict)
+    #: The run-level ``set_stats`` data, stored once on the run (PR-48).
+    run_results: dict | None = None
 
 
 async def _run_action_group_async(action_run_id: int) -> None:
@@ -1376,7 +1379,7 @@ def _route_runner_events_to_hosts(
     apart from real ones, has the last word when it is there. A host stops
     at a real failure, so the last failure message is the one kept.
     """
-    from app.ansible_runtime.run_stats import member_results, run_stats
+    from app.ansible_runtime.run_stats import own_results, run_level_results, run_stats
 
     per_host_failure: dict[str, str] = {}
     per_host_unreachable: set[str] = set()
@@ -1414,9 +1417,11 @@ def _route_runner_events_to_hosts(
     if stats_failed is not None:
         per_host_failure = {h: m for h, m in per_host_failure.items() if h in stats_failed}
 
-    outcomes = _MemberOutcomes(succeeded={}, error_message={})
+    outcomes = _MemberOutcomes(
+        succeeded={}, error_message={}, run_results=run_level_results(stats) if stats else None
+    )
     for ctx in host_ctxs:
-        outcomes.results[ctx.host_run_id] = member_results(stats, ctx.inv_name) if stats else None
+        outcomes.results[ctx.host_run_id] = own_results(stats, ctx.inv_name) if stats else None
         if ctx.inv_name in per_host_failure:
             outcomes.succeeded[ctx.host_run_id] = False
             outcomes.error_message[ctx.host_run_id] = per_host_failure[ctx.inv_name]
@@ -1447,9 +1452,15 @@ async def _persist_member_outcomes(
     from sqlalchemy import select
 
     from app.db import task_session
-    from app.models.action_run import ActionHostRun
+    from app.models.action_run import ActionHostRun, ActionRun
 
     async with task_session() as db:
+        if host_ctxs:
+            # The run-level set_stats data, once (PR-48).
+            hr0 = await db.get(ActionHostRun, host_ctxs[0].host_run_id)
+            run = await db.get(ActionRun, hr0.action_run_id) if hr0 is not None else None
+            if run is not None:
+                run.results = outcomes.run_results
         for ctx in host_ctxs:
             hr_result = await db.execute(
                 select(ActionHostRun).where(ActionHostRun.id == ctx.host_run_id)

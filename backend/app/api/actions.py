@@ -616,7 +616,8 @@ async def runs_with_tallies(db: AsyncSession, runs: list[ActionRun]) -> list[Act
     """``runs`` as list rows: each with ``host_counts`` and ``first_failure``,
     in two extra queries however many runs there are. Also used by the
     merged activity stream (``app/api/activity.py``)."""
-    out = [ActionRunOut.model_validate(r) for r in runs]
+    # Results (up to 64 KiB) are for the run page, not for lists.
+    out = [ActionRunOut.model_validate(r).model_copy(update={"results": None}) for r in runs]
     if not out:
         return out
 
@@ -818,6 +819,8 @@ async def get_run(
     host_runs = (await db.execute(stmt)).all()
 
     out = ActionRunOut.model_validate(run)
+    if not finished:
+        out.results = None  # as the host rows' below, once the run has ended
     out.reruns = list(
         (
             await db.execute(

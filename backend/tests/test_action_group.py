@@ -256,6 +256,63 @@ async def test_group_task_routes_per_host_failures_from_events(db, fake_redis):
     assert run_after.status == "partial"
 
 
+@pytest.mark.usefixtures("unsnapshottable_warn")
+async def test_group_set_stats_are_stored_once_on_the_run(db, fake_redis):
+    """PR-48: run-level data on the run, each member only its own entry."""
+    key = await create_ssh_key(db)
+    group = await create_group(db)
+    h1 = await create_host(db, hostname="stats-h1", ssh_key_id=key.id, group_ids=[group.id])
+    h2 = await create_host(db, hostname="stats-h2", ssh_key_id=key.id, group_ids=[group.id])
+    await db.flush()
+    run = ActionRun(
+        action_key="k8s-upgrade",
+        action_version="1.0",
+        host_id=None,
+        group_id=group.id,
+        parameters={"target_version": "1.30.4"},
+        parallelism=1,
+        status="queued",
+    )
+    db.add(run)
+    await db.flush()
+    await db.commit()
+    run_id, h1_id, h2_id = run.id, h1.id, h2.id
+
+    runner = MagicMock()
+    runner.stdout = "PLAY RECAP"
+    runner.status = "successful"
+    runner.rc = 0
+    runner.events = [
+        {"event": "runner_on_ok", "event_data": {"host": "stats-h1"}},
+        {"event": "runner_on_ok", "event_data": {"host": "stats-h2"}},
+        {
+            "event": "playbook_on_stats",
+            "event_data": {
+                "artifact_data": {"summary": "ok", "per_host": {"stats-h1": {"x": 1}}},
+                "failures": {},
+                "dark": {},
+            },
+        },
+    ]
+
+    from app.tasks.action_group import _run_action_group_async
+
+    with patch("app.ansible_runtime.runner.run_ansible", return_value=runner):
+        await _run_action_group_async(run_id)
+
+    from sqlalchemy import select
+
+    db.expire_all()
+    host_runs = (
+        (await db.execute(select(ActionHostRun).where(ActionHostRun.action_run_id == run_id)))
+        .scalars()
+        .all()
+    )
+    by_host = {hr.host_id: hr.results for hr in host_runs}
+    assert by_host == {h1_id: {"x": 1}, h2_id: None}
+    assert (await db.get(ActionRun, run_id)).results == {"summary": "ok"}
+
+
 # ---------------------------------------------------------------------------
 # Submission validation (re: API rejects host-target for supports_host=False)
 # ---------------------------------------------------------------------------

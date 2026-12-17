@@ -300,13 +300,22 @@ def is_not_checked(reasons: tuple[str, ...] | list[str]) -> bool:
 #: Redis hash of a run's pre-check answers, by host id.
 RUN_PRECHECK_KEY = "action_precheck:{run_id}"
 
+#: How long a run-level answer stands for a host's task (PR-46). A rolling
+#: run's late batches start long after the orchestrator checked: a host
+#: whose answer is older than this checks itself again, alone, with the
+#: storage it finds then. Ten minutes covers the first batches of most
+#: runs, where the shared check (memory allotted across the run) matters.
+RUN_PRECHECK_MAX_AGE_SECONDS = 600
 
-def _to_json(result: PrecheckResult) -> str:
+
+def _to_json(result: PrecheckResult, checked_at: float | None = None) -> str:
     import json  # noqa: PLC0415
+    import time  # noqa: PLC0415
 
     caps = result.capabilities
     return json.dumps(
         {
+            "checked_at": time.time() if checked_at is None else checked_at,
             "ok": result.ok,
             "reasons": list(result.reasons),
             "capabilities": (
@@ -388,8 +397,22 @@ def store_run(r: Any, run_id: int, results: dict[int, PrecheckResult], ttl: int)
     r.expire(key, max(60, ttl))
 
 
-def load_run(r: Any, run_id: int, host_id: int, provider: Any, vm: Any) -> PrecheckResult | None:
-    """The run's answer for ``host_id``, or None (the task checks itself)."""
+def load_run(
+    r: Any,
+    run_id: int,
+    host_id: int,
+    provider: Any,
+    vm: Any,
+    *,
+    max_age: float = RUN_PRECHECK_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> PrecheckResult | None:
+    """The run's answer for ``host_id``, or None (the task checks itself):
+    none was kept, it could not be read, or it is older than ``max_age``
+    seconds (PR-46)."""
+    import json  # noqa: PLC0415
+    import time  # noqa: PLC0415
+
     try:
         raw = r.hget(RUN_PRECHECK_KEY.format(run_id=run_id), str(host_id))
     except Exception:
@@ -398,6 +421,16 @@ def load_run(r: Any, run_id: int, host_id: int, provider: Any, vm: Any) -> Prech
     if raw is None:
         return None
     try:
+        checked_at = json.loads(raw).get("checked_at")
+        age = (time.time() if now is None else now) - float(checked_at)
+        if age > max_age:
+            logger.info(
+                "run pre-check of run %s: host %s's answer is %ds old; checking again",
+                run_id,
+                host_id,
+                age,
+            )
+            return None
         return _from_json(raw, provider, vm)
     except Exception:
         logger.warning("run pre-check of run %s: unreadable answer for host %s", run_id, host_id)

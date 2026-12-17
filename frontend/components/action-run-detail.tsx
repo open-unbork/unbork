@@ -354,9 +354,11 @@ export function ActionRunDetail({ runId }: { runId: number }) {
           </div>
         )}
 
+        {/* A group run's own results (PR-48), then the shown host's. */}
+        {run?.results ? <RunResults key="run" label="run results" results={run.results} /> : null}
         {(() => {
           const shown = selectedHost ?? (!isMultiHost ? run?.host_runs[0] ?? null : null)
-          return shown?.results ? <RunResults key={shown.id} results={shown.results} /> : null
+          return shown?.results ? <RunResults key={shown.id} label={isMultiHost ? `results · ${hostLabel(shown)}` : "results"} results={shown.results} /> : null
         })()}
 
         <Window
@@ -453,13 +455,15 @@ function isScalar(v: unknown): boolean {
   return v === null || ["string", "number", "boolean"].includes(typeof v)
 }
 
-function RunResults({ results }: { results: Record<string, unknown> }) {
+function RunResults({ results, label = "results" }: { results: Record<string, unknown>; label?: string }) {
   const entries = Object.entries(results)
   const scalar = entries.filter(([, v]) => isScalar(v))
   const nested = entries.filter(([, v]) => !isScalar(v))
   return (
     <details className="shrink-0 rounded-r border border-line bg-surface-2 p-[9px] text-[11.5px]" data-testid="run-results">
-      <summary className="cursor-pointer tt">results · {entries.length} {entries.length === 1 ? "value" : "values"}</summary>
+      <summary className="cursor-pointer tt">
+        {label} · {entries.length} {entries.length === 1 ? "value" : "values"}
+      </summary>
       {scalar.length > 0 && (
         <Facts className="mt-2" items={scalar.map(([k, v]) => ({ k, v: v === null ? "null" : String(v), mono: true }))} />
       )}

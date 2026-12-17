@@ -18,7 +18,8 @@ from sqlalchemy import update
 from app.ansible_runtime.run_stats import (
     MAX_RESULT_BYTES,
     bounded_results,
-    member_results,
+    own_results,
+    run_level_results,
     run_stats,
 )
 from app.models.action_run import ActionHostRun, ActionRun
@@ -63,12 +64,14 @@ def test_bounded_results():
     assert marker["_bytes"] > MAX_RESULT_BYTES
 
 
-def test_member_results_overlay_the_per_host_entry():
+def test_run_level_and_own_results_are_kept_apart():
+    """PR-48: the run-level data once, each member only its own entry."""
     stats = {"summary": "ok", "per_host": {"node-1": {"x": 1}, "node-2": "junk"}}
-    assert member_results(stats, "node-1") == {"summary": "ok", "x": 1}
-    assert member_results(stats, "node-2") == {"summary": "ok"}
-    assert member_results(stats, "node-3") == {"summary": "ok"}
-    assert member_results({"per_host": {"node-1": {"x": 1}}}, "node-3") is None
+    assert run_level_results(stats) == {"summary": "ok"}
+    assert own_results(stats, "node-1") == {"x": 1}
+    assert own_results(stats, "node-2") is None
+    assert own_results(stats, "node-3") is None
+    assert run_level_results({"per_host": {"node-1": {"x": 1}}}) is None
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +83,7 @@ def _ctxs(*names: str) -> list[_HostCtx]:
     return [_HostCtx(host_id=i, host_run_id=100 + i, inv_name=n) for i, n in enumerate(names)]
 
 
-def test_group_members_get_run_level_plus_their_own_entry():
+def test_group_run_level_data_is_kept_once():
     events = iter(  # a generator, as runner.events may be
         [
             {"event": "runner_on_ok", "event_data": {"host": "node-1"}},
@@ -89,7 +92,8 @@ def test_group_members_get_run_level_plus_their_own_entry():
         ]
     )
     outcomes = _route_runner_events_to_hosts(_ctxs("node-1", "node-2"), events, "successful", 0)
-    assert outcomes.results == {100: {"summary": "ok", "x": 1}, 101: {"summary": "ok"}}
+    assert outcomes.run_results == {"summary": "ok"}
+    assert outcomes.results == {100: {"x": 1}, 101: None}
 
 
 def test_group_without_stats_stores_nothing():
@@ -97,6 +101,7 @@ def test_group_without_stats_stores_nothing():
         _ctxs("a"), [{"event": "runner_on_ok", "event_data": {"host": "a"}}], "successful", 0
     )
     assert outcomes.results == {100: None}
+    assert outcomes.run_results is None
 
 
 def test_a_failed_member_keeps_what_was_set():
@@ -106,7 +111,8 @@ def test_a_failed_member_keeps_what_was_set():
     ]
     outcomes = _route_runner_events_to_hosts(_ctxs("a"), events, "failed", 2)
     assert outcomes.succeeded[100] is False
-    assert outcomes.results[100] == {"step": "download"}
+    assert outcomes.run_results == {"step": "download"}
+    assert outcomes.results[100] is None
 
 
 # ---------------------------------------------------------------------------
@@ -222,3 +228,32 @@ async def test_a_running_run_is_polled_without_its_results(db, superuser_client)
     await db.flush()
     body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
     assert body["host_runs"][0]["results"] == {"n": 1}
+
+
+async def test_a_group_runs_own_results_are_on_the_run(db, superuser_client):
+    """PR-48: served on the run once it has ended, null in lists."""
+    host = await create_host(db, hostname=f"g-{uuid.uuid4().hex[:6]}")
+    run = ActionRun(
+        action_key="report-stats",
+        action_version="1.0",
+        host_id=None,
+        target_kind="group",
+        target_label="g",
+        parameters={},
+        parallelism=1,
+        status="running",
+        results={"summary": "ok"},
+    )
+    db.add(run)
+    await db.flush()
+    db.add(ActionHostRun(action_run_id=run.id, host_id=host.id, status="succeeded"))
+    await db.flush()
+    run_id = run.id
+
+    assert (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()["results"] is None
+    run.status = "succeeded"
+    await db.flush()
+    body = (await superuser_client.get(f"/api/actions/runs/{run_id}")).json()
+    assert body["results"] == {"summary": "ok"}
+    listed = (await superuser_client.get("/api/actions/runs?limit=100")).json()
+    assert [r["results"] for r in listed if r["id"] == run_id] == [None]

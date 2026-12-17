@@ -19,7 +19,9 @@ Goal: unbork fits into the tools an organisation already runs: scripts authentic
 | 7 | [C-075](../items/C-075-review-the-spacing-of-every-side-rail.md) | Review the spacing of every side rail, starting with the Operations pane | B | S | none |
 | 8 | [C-076](../items/C-076-let-users-resize-and-collapse-side-rails.md) | Let users resize and collapse side rails, remembered per user | B | M | C-075 |
 | 9 | [C-077](../items/C-077-make-the-runs-list-and-overview-summary.md) | Make the Runs list and the Overview summary load faster, with paging on Runs | B | M | none |
-| 10 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 7 | | | all of the above |
+| 10 | [C-078](../items/C-078-stage-6-follow-ups-run-engine.md) | Stage 6 follow-ups in the run engine (PR-46, PR-48, PR-49) | B | S | C-071 |
+| 11 | [C-079](../items/C-079-stage-2-and-3-follow-ups.md) | Assistant and packaging follow-ups (PR-31, PR-32, PR-34) | A | S | none |
+| 12 | | Review and hardening: follow `.claude/skills/review-stage/SKILL.md` for stage 7 | | | all of the above |
 
 Enterprise items in this stage, in the Enterprise repository (listed for transparency, with no dates or commitments): E-005 SAML sign-in; E-006 Secrets from HashiCorp Vault; E-007 Zabbix write-back: acknowledge problems with the run result, sync maintenance periods.
 

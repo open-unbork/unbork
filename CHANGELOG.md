@@ -86,6 +86,19 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- A group run's `set_stats` data is stored once, on the run (`results` on
+  `GET /api/actions/runs/{id}`, shown as **run results**); each member's
+  `results` now hold only its own `per_host` entry instead of a copy of
+  the run-level data.
+- A rolling run's late batches no longer trust a snapshot pre-check made
+  more than ten minutes earlier; such a host checks itself again.
+- With the assistant turned off, a running assistant rollback left behind
+  no longer holds group runs either (it already did not hold host runs).
+- The assistant's snapshot retention keeps pruning with the assistant
+  turned off, so rollback points it took before are not kept forever.
+- A package rebuild without `--clean` now packages the current backend
+  source (`packaging/build.sh`).
+
 - Operations → Runs pages its results (50 by default) and filters on the
   server, over the whole history instead of the newest 100 of each kind;
   the Overview and the sync job lists no longer download job transcripts

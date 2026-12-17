@@ -465,6 +465,7 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
         return None
 
     from app.ai.models import AIRollback
+    from app.features import assistant_enabled
     from app.models.action_run import ActionHostRun, ActionRun
     from app.models.sync_job import JobStatus, SyncJob
 
@@ -475,19 +476,22 @@ async def check_hosts_busy(db: AsyncSession, host_ids: list[int]) -> BlockerInfo
     # invariant means a host has at most one running op anyway).
     blockers: dict[int, BlockerInfo] = {}
 
-    rollback_rows = (
-        await db.execute(
-            select(AIRollback.id, AIRollback.host_id).where(
-                AIRollback.host_id.in_(ordered), AIRollback.status == "running"
+    # Assistant rollbacks and commands, only while the assistant is on, as
+    # in check_host_busy: only its sweep closes a row a killed worker left
+    # running, so with it off such a row would hold the hosts forever
+    # (PR-49; before, group runs checked rollbacks always).
+    if assistant_enabled():
+        rollback_rows = (
+            await db.execute(
+                select(AIRollback.id, AIRollback.host_id).where(
+                    AIRollback.host_id.in_(ordered), AIRollback.status == "running"
+                )
             )
-        )
-    ).all()
-    for row in rollback_rows:
-        blockers.setdefault(
-            row.host_id, BlockerInfo(kind="ai_rollback", id=row.id, host_id=row.host_id)
-        )
-
-    from app.features import assistant_enabled
+        ).all()
+        for row in rollback_rows:
+            blockers.setdefault(
+                row.host_id, BlockerInfo(kind="ai_rollback", id=row.id, host_id=row.host_id)
+            )
 
     if assistant_enabled():
         from app.ai.models import AIHostClaim

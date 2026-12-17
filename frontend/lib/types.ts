@@ -984,6 +984,9 @@ export interface ActionRun {
    *  the in-flight op holding the target host. NULL otherwise. */
   pending_reason: string | null
   created_at: string
+  /** A group run's run-level `set_stats` data (PR-48); members carry only
+   *  their own entries. Run detail only, once the run has ended. */
+  results?: Record<string, unknown> | null
   host_runs: ActionHostRun[]
   /** Assistant sessions started from this run's page, newest first. Filled
    *  in by the run detail endpoint only. */
