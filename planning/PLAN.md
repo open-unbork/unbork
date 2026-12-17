@@ -183,7 +183,9 @@ S-013 (a decision about hardening results), S-014 (D-04), C-064 (D-17),
 S-015 to S-020 (hooks that Enterprise features turned out to need: see
 each item's reason), and the accepted proposals C-047 (PR-01), C-048 to C-051 (PR-02), C-052
 (PR-03), C-060 (PR-04), C-051 also covers PR-05, C-061 (PR-06), C-062 and
-C-063 (PR-07). Later, by Dennis: C-073 and C-074, the MCP server (D-60).
+C-063 (PR-07). Later, by Dennis: C-073 and C-074, the MCP server (D-60); C-075 and
+C-076, side rail spacing and adjustable rails, and C-077, faster Runs and
+Overview summary (D-61).
 
 ### Scoring
 
@@ -255,13 +257,16 @@ Community and shared items by class: 23 A, 56 B, 3 H. All 114: 27 A,
 | [C-037](items/C-037-alert-remediation-visibility-on-the-overview-lift.md) | Alert remediation visibility on the Overview; lift the 24-hour lockout | roadmap | P2 | 8.0 | 3/2/1/2 | S | A | 8 | none | Board P3, but small and it finishes the alert-fix story. |
 | [S-019](items/S-019-extension-hook-add-a-probe-to-host.md) | Extension hook: add a probe to host state collection | roadmap | P2 | 8.0 | 1/3/2/2 | S | B | 9 | none | Found while writing specs: storage-layout detection for non-Proxmox rollback needs to collect a fact from the host, and the collector list is closed. |
 | [C-018](items/C-018-save-an-action-run-as-a-schedule.md) | Save an action run as a schedule | roadmap | P2 | 7.0 | 3/2/1/1 | S | A | 6 | none | Convenience on top of existing schedule API. |
+| [C-075](items/C-075-review-the-spacing-of-every-side-rail.md) | Review the spacing of every side rail, starting with the Operations pane | user | P2 | 7.0 | 3/2/1/1 | S | B | 7 | none | Asked for by Dennis (D-61): the Operations pane is too wide; measure every column, settle the widths. |
 | [C-030](items/C-030-rest-api-tokens.md) | REST API tokens | roadmap | P2 | 6.5 | 4/4/3/2 | M | B | 7 | none | Board P3, raised to P2: every integration and the CLI need non-cookie auth. |
 | [C-073](items/C-073-mcp-server-read-only-tools-for-hosts.md) | MCP server: read-only tools for hosts, runs and status | user | P2 | 6.0 | 3/4/3/2 | M | B | 8 | C-030 | Asked for by Dennis (D-60): agents read the fleet through the API and its scope rules; the cheap, safe half first. |
 | [C-074](items/C-074-mcp-server-start-runs-sync-and-roll.md) | MCP server: start runs, sync and roll back through the API's checks | user | P2 | 5.5 | 4/3/1/3 | M | B | 8 | C-073 | Asked for by Dennis (D-60): writes reuse every existing safeguard and are off by default. |
 | [C-029](items/C-029-run-workers-on-more-than-one-box.md) | Run workers on more than one box | roadmap | P2 | 4.7 | 3/4/4/3 | L | B | 10 | none | Board P3, raised to P2 because the HA item depends on it. |
+| [C-077](items/C-077-make-the-runs-list-and-overview-summary.md) | Make the Runs list and the Overview summary load faster, with paging on Runs | user | P2 | 4.5 | 4/2/1/2 | M | B | 7 | none | Asked for by Dennis (D-61): both pages are slow; measure, then page Runs at 50 and count on the server. |
 | [C-009](items/C-009-propose-action-let-the-assistant-request-a.md) | propose_action: let the assistant request a vetted action | roadmap | P2 | 4.0 | 3/4/2/3 | L | B | 8 | none | Design settled in D-13: the tool hands off and never waits. |
 | [C-015](items/C-015-quiesce-playbooks-for-gitlab-upgrade-and-nextcloud.md) | Quiesce playbooks for gitlab-upgrade and nextcloud-vm-update | roadmap | P2 | 4.0 | 3/1/1/3 | M | B | 6 | C-014 | Proves the hooks on real stateful apps; lives in the private pack repository. |
 | [C-046](items/C-046-zabbix-alert-intake.md) | Zabbix alert intake | decision | P2 | 4.0 | 3/3/1/1 | M | B | 7 | S-005 | D-05: intake is Community, an adapter on the S-005 seam. |
+| [C-076](items/C-076-let-users-resize-and-collapse-side-rails.md) | Let users resize and collapse side rails, remembered per user | user | P2 | 4.0 | 4/2/1/1 | M | B | 7 | C-075 | Asked for by Dennis (D-61): adjust from C-075's defaults. |
 | [C-019](items/C-019-command-policy-rules-that-operators-can-edit.md) | Command policy rules that operators can edit | roadmap | P2 | 3.7 | 3/3/2/3 | L | B | 8 | none | D-14: a new ai.policy.manage permission, admins only. |
 | [C-011](items/C-011-ai-verify-second-evidence-producer-with-stored.md) | AI verify: second evidence producer with stored evidence packs | roadmap | P2 | 3.5 | 2/2/1/2 | M | B | 8 | C-010 | Only pays off once a second producer exists; schema change, so reviewed. |
 | [C-025](items/C-025-ci-ubuntu-26-04-runners-and-the.md) | CI: Ubuntu 26.04 runners and the React Compiler lint rules | roadmap | P2 | 3.5 | 2/1/2/2 | M | A | 0 | none | Toolchain drift is cheapest to fix before a run of feature stages. |
@@ -352,6 +357,9 @@ Community and shared items by class: 23 A, 56 B, 3 H. All 114: 27 A,
 - **C-064** Make planning/ a named exception to the plans/ rule: CONTRIBUTING.md, CLAUDE.md, .github/PULL_REQUEST_TEMPLATE/release.md, .dockerignore
 - **C-073** MCP server: read-only tools for hosts, runs and status: backend/app/mcp/ (new), backend/app/main.py, backend/pyproject.toml, backend/app/auth/permissions.py, frontend Settings
 - **C-074** MCP server: start runs, sync and roll back through the API's checks: backend/app/mcp/tools.py, backend/app/audit/logger.py, frontend run page
+- **C-075** Review the spacing of every side rail: frontend/components/shell/rail.tsx, pane.tsx, app-shell.tsx, components/ai/session-list.tsx, app/(dashboard)/plans/_steps/review-step.tsx, frontend/FRONTEND.md
+- **C-076** Let users resize and collapse side rails: frontend/lib/local-pref.ts, components/app-shell.tsx, components/shell/pane.tsx, components/shell/account-menu.tsx, components/ld/ (new ResizeHandle), docs/ui/
+- **C-077** Make the Runs list and the Overview summary load faster: frontend/lib/activity.ts, app/(dashboard)/runs/page.tsx, app/(dashboard)/overview/, backend/app/api/actions.py, backend/app/api/sync.py, a new activity or summary route, backend/alembic/versions/ (indexes)
 - **S-001** Extension hook: subscribe to audit entries: backend/app/audit/logger.py (log_action), backend/app/auth/permissions.py (PLUGIN_API 1.3)
 - **S-002** Extension hook: gate a run before it starts, and hear when it ends: backend/app/tasks/host_lock.py, host_sync_orchestrator.py, action_orchestrator.py, scheduled_action_schedule.py, backend/app/ai/gate.py
 - **S-003** Snapshot provider interface, with Proxmox as the first provider: backend/app/proxmox/client.py, vm_mapping.py, backend/app/tasks/action_host.py, action_group.py, backend/app/ai/snapshots.py
@@ -436,7 +444,7 @@ run from the Enterprise repository's own stage file with the same number.
 | [4](stages/stage-4.md) | Rollback you can trust | S-003, C-065, C-004, C-005, C-044, C-006, C-012, C-007, C-016, C-066, C-023 (order of D-55) |
 | [5](stages/stage-5.md) | Governance and the directory | S-006, C-067, C-068, C-069, E-029, E-002, E-003, E-004, E-023, E-030, E-031, E-024 |
 | [6](stages/stage-6.md) | Day-two operations | C-017, C-018, C-013, S-013, C-014, C-015, C-021 |
-| [7](stages/stage-7.md) | Integrations | C-030, S-004, C-060, S-005, C-046, S-018, E-005, E-006, E-007 |
+| [7](stages/stage-7.md) | Integrations | C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077, E-005, E-006, E-007 |
 | [8](stages/stage-8.md) | A safer assistant | C-010, C-020, C-037, C-011, C-019, C-009, C-073, C-074 |
 | [9](stages/stage-9.md) | Rollback beyond Proxmox, tickets and teams | S-019, S-020, E-011, E-012, E-008, E-014 |
 | [10](stages/stage-10.md) | Scale and assurance | C-029, E-018, E-019, E-017, E-016 |
