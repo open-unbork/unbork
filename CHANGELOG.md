@@ -10,6 +10,10 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Zabbix alert intake.** A webhook media type sends Zabbix problems to
+  unbork, where they are deduplicated and handled like Grafana alerts
+  (`docs/examples/zabbix/`).
+
 - **API tokens.** Call the API with `Authorization: Bearer`, limited to the
   permissions you choose, with expiry and revocation (Settings › Access ›
   API tokens; admins revoke anyone's on the Users page). Only a hash is
