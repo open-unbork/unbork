@@ -42,7 +42,7 @@ stages:
   - stage: 7
     goal: "Integrations"
     base_commit: ab61ced5b821b8b32546af33728f0f865f1698be
-    status: in_progress
+    status: review
     items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077, C-078, C-079]
   - stage: 8
     goal: "A safer assistant"
