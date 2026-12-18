@@ -253,6 +253,10 @@ class ActionRunOut(BaseModel):
     #: the in-flight op holding the target host. NULL otherwise.
     pending_reason: str | None = None
     created_at: datetime
+    #: A group-dispatch run's run-level ``set_stats`` data (PR-48); each
+    #: member's own entries are on its host run. Run detail endpoint only,
+    #: once the run has ended; null in lists and while it runs.
+    results: dict | None = None
     host_runs: list[ActionHostRunOut] = []
     #: How many of the run's hosts are in each status, e.g.
     #: ``{"succeeded": 17, "failed": 1}``. Filled in by the list endpoint,

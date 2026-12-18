@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
-from app.crypto import decrypt_ssh_key, encrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal, store, store_new
 from app.db import get_db
 from app.models.user import User
 from app.proxmox.client import ProxmoxClient, ProxmoxError
@@ -41,19 +41,14 @@ async def create_proxmox_node(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Proxmox node name already exists")
 
-    master_key = get_master_key()
-    encrypted = encrypt_ssh_key(body.token_secret, master_key)
-
     node = ProxmoxNode(
         name=body.name,
         api_url=body.api_url,
         token_id=body.token_id,
-        encrypted_token_secret=encrypted,
         verify_ssl=body.verify_ssl,
         ca_cert_pem=body.ca_cert_pem,
     )
-    db.add(node)
-    await db.flush()
+    await store_new(db, node, "encrypted_token_secret", body.token_secret)
 
     await log_action(
         db=db,
@@ -122,8 +117,7 @@ async def update_proxmox_node(
         node.token_id = body.token_id
 
     if body.token_secret is not None:
-        master_key = get_master_key()
-        node.encrypted_token_secret = encrypt_ssh_key(body.token_secret, master_key)
+        store(node, "encrypted_token_secret", body.token_secret)
 
     if body.verify_ssl is not None:
         node.verify_ssl = body.verify_ssl
@@ -188,9 +182,8 @@ async def test_proxmox_node(
     if not node:
         raise HTTPException(status_code=404, detail="Proxmox node not found")
 
-    master_key = get_master_key()
     try:
-        token_secret = decrypt_ssh_key(node.encrypted_token_secret, master_key)
+        token_secret = await reveal(node, "encrypted_token_secret")
     except Exception:
         return ProxmoxTestResponse(
             success=False,

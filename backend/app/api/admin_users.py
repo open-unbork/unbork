@@ -29,6 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
+from app.auth.api_tokens import TOKEN_CANNOT_MANAGE_TOKENS, token_in_use
 from app.auth.password_policy import PasswordPolicyError, check_password
 from app.auth.permissions import require
 from app.auth.token_version import bump_token_version
@@ -218,6 +219,10 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
 ):
     user = await _get_or_404(db, user_id)
+    # A token must not change the account it acts as (C-030): its email
+    # is how the owner recovers it.
+    if user.id == actor.id and token_in_use(actor) is not None:
+        raise HTTPException(403, detail=TOKEN_CANNOT_MANAGE_TOKENS)
     fields = body.model_dump(exclude_unset=True)
 
     new_role = fields.pop("role", None)
@@ -300,6 +305,11 @@ async def reset_password(
     actor: User = Depends(require("users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    # A password set through a token is an account the token's holder can
+    # sign in to, and then mint tokens from (C-030): any account, not only
+    # the owner's. Password resets need a session.
+    if token_in_use(actor) is not None:
+        raise HTTPException(403, detail=TOKEN_CANNOT_MANAGE_TOKENS)
     user = await _get_or_404(db, user_id)
     _enforce_policy(body.password, user.email)
 

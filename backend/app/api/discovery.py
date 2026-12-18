@@ -7,8 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import require
 from app.config import settings
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.discovery.scanner import validate_cidr
 from app.discovery.verify import placeholder_hostname, verify_ssh
@@ -151,8 +150,7 @@ async def add_discovered_hosts(
 
     # Prepare SSH key for hostname lookups
     ssh_user = ssh_key.ssh_user
-    master_key = get_master_key()
-    private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_pem = await reveal(ssh_key, "encrypted_private_key")
     imported_key = asyncssh.import_private_key(private_pem)
 
     # Validate all group_ids exist

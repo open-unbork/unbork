@@ -24,10 +24,12 @@ from app.api.action_packs import router as action_packs_router
 from app.api.action_resolutions import router as action_resolutions_router
 from app.api.actions import assistant_router as actions_assistant_router
 from app.api.actions import router as actions_router
+from app.api.activity import router as activity_router
 from app.api.admin_users import router as admin_users_router
 from app.api.ai import router as ai_router
 from app.api.alerts import assistant_router as alerts_assistant_router
 from app.api.alerts import router as alerts_router
+from app.api.api_tokens import router as api_tokens_router
 from app.api.audit import router as audit_router
 from app.api.auth_setup import me_router
 from app.api.auth_setup import router as auth_setup_router
@@ -198,6 +200,9 @@ def _build_login_limiter():
 #: Most a login body may be before we stop buffering it to find the
 #: account name. A real one is a couple of hundred bytes; the cap keeps
 #: an attacker from making the middleware hold arbitrary memory.
+#: Sign-in callback paths (``register_external_callback_path``) are left
+#: out of this limiter on purpose, not by oversight: a signed response is
+#: larger than this and names no account until it is verified.
 _MAX_LOGIN_BODY = 8192
 
 #: Identities longer than this are truncated before they become part of
@@ -743,6 +748,8 @@ def _include_api_routers(app: FastAPI) -> None:
     app.include_router(scheduled_actions_router, prefix="/api")
     app.include_router(scans_router, prefix="/api")
     app.include_router(admin_users_router, prefix="/api")
+    app.include_router(api_tokens_router, prefix="/api")
+    app.include_router(activity_router, prefix="/api")
     app.include_router(settings_router, prefix="/api")
     app.include_router(services_router, prefix="/api")
     app.include_router(service_drift_router, prefix="/api")

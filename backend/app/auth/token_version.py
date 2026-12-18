@@ -101,6 +101,9 @@ class VersionedJWTStrategy(JWTStrategy):
             # Not an error worth logging per request: an old cookie
             # arriving after a logout is the mechanism working.
             return None
+        # A session, not an API token (C-030): clear what a token request
+        # may have left on the same identity-mapped object.
+        user._api_token = None  # noqa: SLF001
         return user
 
     async def destroy_token(self, token: str, user: models.UP) -> None:

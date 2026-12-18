@@ -8,8 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api._group_sync import group_member_ids_or_400, sync_group_members
 from app.api.sync import SyncJobResponse
 from app.auth.permissions import require, row_scope
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.host_module_status import HostModuleStatus
@@ -59,7 +58,7 @@ async def plan_resolver_sync(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     actual = await collect_resolver_state(host, db, private_key_pem, effective.resolver_type)
 
@@ -184,7 +183,7 @@ async def check_resolver_drift(
         raise HTTPException(status_code=404, detail="No resolver config applies to this host")
 
     ssh_key = (await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))).scalar_one()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     actual = await collect_resolver_state(host, db, private_key_pem, effective.resolver_type)
     desired = {

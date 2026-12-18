@@ -1093,6 +1093,25 @@ class TestTheHostQueue:
             f"unbork's rollback {rollback.id} is working on this host"
         )
 
+    @pytest.mark.parametrize("enabled", [True, False])
+    async def test_one_host_and_many_agree_on_a_rollback(
+        self, db, ai_provider, ssh, proxmox, monkeypatch, enabled
+    ) -> None:
+        """PR-49: a running rollback holds its host only while the assistant
+        is on, for a host-targeted run and a group run alike."""
+        from app.tasks.host_lock import check_host_busy, check_hosts_busy
+
+        host = await _mapped_host(db)
+        _, session, _ = await _fix(db, ai_provider, host)
+        await remediation.prepare_rollback(db, session=session, host_id=host.id, trigger="manual")
+        monkeypatch.setattr("app.features.assistant_enabled", lambda: enabled)
+        one = await check_host_busy(db, host.id)
+        many = await check_hosts_busy(db, [host.id])
+        if enabled:
+            assert one.kind == many.kind == "ai_rollback"
+        else:
+            assert one is None and many is None
+
     async def test_one_rollback_per_host_across_sessions(
         self, db, ai_provider, ssh, proxmox
     ) -> None:

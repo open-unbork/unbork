@@ -244,14 +244,14 @@ later and are unranked.
   recent failure, but the one session that does download blocks its event
   loop (a group verify's other members) for the download.
 - **Fix:** `await asyncio.to_thread(...)`, or install before the loop
-  starts. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
+  starts. Community, S. Status: accepted 2026-12-12 (D-59); done in stage 7 as C-079.
 
 ## PR-32 Keep AI snapshot pruning when the assistant is off
 - **Finding (stage 2 review):** with `[assistant] enabled = false` beat
   deletes `prune-ai-snapshots`, so Proxmox snapshots the assistant took
   before it was turned off are never pruned.
 - **Fix:** move the pruning task to a base task module (the tables stay
-  anyway). Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
+  anyway). Community, S. Status: accepted 2026-12-12 (D-59); done in stage 7 as C-079.
 
 ## PR-33 Small tidy-ups from the stage 2 review
 - `AI_ENTRY_NAMES` in `beat_registry.py` copies four entry names by hand
@@ -281,7 +281,7 @@ exists. CI always builds in a fresh checkout, so releases are not
 affected; a developer testing a change locally is. Copy the backend
 source in a target of its own that always runs, or have `build.sh`
 clear `staging/usr/lib/unbork/backend` every time. Community, S.
-Status: accepted 2026-12-12 (D-59), for stage 7.
+Status: accepted 2026-12-12 (D-59); done in stage 7 as C-079.
 
 ## PR-35 Bound the live snapshot checks for large groups
 Found in the stage 4 review (performance). `GET
@@ -427,7 +427,7 @@ before the first batch and keeps the answers for the run's deadline, so a
 host in a late batch of a long rolling run is judged on an answer that may
 be an hour old. Either check only the first window ahead and the rest as
 their batch comes up, or let the per-host check redo hosts whose answer is
-older than a set age. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
+older than a set age. Community, S. Status: accepted 2026-12-12 (D-59); done in stage 7 as C-078.
 
 ## PR-47 Queue position for a waiting AI command
 Found in the stage 6 review (performance, low). A mutating AI command that
@@ -441,7 +441,7 @@ Found in the stage 6 review (readability, low). A group-dispatch run stores
 the playbook's run-level `set_stats` data on every member's row, so a
 group of 40 holds 40 copies. Store run-level data on the run and keep only
 per-host data on the members. Changes what the API returns for group runs.
-Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
+Community, S. Status: accepted 2026-12-12 (D-59); done in stage 7 as C-078.
 
 ## PR-49 Assistant rollbacks: the same busy check for one host and many
 Found in the stage 6 review (correctness, low; there before stage 6).
@@ -450,13 +450,42 @@ is enabled (so a row left behind cannot hold a host forever once it is
 off), but `check_hosts_busy`, used for group runs, looks at it always. The
 new `AIHostClaim` check is gated the same way in both. Gate the rollback
 check in `check_hosts_busy` too, with a test for each. Not changed in
-stage 6 because it changes when group runs wait. Community, S. Status: accepted 2026-12-12 (D-59), for stage 7.
+stage 6 because it changes when group runs wait. Community, S. Status: accepted 2026-12-12 (D-59); done in stage 7 as C-078.
 
 ## PR-50 A shared wait loop for host claims
 Found in the stage 6 review (readability, low). The assistant loop, the
 SDK runner and approved commands each wrap `claim_or_wait` with their own
 lock handling. One helper taking a lock factory would keep the three in
 step. Community, S. Status: accepted 2026-12-12 (D-59), not scheduled; with PR-47.
+
+## PR-51 A server-side summary for the Overview
+Found in the stage 7 review (performance, high; C-077 scope). C-077
+asked for an endpoint that counts and buckets runs for the Overview's
+tiles and chart. Stage 7 built the paged run stream and dropped
+transcripts from every list (the Overview's payload went from 1665 KiB to
+884 KiB in a local measurement), but the Overview still fetches up to
+500 jobs and 500 runs every 30 s in the 7-day view and counts them in the
+browser. Add `GET /api/activity/summary?hours=` with the counts and time
+buckets done by GROUP BY, and have the Overview read it. Community, M.
+Status: open.
+
+## PR-52 Remove the unbound-secret fallback
+Found in the stage 7 review (security, low). C-060 binds every stored
+secret to its row, and keeps `ALLOW_UNBOUND_FALLBACK = True` so blobs
+written before 0073 still read. While it is on, someone with write access
+to the database and an old backup can still copy an unbound blob into
+another row. Remove the fallback in the release C-060's open question
+settles, and before that log at startup how many unbound blobs remain.
+Community, S. Status: open.
+
+## PR-53 Run stream facets on interval refetches
+Found in the stage 7 review (performance, medium). The run stream's kind
+and status counts now take one GROUP BY per table, but every 30 s poll
+still counts the whole of both tables, which grows with run retention
+rather than page size. Skip the counts on interval refetches (only fetch
+them when the filters change), or bound them by a time window; consider
+keyset paging past the 10,000-row offset cap at the same time.
+Community, S. Status: open.
 
 ## Other work Dennis asked to add
 

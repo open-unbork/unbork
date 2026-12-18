@@ -20,6 +20,7 @@ import { useSessionStream } from "./_hooks/use-session-stream"
 import { Composer } from "./_panes/composer"
 import { SessionDetail } from "./_panes/session-detail"
 import { PageBanners, SessionHead } from "./_panes/session-head"
+import { SESSION_ASIDE_W } from "@/components/shell/widths"
 
 /**
  * The assistant: the session list, the open session (or a new one) with
@@ -295,7 +296,8 @@ export default function AssistantPage() {
 
         <aside
           aria-label="session settings"
-          className={`flex shrink-0 flex-col gap-3.5 border-line bg-surface p-[13px] lg:order-3 lg:w-[268px] lg:overflow-y-auto lg:border-l lg:border-t-0 lg:border-b-0 ${
+          style={{ "--col-w": `${SESSION_ASIDE_W}px` } as React.CSSProperties}
+          className={`flex shrink-0 flex-col gap-3.5 border-line bg-surface p-[13px] lg:order-3 lg:w-(--col-w) lg:overflow-y-auto lg:border-l lg:border-t-0 lg:border-b-0 ${
             selectedId === null ? "order-1 border-b" : "order-3 border-t"
           }`}
         >

@@ -15,7 +15,7 @@ from app.ai.providers.anthropic import AnthropicProvider
 from app.ai.providers.base import LLMProvider, LLMProviderError
 from app.ai.providers.claude_cli import ClaudeCLIProvider
 from app.ai.providers.openai_compat import OpenAICompatProvider
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal_sync
 
 logger = logging.getLogger(__name__)
 
@@ -35,17 +35,15 @@ _LOCAL_HOSTNAMES = {
 
 
 def decrypt_api_key(provider: AIProvider) -> str | None:
-    """Decrypt the stored API key.
+    """The stored API key, through the secret seam (S-004).
 
-    No AAD, matching every other encrypted column in unbork. This is
-    deliberate rather than an oversight: ``scripts/rotate_encryption_key.py``
-    re-encrypts blobs without a context id, so a column that bound its
-    ciphertext to a row id would survive normal use and then fail to
-    decrypt after the first key rotation.
+    Bound to ``ai_providers:<id>:encrypted_api_key`` like every stored
+    credential (C-060); ``scripts/rotate_encryption_key.py`` keeps that
+    binding when it re-encrypts.
     """
     if not provider.encrypted_api_key:
         return None
-    return decrypt_ssh_key(provider.encrypted_api_key, get_master_key())
+    return reveal_sync(provider, "encrypted_api_key")
 
 
 def is_local_endpoint(base_url: str | None) -> bool:

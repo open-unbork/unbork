@@ -10,6 +10,26 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Added
 
+- **Resizable side columns.** The pane, the Assistant's session list and the
+  plan review's summary can be resized (drag or keyboard) and collapsed; the
+  layout is remembered for each user in this browser, and **Reset layout**
+  in the account menu restores the defaults.
+
+- **Extension hook for sign-in callbacks.** An extension can register one
+  exact path that an identity provider posts a sign-in response to. A
+  Community install registers none. Plugin API 1.13.
+
+- **Zabbix alert intake.** A webhook media type sends Zabbix problems to
+  unbork, where they are deduplicated and handled like Grafana alerts
+  (`docs/examples/zabbix/`). It signs its posts when `[alerts]
+  webhook_hmac_secret` is set; event tags never choose the host.
+
+- **API tokens.** Call the API with `Authorization: Bearer`, limited to the
+  permissions you choose, with expiry and revocation (Settings › Access ›
+  API tokens; admins revoke anyone's on the Users page). Only a hash is
+  stored. A token cannot manage tokens, edit its own account or reset any
+  password. See `docs/api-tokens.md`.
+
 - **Structured run results.** Data a playbook sets with `set_stats` is
   stored per host, returned by the run API (`host_runs[].results`) and
   shown on the run page. A group-dispatch playbook keys per-member data
@@ -68,6 +88,35 @@ The format follows [Keep a Changelog]; unbork follows
 
 ### Changed
 
+- A group run's `set_stats` data is stored once, on the run (`results` on
+  `GET /api/actions/runs/{id}`, shown as **run results**); each member's
+  `results` now hold only its own `per_host` entry instead of a copy of
+  the run-level data.
+- A rolling run's late batches no longer trust a snapshot pre-check made
+  more than ten minutes earlier; such a host checks itself again.
+- With the assistant turned off, a running assistant rollback left behind
+  no longer holds group runs either (it already did not hold host runs).
+- The assistant's snapshot retention keeps pruning with the assistant
+  turned off, so rollback points it took before are not kept forever.
+- A package rebuild without `--clean` now packages the current backend
+  source (`packaging/build.sh`).
+
+- Operations → Runs pages its results (50 by default) and filters on the
+  server, over the whole history instead of the newest 100 of each kind;
+  the Overview and the sync job lists no longer download job transcripts
+  they do not show. `GET /api/sync/jobs` takes `output=false`.
+
+- Side rails, starting with the Operations pane, are narrower and evenly
+  spaced, leaving more room for the page. The pane is 168 px in every zone
+  (was 208), and its title lines up with its items.
+
+- Alert intake goes through a registry of sources; Grafana is the first.
+  `/api/webhooks/alerts/grafana` is the new path and the old one
+  (`/api/webhooks/grafana-alerts`) still works. `GET /api/alerts/intake`
+  lists the sources.
+- Stored credentials are read through one module (`app.crypto.secrets`),
+  which an extension can extend with a secret provider. No behaviour
+  change.
 - Durations over a day show days ("3d 4h") everywhere they appear: the
   Overview, the sync tray, a host's recent runs, the pending-run reasons and
   a rollback's "writes discarded", which now uses that shared format too.
@@ -105,6 +154,12 @@ The format follows [Keep a Changelog]; unbork follows
   write logs a warning.
 - Migration 0068 adds partial indexes on `sync_jobs` and `action_runs`
   for rows a run gate holds, which the retry task claims every minute.
+
+### Security
+
+- Stored secrets are bound to their row and column, so a ciphertext moved
+  to another row no longer decrypts (SEC-50). Existing secrets are
+  re-encrypted on upgrade; see `docs/upgrade.md` before downgrading.
 
 ### Fixed
 

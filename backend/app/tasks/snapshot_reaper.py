@@ -12,7 +12,7 @@ The sweep removes ``unbork-<run>-<ts>`` snapshots older than
 ``workflow.snapshot_max_age_hours`` whose run is not still using them. It
 gives a finished run's snapshot the same grace as one of unknown origin,
 so an operator has that long to restore a kept snapshot by hand. AI
-sessions' snapshots have their own sweep (:mod:`app.tasks.ai_snapshots`).
+sessions' snapshots have their own sweep (:mod:`app.tasks.assistant_snapshot_retention`).
 
 Tasks:
     reap_orphaned_snapshots -- hourly; deletes leftover action-run snapshots

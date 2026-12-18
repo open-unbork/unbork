@@ -184,7 +184,7 @@ async def run_verify_session(
 
     caps = await LoopCaps.from_settings(db)
     try:
-        runner = build_runner(db, session, provider_row, caps, None, prompt=prompt)
+        runner = await build_runner(db, session, provider_row, caps, None, prompt=prompt)
         outcome = await runner.run()
         await db.commit()
     except Exception as exc:

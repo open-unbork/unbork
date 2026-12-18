@@ -105,13 +105,47 @@ webhook_hmac_max_skew_seconds = 300                       # the default
 Point a webhook contact point at:
 
 ```
-POST https://unbork.example.com/api/webhooks/grafana-alerts
+POST https://unbork.example.com/api/webhooks/alerts/grafana
 Authorization: Bearer <your webhook_token>
 ```
 
 Basic auth works too — unbork accepts the token as either the username or
 the password, because which fields a contact-point form offers varies by
 Grafana version.
+
+The older address, `/api/webhooks/grafana-alerts`, still works and goes
+through the same intake, so a contact point set up before needs no
+change.
+
+Every alert source unbork knows is served under
+`/api/webhooks/alerts/<source>`, and Alerts › Handling lists them with
+the last alert each sent. All of them share the token, the source
+allowlist and the body signature below, and every alert goes through the
+same deduplication, host matching, labels and severity policy, whoever
+sent it.
+
+### Zabbix
+
+A Zabbix server sends its problems through a webhook media type that
+unbork ships, `docs/examples/zabbix/unbork-media-type.yaml`, to
+`POST /api/webhooks/alerts/zabbix` with the same token. The
+[setup steps](../examples/zabbix/README.md) cover the import, the user
+and the action.
+
+| Zabbix severity | unbork |
+|---|---|
+| Not classified, Information | `info` |
+| Warning, Average | `warning` |
+| High, Disaster | `critical` |
+
+The host is matched by the Zabbix host name, then its address. Event
+tags become labels, so a trigger tagged `unbork_action` or `unbork_ai`
+asks for what the same Grafana label would. A recovery resolves the
+problem's alert; acknowledgements and comments record nothing.
+
+If nothing arrives: the media type's **Test** button shows unbork's
+answer (401 is the token, 403 the source allowlist), and the Zabbix
+action log shows failed sends.
 
 ### Alertmanager poll (catch-up)
 

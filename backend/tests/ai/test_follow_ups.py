@@ -102,7 +102,7 @@ class TestWhatTheModelIsAsked:
         await _set(db, "ai.enabled", "1")
         fake = FakeSDKClient([assistant("Alloy cannot reach Mimir."), result()])
 
-        def runner(db_, session_, provider_row, caps, publish, *, prompt=None):
+        async def runner(db_, session_, provider_row, caps, publish, *, prompt=None):
             return AgentSDKRunner(
                 db_,
                 session_,

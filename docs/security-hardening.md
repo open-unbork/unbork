@@ -140,6 +140,13 @@ broken setup locks browsers out for the max-age window.
 `session_lifetime_seconds` defaults to 86 400 (24 h). Lower it for
 high-sensitivity environments; users will re-login more often.
 
+State-changing requests from the browser need the CSRF token (the
+`unbork_csrf` cookie echoed in an `X-CSRF-Token` header); sign-in forms,
+webhooks and API-token requests are the exceptions. An installed extension
+may also register a sign-in callback path that an identity provider posts
+to, which takes POST without the token. Each one is named in the startup
+log ("Sign-in callback path registered"); a Community install has none.
+
 ---
 
 ## Security headers and CSP
@@ -324,6 +331,16 @@ proposes on a host they may approve changes for (`ai.approve`). There is
 no second-person approval: the operator who asks for a change is the one
 who approves it. Treat enabling `ai.enabled` on a multi-user install as
 granting every operator the autonomy levels you allow.
+
+### API tokens
+
+A token acts as its owner (see [API tokens](./api-tokens.md)). Give each
+script its own token, limited to the permissions it needs and with an
+expiry, so that one leak is one revoke. Only a hash is stored, so a database
+dump does not reveal tokens; a token in a CI secret store or a shell history
+is as good as the owner's session until it is revoked or expires. The audit
+log records who created and revoked each token. Disabling an account stops
+all its tokens at once.
 
 ---
 
@@ -518,6 +535,13 @@ tokens). It is the single most sensitive piece of state in the system.
   [backup-restore.md](./backup-restore.md)). Database without key =
   unreadable ciphertext. Key without database = key with nothing
   to decrypt.
+
+Each stored secret is bound to its row and column (the AES-GCM
+associated data is `<table>:<id>:<column>`). Someone who can write to the
+database but does not have the key cannot move a ciphertext to another
+row or column to make a host or repository use a different credential:
+the moved value no longer decrypts, and the read fails with a log line
+naming the row.
 
 For periodic rotation of the key (re-encrypting every column under
 a fresh key), see `docs/encryption-key-rotation.md`. Until that

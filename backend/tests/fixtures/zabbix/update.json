@@ -1,0 +1,25 @@
+{
+  "event_id": "4711",
+  "event_name": "High CPU utilization (over 90% for 5m)",
+  "nseverity": "4",
+  "value": "1",
+  "update": "1",
+  "started": "2026-12-17T10:00:00.000Z",
+  "resolved": null,
+  "host": "zbx-web-1",
+  "host_ip": "10.20.0.11",
+  "trigger_id": "23456",
+  "tags": [
+    {
+      "tag": "scope",
+      "value": "performance"
+    },
+    {
+      "tag": "unbork_action",
+      "value": "restart-nginx"
+    }
+  ],
+  "opdata": "Current utilization: 97 %",
+  "url": "https://zabbix.example/tr_events.php?triggerid=23456&eventid=4711",
+  "zabbix_url": "https://zabbix.example"
+}

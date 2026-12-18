@@ -158,6 +158,10 @@ class ActionRun(Base):
     target_label: Mapped[str] = mapped_column(
         String(255), nullable=False, default=_default_target_label
     )
+    #: A group-dispatch run's run-level ``set_stats`` data (PR-48); its
+    #: members keep only their own ``per_host`` entries. None for a per-host
+    #: run, whose data is on its host row.
+    results: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

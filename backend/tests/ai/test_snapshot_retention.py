@@ -67,7 +67,7 @@ async def _call_with_snapshot(db, session, host, *, age_days: float, name="unbor
 
 class TestTheSweep:
     async def test_an_expired_snapshot_is_deleted(self, db, make_session) -> None:
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -100,7 +100,7 @@ class TestTheSweep:
     async def test_the_name_survives_the_deletion(self, db, make_session) -> None:
         """ "There was a rollback point and it expired" is a different thing
         for a reader to know than "there never was one"."""
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -128,7 +128,7 @@ class TestTheSweep:
     async def test_a_recent_snapshot_is_kept(self, db, make_session) -> None:
         """The session succeeding is not a reason to delete it. That is the
         whole difference from the action-run path."""
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -151,7 +151,7 @@ class TestTheSweep:
         assert call.snapshot_pruned_at is None
 
     async def test_zero_days_keeps_forever(self, db, make_session) -> None:
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -175,7 +175,7 @@ class TestTheSweep:
         """BUG-170: deleted by hand, it was retried and warned about every
         day for ever. Proxmox saying the snapshot does not exist is final."""
         from app.proxmox.client import ProxmoxError
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -205,7 +205,7 @@ class TestTheSweep:
     async def test_a_failed_delete_is_retried_next_sweep(self, db, make_session) -> None:
         """Left unmarked deliberately. Forgetting a rollback point that is
         still occupying the datastore is the worse of the two failures."""
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -234,7 +234,7 @@ class TestTheSweep:
     async def test_a_host_that_lost_its_mapping_is_not_retried_forever(
         self, db, make_session
     ) -> None:
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -258,7 +258,7 @@ class TestTheSweep:
     async def test_reads_are_never_swept(self, db, make_session) -> None:
         """A read has no snapshot. Selecting it at all would be a bug that
         only shows up as wasted Proxmox calls."""
-        from app.tasks.ai_snapshots import _prune_ai_snapshots
+        from app.tasks.assistant_snapshot_retention import _prune_ai_snapshots
 
         key = await create_ssh_key(db)
         host = await create_host(db, ssh_key_id=key.id)
@@ -451,7 +451,7 @@ class TestDeletingASessionWithSnapshots:
 
 def test_the_sweep_is_scheduled() -> None:
     """A retention policy nothing runs is a comment."""
-    import app.tasks.ai_snapshots  # noqa: F401
+    import app.tasks.assistant_snapshot_retention  # noqa: F401
     from app.tasks import celery_app
 
-    assert "app.tasks.ai_snapshots.prune_ai_snapshots" in celery_app.tasks
+    assert "app.tasks.assistant_snapshot_retention.prune_ai_snapshots" in celery_app.tasks

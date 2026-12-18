@@ -32,6 +32,7 @@ async def _poll() -> dict:
     destination are not missed.
     """
     from app.ai.alerts import from_alertmanager_v2, record
+    from app.alerts.sources import ALERTMANAGER_POLL
     from app.db import task_session
     from app.grafana.models import GrafanaInstance
     from app.grafana.service import client_for_instance, get_default_instance, resolve_all_hosts
@@ -57,7 +58,8 @@ async def _poll() -> dict:
             if inst is None:
                 continue
             try:
-                raw.extend(await client_for_instance(inst).get_alertmanager_alerts())
+                client = await asyncio.to_thread(client_for_instance, inst)
+                raw.extend(await client.get_alertmanager_alerts())
             except PrometheusError as exc:
                 logger.warning("alert_poll: Alertmanager poll of %s failed: %s", inst.name, exc)
                 errors.append(f"{inst.name}: {exc}")
@@ -69,7 +71,7 @@ async def _poll() -> dict:
         alerts = from_alertmanager_v2(raw)
         created_ids: list[int] = []
         for alert in alerts:
-            event, created = await record(db, alert, source="alertmanager_poll")
+            event, created = await record(db, alert, source=ALERTMANAGER_POLL)
             if created and alert.is_firing:
                 created_ids.append(event.id)
                 await notify_alert_fired(db, event)

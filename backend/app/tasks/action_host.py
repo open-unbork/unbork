@@ -43,6 +43,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from app.crypto.key_files import key_tempfile
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -118,7 +119,6 @@ async def _preflight_reachable(host_id: int, ssh_key_path: str) -> tuple[bool, s
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.db import task_session
     from app.models.host import Host
     from app.models.ssh_key import SSHKey
@@ -140,7 +140,7 @@ async def _preflight_reachable(host_id: int, ssh_key_path: str) -> tuple[bool, s
                 ).scalar_one_or_none()
                 if ssh_key is None:
                     return False, "host has no SSH key"
-                private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+                private_pem = await reveal(ssh_key, "encrypted_private_key")
                 imported_key = asyncssh.import_private_key(private_pem)
                 async with ssh_connect_host(host, db, client_keys=[imported_key]) as conn:
                     await conn.run("true", check=False)
@@ -257,7 +257,6 @@ class _RunSpec:
     #: ``app.sync.post_run.dispatch_post_run_register``.
     post_run_register: dict[str, tuple[dict, ...]]
     triggered_by_user_id: int | None
-    master_key: bytes
     #: Manifest quiesce hooks; both None for an action without them.
     quiesce_playbook_path: str | None = None
     unquiesce_playbook_path: str | None = None
@@ -556,7 +555,6 @@ def _spec_from(
     host: Any,
     ssh_key: Any,
     action: Any | None,
-    master_key: bytes,
     private_key_text: str,
 ) -> _RunSpec:
     """A run spec from the loaded rows. Shared with ``app.tasks.action_rollback``.
@@ -592,7 +590,6 @@ def _spec_from(
         post_run_sync=action.post_run_sync if action else (),
         post_run_register=dict(action.post_run_register) if action else {},
         triggered_by_user_id=run.triggered_by_user_id,
-        master_key=master_key,
         host_stateful=bool(host.stateful),
         host_rollback_mode=host.rollback_mode,
         host_protected=bool(host.protected),
@@ -608,7 +605,6 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
     from sqlalchemy import select
 
     from app.actions.registry import ACTION_REGISTRY, ensure_registry_current
-    from app.crypto import decrypt_ssh_key, get_master_key
     from app.db import task_session
     from app.models.action_run import ActionHostRun, ActionRun
     from app.models.host import Host
@@ -653,8 +649,7 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
         ssh_key: SSHKey = (
             await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
         ).scalar_one()
-        master_key = get_master_key()
-        private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+        private_key_text = await reveal(ssh_key, "encrypted_private_key")
 
         action = ACTION_REGISTRY.get(run.action_key)
         if action is None:
@@ -697,7 +692,7 @@ async def _load_run_spec(ctx: _RunCtx) -> _RunSpec | None:
             )
             return None
 
-        return _spec_from(run, host, ssh_key, action, master_key, private_key_text)
+        return _spec_from(run, host, ssh_key, action, private_key_text)
 
 
 async def _load_envelope(ctx: _RunCtx, spec: _RunSpec) -> _Envelope:
@@ -2095,10 +2090,9 @@ def spec_from(
     host: Any,
     ssh_key: Any,
     action: Any | None,
-    master_key: bytes,
     private_key_text: str,
 ) -> _RunSpec:
-    return _spec_from(run, host, ssh_key, action, master_key, private_key_text)
+    return _spec_from(run, host, ssh_key, action, private_key_text)
 
 
 async def build_inventory(

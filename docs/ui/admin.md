@@ -93,6 +93,9 @@ password** tag marks accounts still holding a password an admin chose.
   account the role and active flag are locked.
 - **reset password** sets a new password and signs the account out
   everywhere. By default the user must replace it at their next sign-in.
+- The **edit** dialog also lists the account's active API tokens, each with
+  a **Revoke** button. Every role can create tokens for itself under
+  Settings › Access; see [API tokens](../api-tokens.md).
 
 ### What other roles see
 

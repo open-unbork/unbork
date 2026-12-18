@@ -75,6 +75,7 @@ in the README.
 | [upgrade.md](./upgrade.md) | Upgrade and rollback procedure for new releases. |
 | [production-deploy.md](./production-deploy.md) | Docker Compose production reference (TLS, volumes, secrets). |
 | [scaling-out.md](./scaling-out.md) | Running the API, scheduler and workers as separate containers. |
+| [api-tokens.md](./api-tokens.md) | Calling the API from scripts with `Authorization: Bearer`: create, limit, expire and revoke tokens, and what a token cannot do. |
 | [security-hardening.md](./security-hardening.md) | Reverse-proxy TLS, cookie/CSP/rate-limit configuration, restricting `/metrics`, DB security, superuser policy. |
 | [metrics-export.md](./metrics-export.md) | Exposing unbork's own fleet state and health for Prometheus to scrape — enabling the opt-in `/metrics` endpoint, full metric reference, counter semantics, cardinality, and the shipped Grafana dashboard + alert rules. |
 | [trivy-rationale.md](./trivy-rationale.md) | Per-CVE rationale for entries in `.trivyignore`. |

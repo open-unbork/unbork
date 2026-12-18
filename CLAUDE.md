@@ -251,7 +251,9 @@ SDK and the two assistant pages, and writes `app/_built_without_assistant`
 so no config can turn it back on. Off: `app.api.ai` and the two
 `assistant_router`s (`api/alerts.py`, `api/actions.py`) are not included,
 `AI_TASK_MODULES` are not in `conf.include` and beat deletes their
-`AI_ENTRY_NAMES`, `ai.*` settings are not served, `/api/users/me` omits
+`AI_ENTRY_NAMES` (the assistant's snapshot retention,
+`app.tasks.assistant_snapshot_retention`, is a base module and keeps
+running), `ai.*` settings are not served, `/api/users/me` omits
 `ai.use`/`ai.approve`, `resolve_provider()` refuses (an AI verify step ends
 inconclusive), `wants_ai()` is false, the AI built-ins and notification
 events are not offered. `GET /api/version` carries `features`, which
@@ -436,6 +438,11 @@ snapshot provider through `register_snapshot_provider` (1.8).
 - `app/auth/login_paths.py`: `register_password_login_path()` makes an
   extension's own password endpoint CSRF-exempt and login-rate-limited,
   like `/api/auth/jwt/login`. Exact paths only.
+  `register_external_callback_path()` (1.13) makes the exact path an
+  identity provider posts a sign-in response to CSRF-exempt for POST only,
+  outside the login limiter; a path is one kind or the other. Its handler
+  must authenticate from the signed body alone, never act on the session
+  cookie, bound the body it reads, and answer with a redirect, never data.
 - `users.hashed_password` is nullable: NULL is a directory-only account,
   which password login and `PATCH /api/users/me` refuse.
 - `app/audit` (1.3): `register_audit_subscriber(fn)` hands every
@@ -508,6 +515,39 @@ snapshot provider through `register_snapshot_provider` (1.8).
   (`app/snapshots/recover.py`). `tests/test_snapshot_provider.py` fails
   when code under `app/tasks/` or `app/ai/` reaches `ProxmoxClient`
   around the interface.
+- `app/crypto/secrets.py` (1.11): every stored credential (the seven
+  `encrypted_*` columns) is read with `reveal(row, column)` /
+  `reveal_sync(row, column)` and written with `store(row, column, value)`;
+  nothing outside `app/crypto/` calls `encrypt_ssh_key`/`decrypt_ssh_key`
+  (`tests/test_secret_seam.py` fails on a new call).
+  `register_secret_provider()` adds a `SecretProvider` whose
+  `resolve(SecretRef(table, row_id, column), stored)` returns the
+  plaintext, `None` for "not mine", or raises `SecretUnavailable` (no
+  fallback to the column). `reveal` runs providers in a thread. Writes
+  always go to the column; `scripts/rotate_encryption_key.py` keeps
+  calling the cipher, because it rewrites what is stored. Each blob is
+  bound to `<table>:<id>:<column>` (C-060), so `store()` needs the row's
+  id: flush a new row first, or use `store_new(db, row, column, value)`.
+- `app/alerts/sources.py` (1.12): alert intake is a registry of
+  `AlertSource`s (`key` stored in `alert_events.source`, `parse(payload)`
+  to `NormalizedAlert`s built with `app.alerts.normalize.normalize`,
+  optional `webhook_slug`, `authenticate(request)`, `verify_body(request,
+  body)`, and `token_guarded`). `register_alert_source()` adds one, served
+  at `POST /api/webhooks/alerts/<slug>` behind the source allowlist and,
+  unless it brings its own checks, the shared token and signature
+  (`app/alerts/webhook_auth.py`). `ingest()` is the one entry into
+  recording, dedupe, notification and handling; the two token-length
+  checks read `token_guarded(event.source)`, never a source name.
+  Grafana (`grafana_webhook`, also at the old `/grafana-alerts`) and the
+  Alertmanager poll are built in.
+- API tokens (1.10): `Authorization: Bearer unb_...` is a second
+  fastapi-users backend after the cookie (`app/auth/api_tokens.py`); a
+  token acts as its owner, and `permissions_for()` intersects the
+  resolver's answer with the token's `permissions` when it is limited, so
+  a scoped resolver needs no change. `token_in_use(user)` tells a token
+  request from a session; token management and `PATCH /api/users/me`
+  refuse tokens. The CSRF middleware skips a bearer request only when it
+  carries no session cookie. Every role holds `tokens.manage`.
 
 The frontend seam is `frontend/lib/extensions.ts`, six lists empty in
 Community: Settings sections, Users-page edit panels, navigation entries,

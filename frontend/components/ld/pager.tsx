@@ -25,6 +25,7 @@ export function Pager({
   onPage,
   onSize,
   noun = "rows",
+  sizes = PAGE_SIZES,
 }: {
   total: number
   page: number
@@ -32,8 +33,10 @@ export function Pager({
   onPage: (page: number) => void
   onSize: (size: number) => void
   noun?: string
+  /** The page-size choices; a server-paged list has no "all" (`0`). */
+  sizes?: readonly number[]
 }) {
-  if (total <= PAGE_SIZES[0]) return null
+  if (total <= sizes[0]) return null
   const last = lastPage(total, size)
   const from = size === 0 ? 1 : page * size + 1
   const to = size === 0 ? total : Math.min(total, (page + 1) * size)
@@ -55,7 +58,7 @@ export function Pager({
         value={size}
         onChange={(e) => onSize(Number(e.target.value))}
       >
-        {PAGE_SIZES.map((n) => (
+        {sizes.map((n) => (
           <option key={n} value={n}>
             {n === 0 ? "all" : `${n} per page`}
           </option>

@@ -62,7 +62,7 @@ class TestHostWithNoEntries:
                 host.id,
                 module_filter,
                 db,
-                decrypt_key_fn=lambda _key, _master: b"FAKE PRIVATE KEY",
+                reveal_key_fn=lambda _key: b"FAKE PRIVATE KEY",
                 ssh_key_path=str(tmp_path / f"key-{uuid.uuid4().hex}"),
             )
 

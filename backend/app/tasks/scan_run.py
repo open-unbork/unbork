@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import logging
 
+from app.crypto.secrets import reveal
 from app.db import task_session, with_task_engine
 from app.tasks import celery_app
 
@@ -230,14 +231,11 @@ async def _load_scan_key(db, config):
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.models.ssh_key import SSHKey
 
     # ---- d. Load + decrypt SSH key ------------------------------
     key_row = (await db.execute(select(SSHKey).where(SSHKey.id == config.ssh_key_id))).scalar_one()
-    master_key = get_master_key()
-    private_pem = decrypt_ssh_key(key_row.encrypted_private_key, master_key)
+    private_pem = await reveal(key_row, "encrypted_private_key")
     imported_key = asyncssh.import_private_key(private_pem)
     return key_row, imported_key
 

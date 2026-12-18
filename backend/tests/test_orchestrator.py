@@ -1,6 +1,6 @@
 """Tests for the coalesced per-host sync orchestrator.
 
-The orchestrator is dependency-injected (runner + decrypt_key_fn) so
+The orchestrator is dependency-injected (runner + reveal_key_fn) so
 these tests substitute synthetic stubs for ansible-runner and the
 crypto layer. The DB is real (testcontainers) — host + ssh-key rows
 come from the standard ``tests.conftest`` factories.
@@ -30,7 +30,7 @@ async def orchestrate_host_sync(
     module_filter: list[str] | None,
     db: AsyncSession,
     *,
-    decrypt_key_fn,
+    reveal_key_fn,
     run_ansible_fn,
     ssh_key_path: str,
     private_data_dir: str,
@@ -47,7 +47,7 @@ async def orchestrate_host_sync(
         host_id,
         module_filter,
         db,
-        decrypt_key_fn=decrypt_key_fn,
+        reveal_key_fn=reveal_key_fn,
         ssh_key_path=ssh_key_path,
     )
     return execute_host_sync_plan(
@@ -121,7 +121,7 @@ def _make_event(
 def _make_decrypt_fn(plaintext: bytes):
     """Build a decrypt stub that returns a fixed plaintext value."""
 
-    def decrypt(_encrypted: bytes, _master: bytes) -> bytes:
+    def decrypt(_ssh_key) -> bytes:
         return plaintext
 
     return decrypt
@@ -173,7 +173,7 @@ async def test_orchestrate_happy_path_all_modules(db: AsyncSession, tmp_path):
         host_id,
         None,
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner, runner_calls),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -217,7 +217,7 @@ async def test_orchestrate_filtered_to_firewall_only(db: AsyncSession, tmp_path)
         host_id,
         ["firewall"],
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner, runner_calls),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -274,7 +274,7 @@ async def test_orchestrate_failed_module_marked_error(db: AsyncSession, tmp_path
         host_id,
         None,
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -312,7 +312,7 @@ async def test_orchestrate_writes_ssh_key_with_correct_perms(db: AsyncSession, t
         host_id,
         ["firewall"],
         db,
-        decrypt_key_fn=_make_decrypt_fn(fixed_plaintext),
+        reveal_key_fn=_make_decrypt_fn(fixed_plaintext),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -343,7 +343,7 @@ async def test_orchestrate_host_not_found_raises(db: AsyncSession, tmp_path):
             99999,
             None,
             db,
-            decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+            reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
             run_ansible_fn=_make_run_ansible_fn(_FakeRunner(events=[])),
             ssh_key_path=ssh_key_path,
             private_data_dir=private_data_dir,
@@ -371,7 +371,7 @@ async def test_orchestrate_passes_correct_inventory_fields(db: AsyncSession, tmp
         host_id,
         ["firewall"],
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -419,7 +419,7 @@ async def test_orchestrate_unreachable_event_marks_module_error(db: AsyncSession
         host_id,
         ["firewall"],
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -461,7 +461,7 @@ async def test_orchestrate_resolver_only_no_config_short_circuits(db: AsyncSessi
         host_id,
         ["resolver"],
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_runner_must_not_be_called,
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -639,7 +639,7 @@ async def test_orchestrator_outcomes_real_event_fixture(db: AsyncSession, tmp_pa
         host_id,
         None,
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=ssh_key_path,
         private_data_dir=private_data_dir,
@@ -675,7 +675,7 @@ async def test_a_failed_run_with_no_events_is_an_error_not_in_sync(db: AsyncSess
         host.id,
         None,
         db,
-        decrypt_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
+        reveal_key_fn=_make_decrypt_fn(b"FAKE PRIVATE KEY"),
         run_ansible_fn=_make_run_ansible_fn(fake_runner),
         ssh_key_path=str(tmp_path / "id_ed25519"),
         private_data_dir=private_data_dir,

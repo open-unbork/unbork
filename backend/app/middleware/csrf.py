@@ -19,6 +19,18 @@ clearing the session must succeed regardless of token state):
   - POST /api/auth/reset-password
   - POST /api/auth/jwt/logout   — must not block sign-out; the middleware
                                    also clears the csrf cookie on this path.
+  - POST to a sign-in callback path an extension registers in
+    ``app.auth.login_paths`` (S-018): an identity provider posts the
+    sign-in response there from its own site. POST only, exact paths only;
+    the handler authenticates from the signed body alone. None in
+    Community.
+
+Bearer requests (C-030): a request that carries ``Authorization: Bearer``
+and no session cookie is authenticated by the token it carries, so it is
+not checked. A browser cannot be made to send that header cross-site
+without a CORS preflight, which unbork does not answer. A request that
+also carries the session cookie keeps the full check, whatever else it
+sends, so adding a bogus header to a forged browser request gains nothing.
 
 Exempt prefixes (authenticated by a credential in the request rather than
 by a session cookie, so no CSRF token exists or could exist):
@@ -35,7 +47,7 @@ import logging
 
 from fastapi import Request, Response
 
-from app.auth.login_paths import is_password_login_path
+from app.auth.login_paths import is_external_callback_path, is_password_login_path
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -80,6 +92,19 @@ _EXEMPT_PREFIXES: tuple[str, ...] = ("/api/webhooks/",)
 _LOGOUT_PATH = "/api/auth/jwt/logout"
 
 
+def _is_bearer_without_session(request: Request) -> bool:
+    """An API-token request: a bearer header, and no session cookie."""
+    from app.auth.users import cookie_transport  # noqa: PLC0415 - avoids an import cycle
+
+    auth = request.headers.get("authorization", "")
+    scheme, _, credential = auth.partition(" ")
+    return (
+        scheme.lower() == "bearer"
+        and bool(credential.strip())
+        and cookie_transport.cookie_name not in request.cookies
+    )
+
+
 class CSRFMiddleware:
     """Pure ASGI double-submit-cookie CSRF middleware.
 
@@ -105,6 +130,8 @@ class CSRFMiddleware:
                 path not in _EXEMPT_PATHS
                 and not path.startswith(_EXEMPT_PREFIXES)
                 and not is_password_login_path(path)
+                and not (method == "POST" and is_external_callback_path(path))
+                and not _is_bearer_without_session(request)
             ):
                 cookie_val = request.cookies.get(_CSRF_COOKIE, "")
                 header_val = request.headers.get(_CSRF_HEADER, "")

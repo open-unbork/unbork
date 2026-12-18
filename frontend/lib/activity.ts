@@ -144,7 +144,8 @@ function runToItem(r: ActionRun): ActivityItem {
 export function useActivityStream(limit = 60, refetchInterval = 30_000, sinceHours?: number) {
   const jobs = useQuery<SyncJobRow[]>({
     queryKey: ["sync-jobs", "recent", limit],
-    queryFn: () => apiFetch<SyncJobRow[]>(`/api/sync/jobs?limit=${limit}`),
+    // The transcript is most of a job's bytes and nothing here shows it (C-077).
+    queryFn: () => apiFetch<SyncJobRow[]>(`/api/sync/jobs?limit=${limit}&output=false`),
     refetchInterval,
   })
   const runs = useQuery<ActionRun[]>({
@@ -170,6 +171,51 @@ export function useActivityStream(limit = 60, refetchInterval = 30_000, sinceHou
     isLoading: jobs.isLoading || runs.isLoading,
     error: jobs.error ?? runs.error,
   }
+}
+
+/** One page of the run stream, as `GET /api/activity/runs` returns it. */
+export interface RunStreamPage {
+  jobs: SyncJobRow[]
+  runs: ActionRun[]
+  hostnames: Record<string, string>
+  total: number
+  kinds: Partial<Record<ActivityKind, number>>
+  statuses: Partial<Record<ActivityStatus, number>>
+}
+
+/** Page sizes the Runs page offers, and its default. */
+export const RUN_PAGE_SIZES = [25, 50, 100] as const
+export const RUN_PAGE_SIZE_DEFAULT = 50
+/** The deepest offset the run stream serves (``MAX_OFFSET`` in
+ *  ``app/api/activity.py``); the pager stops there. */
+export const RUN_STREAM_MAX_OFFSET = 10_000
+
+/**
+ * One page of runs (C-077): merged, filtered, counted and paged by the
+ * server, with the names of the page's hosts, instead of the newest 100 of
+ * each list plus every host merged here. The server's kind and status
+ * words mirror `jobToItem`/`runToItem` (`app/api/activity.py`).
+ */
+export function useRunStream(opts: { page: number; size: number; kind?: ActivityKind; status?: ActivityStatus }, refetchInterval = 30_000) {
+  const { page, size, kind, status } = opts
+  const q = new URLSearchParams({ limit: String(size), offset: String(page * size) })
+  if (kind) q.set("kind", kind)
+  if (status) q.set("status", status)
+  const res = useQuery<RunStreamPage>({
+    queryKey: ["activity", "runs", page, size, kind ?? null, status ?? null],
+    queryFn: () => apiFetch<RunStreamPage>(`/api/activity/runs?${q}`),
+    refetchInterval,
+    placeholderData: (prev) => prev,
+  })
+  const items = useMemo(() => {
+    const d = res.data
+    if (!d) return []
+    const out: ActivityItem[] = []
+    for (const j of d.jobs) out.push(jobToItem(j, d.hostnames[String(j.host_id)] ?? `host #${j.host_id}`))
+    for (const r of d.runs) out.push(runToItem(r))
+    return out.sort((a, b) => b.at.localeCompare(a.at))
+  }, [res.data])
+  return { items, data: res.data, isLoading: res.isLoading, error: res.error }
 }
 
 /** Failures pinned to the top, otherwise newest first. */

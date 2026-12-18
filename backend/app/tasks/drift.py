@@ -17,6 +17,7 @@ the verdict becomes durable.
 import logging
 from datetime import UTC
 
+from app.crypto.secrets import reveal
 from app.enum_utils import enum_str
 from app.tasks import celery_app
 
@@ -46,8 +47,6 @@ async def _check_drift_for_one_host(host, db, hms=None) -> bool:
     import asyncssh
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.drift.detector import check_drift
     from app.metrics.recorder import record_drift_sample
     from app.models.host_module_status import HostModuleStatus
@@ -114,9 +113,7 @@ async def _check_drift_for_one_host(host, db, hms=None) -> bool:
                 key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
                 ssh_key = key_result.scalar_one_or_none()
                 if ssh_key:
-                    private_key_pem = decrypt_ssh_key(
-                        ssh_key.encrypted_private_key, get_master_key()
-                    )
+                    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
                     imported_key = asyncssh.import_private_key(private_key_pem)
                     async with ssh_connect_host(
                         host,

@@ -8,6 +8,7 @@ import { can, ROLE_INFO, useAuth, type User } from "@/lib/auth"
 import { shortAgo } from "@/lib/fleet"
 import type { AIProvider, AIUsageSummary, AlertIntakeStatus, EmailSettings, GitRepository, GrafanaInstance, MetricsStatus, ProxmoxNode, SSHKey } from "@/lib/types"
 import { MetricsScrapeCard } from "@/components/metrics-scrape-card"
+import { ApiTokensPanel } from "@/components/api-tokens"
 import { settingsSections } from "@/lib/extension-lists"
 import { useFeatures } from "@/lib/features"
 import { Dot, PageHead, Panel, Tabs, type Tone } from "@/components/ld"
@@ -60,7 +61,12 @@ export default function SettingsPage() {
             <SettingsEditor categories={["ai"]} />
           </div>
         )}
-        {section === "access" && <Access user={user} />}
+        {section === "access" && (
+          <div className="flex flex-col gap-3">
+            <Access user={user} />
+            {can(user, "tokens.manage") && <ApiTokensPanel />}
+          </div>
+        )}
         {section === "fleet" && <SettingsEditor categories={["drift", "ssh", "ansible", "actions", "scheduling", "alerts", "workflow", "discovery"]} includeUncategorised />}
         {section === "system" && (
           <div className="flex flex-col gap-3">

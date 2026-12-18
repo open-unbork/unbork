@@ -30,9 +30,9 @@ async def _repo(db, branch: str, secret: str) -> GitRepository:
         branch=branch,
         auth_type=GitAuthType.https_token,
     )
-    set_webhook_secret(repo, secret)
     db.add(repo)
     await db.flush()
+    set_webhook_secret(repo, secret)  # bound to the row's id (C-060)
     group = await create_group(db, name=f"g-{uuid.uuid4().hex[:8]}")
     group.gitops_enabled = True
     group.git_repository_id = repo.id
@@ -103,3 +103,16 @@ async def test_a_wrong_signature_is_401(external_client, db):
 
     assert resp.status_code == 401
     assert sent == []
+
+
+async def test_a_row_whose_secret_cannot_be_read_does_not_fail_its_siblings(external_client, db):
+    main = await _repo(db, "main", "main-secret")
+    broken = await _repo(db, "dev", "dev-secret")
+    # A blob bound to another row fails to decrypt (C-060).
+    broken.encrypted_webhook_secret = main.encrypted_webhook_secret
+    await db.flush()
+
+    resp, sent = await _deliver(external_client, _push("main"), "main-secret")
+
+    assert resp.status_code == 200, resp.text
+    assert len(sent) == 1

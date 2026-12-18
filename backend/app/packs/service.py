@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.actions.git_sync import GitSyncError
 from app.actions.packs import Pack
 from app.config import settings
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal
 from app.models.git_repository import GitAuthType, GitRepository
 from app.models.ssh_key import SSHKey
 from app.packs.clone import clone_to_thread
@@ -102,12 +102,12 @@ async def _decrypt_repo_credentials(
                 f"GitRepository {repo.name!r} references ssh_key_id="
                 f"{repo.ssh_key_id} which no longer exists"
             )
-        key = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        key = await reveal(ssh_key, "encrypted_private_key")
         return key, None
     if repo.auth_type == GitAuthType.https_token:
         if repo.encrypted_https_token is None:
             return None, None
-        token = decrypt_ssh_key(repo.encrypted_https_token, get_master_key())
+        token = await reveal(repo, "encrypted_https_token")
         return None, token
     return None, None
 

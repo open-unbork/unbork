@@ -49,6 +49,7 @@ class TestTheTokenIsNotOnArgv:
         from app.models.git_repository import GitAuthType, GitRepository
 
         repo = GitRepository(
+            id=1,  # a stored secret is bound to its row (C-060)
             name="r",
             url="https://example.com/team/r.git",
             branch="main",
@@ -63,8 +64,8 @@ class TestTheTokenIsNotOnArgv:
             return object()
 
         with (
-            patch("app.gitops.git_service.decrypt_ssh_key", return_value=TOKEN),
-            patch("app.gitops.git_service.get_master_key", return_value=b"\x00" * 32),
+            patch("app.crypto.secrets.decrypt_ssh_key", return_value=TOKEN),
+            patch("app.crypto.secrets.get_master_key", return_value=b"\x00" * 32),
             patch("git.Repo.clone_from", side_effect=_fake_clone),
         ):
             _clone_https(repo, "/tmp/does-not-matter")
@@ -80,6 +81,7 @@ class TestTheTokenIsNotOnArgv:
         from app.models.git_repository import GitAuthType, GitRepository
 
         repo = GitRepository(
+            id=1,  # a stored secret is bound to its row (C-060)
             name="r",
             url="https://example.com/r.git",
             branch="main",
@@ -89,8 +91,8 @@ class TestTheTokenIsNotOnArgv:
         seen: dict = {}
 
         with (
-            patch("app.gitops.git_service.decrypt_ssh_key", return_value=TOKEN),
-            patch("app.gitops.git_service.get_master_key", return_value=b"\x00" * 32),
+            patch("app.crypto.secrets.decrypt_ssh_key", return_value=TOKEN),
+            patch("app.crypto.secrets.get_master_key", return_value=b"\x00" * 32),
             patch("os.environ", {"PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy:3128"}),
             patch(
                 "git.Repo.clone_from",

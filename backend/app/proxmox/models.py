@@ -10,15 +10,14 @@ class ProxmoxNode(Base):
     """Represents a Proxmox VE node connection.
 
     The API token secret is stored encrypted (AES-256-GCM).
-    Encryption and decryption are handled in the API/task layers via
-    ``app.crypto.encryption.encrypt_ssh_key`` /
-    ``app.crypto.encryption.decrypt_ssh_key`` — never in this model.
+    It is written with ``app.crypto.secrets.store`` and read with
+    ``reveal`` / ``reveal_sync`` (S-004), bound to this row (C-060) —
+    never in this model.
 
     ``ca_cert_pem`` holds an optional PEM-encoded CA certificate used to
     verify the node's TLS certificate (BUG-52). Unlike the token secret it
     is stored as **plaintext** — CA certificates are public, not secrets —
-    and is explicitly NOT encrypted (never passed through
-    ``encrypt_ssh_key`` / ``decrypt_ssh_key``).
+    and is explicitly NOT encrypted (never passed through ``store``).
     """
 
     __tablename__ = "proxmox_nodes"

@@ -309,7 +309,10 @@ api "$NEW_NAME" GET /api/ssh-keys | grep -q '"name":"upgrade-key"' || fail "SSH 
 ok "group and SSH key present"
 
 # The encryption key still decrypts what the old version encrypted.
+# Since 0073 (C-060) the blob is bound to its row: decrypt it with that
+# binding, which also checks the migration rewrote it.
 psql_db "SELECT encode(encrypted_private_key, 'hex') FROM ssh_keys WHERE name = 'upgrade-key'" > "$WORK/key.hex"
+KEY_ID=$(psql_db "SELECT id FROM ssh_keys WHERE name = 'upgrade-key'")
 chmod 0644 "$WORK/key.hex" "$WORK/id_test"
 chmod 0755 "$WORK"
 ( cd "/usr/lib/${NEW_NAME}/backend" && runuser -u "$NEW_NAME" -- env -i HOME=/ "UNBORK_CONFIG=$NEW_CONF" \
@@ -318,9 +321,10 @@ import sys
 from app.crypto.encryption import decrypt_ssh_key
 from app.crypto.key_management import get_master_key
 blob = bytes.fromhex(open(sys.argv[1]).read().strip())
-sys.exit(0 if decrypt_ssh_key(blob, get_master_key()) == open(sys.argv[2]).read() else 1)
-' "$WORK/key.hex" "$WORK/id_test" ) || fail "the SSH key does not decrypt to what was stored"
-ok "the SSH key decrypts to the key stored under $OLD"
+context = f"ssh_keys:{int(sys.argv[3])}:encrypted_private_key"
+sys.exit(0 if decrypt_ssh_key(blob, get_master_key(), context) == open(sys.argv[2]).read() else 1)
+' "$WORK/key.hex" "$WORK/id_test" "$KEY_ID" ) || fail "the SSH key does not decrypt to what was stored"
+ok "the SSH key, bound to its row, decrypts to the key stored under $OLD"
 
 stop_unit "$NEW_NAME"
 

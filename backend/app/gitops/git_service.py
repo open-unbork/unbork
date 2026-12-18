@@ -12,8 +12,7 @@ from pathlib import Path
 
 import git  # gitpython
 
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal_sync
 from app.models.git_repository import GitAuthType, GitRepository
 from app.packs.git_auth import build_ssh_command, token_config_env
 
@@ -22,7 +21,7 @@ def clone_repo(
     repo: GitRepository,
     target_dir: Path | None = None,
     *,
-    encrypted_ssh_key: bytes | None = None,
+    ssh_private_key: str | None = None,
 ) -> tuple[git.Repo, Path]:
     """Clone a Git repository to a temp directory.
 
@@ -33,9 +32,9 @@ def clone_repo(
     Args:
         repo: GitRepository model instance with url, branch, auth_type.
         target_dir: Optional clone destination. Created as tmpdir if None.
-        encrypted_ssh_key: AES-256-GCM encrypted SSH private key bytes.
-            Required when auth_type is ssh_key. Caller queries SSHKey model
-            by repo.ssh_key_id to obtain this.
+        ssh_private_key: the SSH private key, already revealed through
+            ``app.crypto.secrets``. Required when auth_type is ssh_key; the
+            caller loads the SSHKey row by repo.ssh_key_id.
 
     Returns:
         Tuple of (git.Repo object, path to cloned directory).
@@ -44,7 +43,7 @@ def clone_repo(
         target_dir = Path(tempfile.mkdtemp(prefix="unbork-git-"))
 
     if repo.auth_type == GitAuthType.ssh_key:
-        return _clone_ssh(repo, target_dir, encrypted_ssh_key)
+        return _clone_ssh(repo, target_dir, ssh_private_key)
     elif repo.auth_type == GitAuthType.https_token:
         return _clone_https(repo, target_dir)
     else:
@@ -56,16 +55,17 @@ def clone_repo(
 def _clone_ssh(
     repo: GitRepository,
     target_dir: Path,
-    encrypted_ssh_key: bytes | None,
+    private_key: str | None,
 ) -> tuple[git.Repo, Path]:
     """Clone via SSH key auth.
 
-    Follows the same pattern as tasks/sync.py:
-    decrypt -> write a key file (tmpfs when there is one) -> use -> cleanup in finally.
+    Follows the same pattern as tasks/sync.py: the caller reveals the key;
+    here it is written to a key file (tmpfs when there is one), used, and
+    removed in finally.
     """
-    if not encrypted_ssh_key:
+    if not private_key:
         raise ValueError(
-            f"encrypted_ssh_key required for SSH auth"
+            f"an SSH private key is required for SSH auth"
             f" (repo '{repo.name}', ssh_key_id={repo.ssh_key_id})"
         )
 
@@ -74,9 +74,6 @@ def _clone_ssh(
     ssh_key_path = key_tempfile("unbork-")
     known_hosts_path = f"{ssh_key_path}.known_hosts"
     try:
-        master_key = get_master_key()
-        private_key = decrypt_ssh_key(encrypted_ssh_key, master_key)
-
         # Write to tmpfs — never touches disk
         with open(ssh_key_path, "w") as f:
             f.write(private_key)
@@ -137,9 +134,7 @@ def _clone_https(repo: GitRepository, target_dir: Path) -> tuple[git.Repo, Path]
     if not repo.encrypted_https_token:
         raise ValueError(f"HTTPS token not available for repository '{repo.name}'")
 
-    master_key = get_master_key()
-    # Reuse same AES-256-GCM encrypt/decrypt for both SSH keys and tokens
-    token = decrypt_ssh_key(repo.encrypted_https_token, master_key)
+    token = reveal_sync(repo, "encrypted_https_token")
 
     env = {**os.environ, **token_config_env(token)}
     cloned = git.Repo.clone_from(repo.url, str(target_dir), branch=repo.branch, env=env)

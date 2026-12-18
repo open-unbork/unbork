@@ -41,9 +41,9 @@ stages:
     items: [C-017, C-018, C-013, S-013, C-014, C-015, C-021, C-070, C-071, C-072]
   - stage: 7
     goal: "Integrations"
-    base_commit: null
-    status: todo
-    items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077]
+    base_commit: ab61ced5b821b8b32546af33728f0f865f1698be
+    status: review
+    items: [C-030, S-004, C-060, S-005, C-046, S-018, C-075, C-076, C-077, C-078, C-079]
   - stage: 8
     goal: "A safer assistant"
     base_commit: null
@@ -189,6 +189,35 @@ items:
     branch: claude/project-thread-1jhtaa
     spec: items/C-072-stage-5-tidy-up.md
     notes: "PR-44, scheduled by D-58."
+
+  - id: C-078
+    title: "Stage 6 follow-ups in the run engine: fresher pre-checks, group results once, one busy rule"
+    edition: community
+    source: proposed
+    tier: P2
+    score: 3.0
+    stage: 7
+    depends_on: [C-071, S-013]
+    autonomy: B
+    effort: S
+    status: review
+    branch: claude/project-thread-a582kz
+    spec: items/C-078-stage-6-follow-ups-run-engine.md
+    notes: "PR-46, PR-48, PR-49, scheduled by D-59."
+  - id: C-079
+    title: "Assistant and packaging follow-ups: install off the event loop, pruning with the assistant off, fresh backend copy"
+    edition: community
+    source: proposed
+    tier: P3
+    score: 2.0
+    stage: 7
+    depends_on: [S-009, C-026]
+    autonomy: A
+    effort: S
+    status: done
+    branch: claude/project-thread-a582kz
+    spec: items/C-079-stage-2-and-3-follow-ups.md
+    notes: "PR-31, PR-32, PR-34, scheduled by D-59."
 
   - id: S-012
     title: "Copyright holder line in LICENSE"
@@ -844,8 +873,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-030-rest-api-tokens.md
     notes: "Board P3, raised to P2: every integration and the CLI need non-cookie auth."
   - id: S-004
@@ -858,8 +887,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-004-secret-provider-seam-for-stored-credentials.md
     notes: "Lets a credential be resolved from somewhere other than the database without touching 52 call sites twice."
   - id: C-060
@@ -872,8 +901,8 @@ items:
     depends_on: [S-004]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-060-bind-stored-secrets-to-their-row-sec.md
     notes: "Accepted proposal PR-04: same call sites as S-004, so one pass."
   - id: S-005
@@ -886,8 +915,8 @@ items:
     depends_on: [C-022]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-005-alert-source-seam-with-grafana-as-the.md
     notes: "Intake is written for one sender; a normaliser per source keeps dedupe and severity policy in one place."
   - id: C-046
@@ -900,8 +929,8 @@ items:
     depends_on: [S-005]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-046-zabbix-alert-intake.md
     notes: "D-05: intake is Community, an adapter on the S-005 seam."
   - id: S-018
@@ -914,8 +943,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/S-018-extension-hook-register-an-external-sign-in.md
     notes: "Found while writing specs: a SAML response is a cross-site POST larger than the login limiter allows; the only existing exemption is for password logins."
   - id: C-010
@@ -1040,8 +1069,8 @@ items:
     depends_on: []
     autonomy: B
     effort: S
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-075-review-the-spacing-of-every-side-rail.md
     notes: "D-61: Dennis finds the Operations pane (fixed 208 px) too wide; measure every side column and settle one set of widths."
   - id: C-076
@@ -1054,8 +1083,8 @@ items:
     depends_on: [C-075]
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-076-let-users-resize-and-collapse-side-rails.md
     notes: "D-61: drag handles, collapse and a Reset layout, stored per user in the browser; builds on C-075's defaults."
   - id: C-077
@@ -1068,8 +1097,8 @@ items:
     depends_on: []
     autonomy: B
     effort: M
-    status: todo
-    branch: null
+    status: review
+    branch: claude/project-thread-a582kz
     spec: items/C-077-make-the-runs-list-and-overview-summary.md
     notes: "D-61: measure first; Runs pages at 50 by default and filters on the server, the summary gets its counts from the server."
   - id: S-019

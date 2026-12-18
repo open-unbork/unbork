@@ -73,7 +73,7 @@ async def _call(db, args, *, env=None, autonomy="read_only", targets=None, preap
     )
     with (
         patch.object(ssh_tool, "ssh_connect_host", new=env._connect),
-        patch.object(ssh_tool, "decrypt_ssh_key", side_effect=env._decrypt),
+        patch("app.crypto.secrets.decrypt_ssh_key", side_effect=env._decrypt),
         patch.object(ssh_tool.asyncssh, "import_private_key", return_value=object()),
     ):
         return await ssh_tool._run_ssh_command.run(ctx, args)

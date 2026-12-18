@@ -9,6 +9,7 @@ import { shortAgo } from "@/lib/fleet"
 import { can, ROLE_INFO, useAuth, type Role } from "@/lib/auth"
 import type { AdminUser } from "@/lib/types"
 import { userPanels } from "@/lib/extension-lists"
+import { UserTokensPanel } from "@/components/api-tokens"
 import { Banner, Confirm, Empty, Field, Filter, Modal, PageHead, Table, Tag, type Sort } from "@/components/ld"
 
 const CRUMBS = [
@@ -432,6 +433,7 @@ export default function UsersPage() {
           {!isSelf(selectedUser) && editRole !== selectedUser.role && selectedUser.role && (
             <p className="tt">Changing the role signs them out everywhere.</p>
           )}
+          <UserTokensPanel userId={selectedUser.id} />
           {/* Panels an extension adds (Enterprise: directory accounts). They
               sit inside this form, so their buttons are type="button". */}
           {userPanels

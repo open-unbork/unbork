@@ -127,7 +127,7 @@ export function SyncTrayProvider({ children }: { children: ReactNode }) {
       const ids = Array.from(new Set(active.flatMap((o) => o.jobIds)))
       if (ids.length === 0) return
       try {
-        const fetched = await apiFetch<SyncJob[]>(`/api/sync/jobs?ids=${ids.join(",")}`)
+        const fetched = await apiFetch<SyncJob[]>(`/api/sync/jobs?ids=${ids.join(",")}&output=false`)
         setJobs((prev) => {
           const next = { ...prev }
           for (const j of fetched) next[j.id] = j

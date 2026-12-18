@@ -22,7 +22,7 @@ for whoever touches this next.
 
 from __future__ import annotations
 
-from app.crypto import decrypt_ssh_key, encrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal_sync, store
 from app.models.git_repository import GitRepository
 
 
@@ -31,7 +31,7 @@ def set_webhook_secret(repo: GitRepository, secret: str | None) -> None:
     if not secret:
         repo.encrypted_webhook_secret = None
         return
-    repo.encrypted_webhook_secret = encrypt_ssh_key(secret, get_master_key())
+    store(repo, "encrypted_webhook_secret", secret)
 
 
 def get_webhook_secret(repo: GitRepository) -> str | None:
@@ -43,4 +43,4 @@ def get_webhook_secret(repo: GitRepository) -> str | None:
     """
     if not repo.encrypted_webhook_secret:
         return None
-    return decrypt_ssh_key(repo.encrypted_webhook_secret, get_master_key())
+    return reveal_sync(repo, "encrypted_webhook_secret")

@@ -3,7 +3,7 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi_users import BaseUserManager, FastAPIUsers, IntegerIDMixin, exceptions
 from fastapi_users import schemas as fu_schemas
 from fastapi_users.authentication import (
@@ -172,6 +172,10 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):  # type: ignore[t
         ``current_password`` is never stored. It is dropped from the
         update before fastapi-users turns the body into column writes.
         """
+        # C-030: an API token never changes its owner's account (password,
+        # email, name): only a signed-in person does.
+        if getattr(user, "_api_token", None) is not None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="token_cannot_manage_tokens")
         fields = user_update.model_dump(exclude_unset=True)
         current = fields.pop("current_password", None)
         # Privilege is never self-service: a role comes from an admin, and
@@ -348,7 +352,11 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
 
 
 # ── FastAPIUsers instance ────────────────────────────────────────────────────
-fastapi_users = FastAPIUsers[User, int](get_user_manager, [auth_backend])  # type: ignore[type-var]  # SQLAlchemy Mapped vs fastapi-users protocol
+# C-030: the session cookie first, then ``Authorization: Bearer`` with an
+# API token. No login router exists for the second backend.
+from app.auth.api_tokens import api_token_backend  # noqa: E402
+
+fastapi_users = FastAPIUsers[User, int](get_user_manager, [auth_backend, api_token_backend])  # type: ignore[type-var]  # SQLAlchemy Mapped vs fastapi-users protocol
 
 current_active_user = fastapi_users.current_user(active=True)
 current_superuser = fastapi_users.current_user(active=True, superuser=True)

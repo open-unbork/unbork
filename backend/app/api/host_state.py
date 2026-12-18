@@ -14,8 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import require
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.enum_utils import enum_str
 from app.models.host import Host, SyncStatus
@@ -216,7 +215,7 @@ async def collect_module_state(
     """
     host, ssh_key = await _host_and_key(db, host_id)
 
-    private_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_pem = await reveal(ssh_key, "encrypted_private_key")
 
     all_collectors = _build_collectors(host, private_pem, ssh_key.ssh_user, db)
 

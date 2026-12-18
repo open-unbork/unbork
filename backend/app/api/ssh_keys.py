@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import anywhere, require
-from app.crypto import encrypt_ssh_key, get_master_key
+from app.crypto.secrets import store_new
 from app.db import get_db
 from app.models.host import Host
 from app.models.scan_config import ScanConfig
@@ -35,10 +35,6 @@ async def create_ssh_key(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="SSH key name already exists")
 
-    # Encrypt private key
-    master_key = get_master_key()
-    encrypted = encrypt_ssh_key(body.private_key, master_key)
-
     # Serialize concurrent default-key creation with an advisory lock so that
     # only one request can unset existing defaults and insert the new key at a time.
     if body.is_default:
@@ -47,12 +43,10 @@ async def create_ssh_key(
 
     key = SSHKey(
         name=body.name,
-        encrypted_private_key=encrypted,
         ssh_user=body.ssh_user,
         is_default=body.is_default,
     )
-    db.add(key)
-    await db.flush()
+    await store_new(db, key, "encrypted_private_key", body.private_key)
 
     await log_action(
         db=db,

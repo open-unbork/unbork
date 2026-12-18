@@ -20,6 +20,7 @@ import shutil
 import tempfile
 from datetime import UTC, datetime
 
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.sync.protection import HostProtected
 from app.tasks import celery_app
@@ -94,7 +95,6 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
         from app.ansible_runtime.playbook_yaml import dump_playbook
         from app.ca_certs.generator import generate_ca_cert_playbook
         from app.ca_certs.merge import get_effective_ca_certs
-        from app.crypto import decrypt_ssh_key, get_master_key
         from app.db import task_session
         from app.models.host import Host
         from app.models.ssh_key import SSHKey
@@ -110,8 +110,7 @@ def run_ca_cert_action(self, job_id: int, host_id: int) -> dict:
                 ssh_key = (
                     await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
                 ).scalar_one()
-                master_key = get_master_key()
-                private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+                private_key_text = await reveal(ssh_key, "encrypted_private_key")
 
                 with open(ssh_key_path, "w") as f:
                     f.write(private_key_text)

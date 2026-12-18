@@ -60,6 +60,7 @@ PUBLIC = {
     ("POST", "/api/webhooks/gitea"),
     ("POST", "/api/webhooks/gitlab"),
     ("POST", "/api/webhooks/grafana-alerts"),
+    ("POST", "/api/webhooks/alerts/{source_slug}"),  # any alert source; its own checks
 }
 
 

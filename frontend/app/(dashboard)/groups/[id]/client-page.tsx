@@ -25,6 +25,7 @@ import { UsersEditor } from "@/components/config/users-editor"
 import { CronEditor } from "@/components/config/cron-editor"
 import { ResolverEditor } from "@/components/config/resolver-editor"
 import { CaCertsEditor } from "@/components/config/ca-certs-editor"
+import { MODULE_LIST_W } from "@/components/shell/widths"
 
 /**
  * A group's own page, on the Host detail pattern: Overview · Config ·
@@ -213,7 +214,7 @@ export default function GroupDetailPage() {
       {tab === "config" && (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           {/* module list: a column beside the editor, a strip above it on phones */}
-          <div className="scroll flex shrink-0 gap-px border-b border-line bg-surface p-2 md:w-[180px] md:flex-col md:border-b-0 md:border-r">
+          <div style={{ "--col-w": `${MODULE_LIST_W}px` } as React.CSSProperties} className="scroll flex shrink-0 gap-px border-b border-line bg-surface p-2 md:w-(--col-w) md:flex-col md:border-b-0 md:border-r">
             <span className="tt hidden px-2 pb-1.5 pt-1 md:block">modules</span>
             {MODULES.map((m) => {
               const n = summary?.module_counts[m.countKey] ?? 0

@@ -255,7 +255,9 @@ so encrypted columns decrypt correctly against the restored DB.
    empty list, check `journalctl -u unbork` for the real error;
    a corrupt restore will usually throw during row
    materialisation.
-2. **Hit an encrypted field** — open one of your SSH keys at
+2. **Hit an encrypted field** — stored secrets are bound to their row
+   id and column, so a restore must keep row ids (a plain `pg_restore`
+   of a `pg_dump` does). Open one of your SSH keys at
    `/ssh-keys`, or test a Proxmox node connection at
    `/hypervisors`. If it works, decryption is wired correctly:
    DB + key are a matching pair.

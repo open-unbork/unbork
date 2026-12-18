@@ -1035,6 +1035,26 @@ class TestRunPrecheck:
         assert r.hashes == {}
         assert precheck.load_run(r, 8, 1, *members[1]) is None
 
+    async def test_an_old_answer_is_checked_again(self):
+        """PR-46: a late batch of a long rolling run is not judged on an
+        answer from its start."""
+        import time
+
+        client = _BusyPve(memory_mb=1024, avail=100 * GB)
+        members = _members(client, 1)
+        r = _HashRedis()
+        with patch.object(precheck, "min_free_bytes", return_value=2 * GB):
+            precheck.store_run(r, 12, await precheck.check_many(members), ttl=7200)
+        now = time.time()
+        age = precheck.RUN_PRECHECK_MAX_AGE_SECONDS
+        assert precheck.load_run(r, 12, 1, *members[1], now=now + age - 5) is not None
+        assert precheck.load_run(r, 12, 1, *members[1], now=now + age + 5) is None
+
+    async def test_an_answer_without_a_time_is_checked_again(self):
+        r = _HashRedis()
+        r.hset("action_precheck:13", {"1": '{"ok": true, "reasons": [], "capabilities": null}'})
+        assert precheck.load_run(r, 13, 1, None, None) is None
+
     async def test_an_unreadable_store_means_the_host_checks_itself(self):
         class Broken:
             def hget(self, *_a):

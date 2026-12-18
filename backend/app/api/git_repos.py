@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.logger import log_action
 from app.auth.permissions import require
-from app.crypto import encrypt_ssh_key, get_master_key
+from app.crypto.secrets import store
 from app.db import get_db
 from app.gitops.webhook_secret import set_webhook_secret
 from app.models.git_repository import GitAuthType, GitRepository
@@ -108,15 +108,13 @@ async def create_git_repo(
         auth_type=GitAuthType(auth_type),
         ssh_key_id=body.ssh_key_id if auth_type == "ssh_key" else None,
     )
-    # SEC-28: encrypted at rest like the token beside it, never echoed back.
-    set_webhook_secret(repo, body.webhook_secret)
-
-    if body.https_token and auth_type == "https_token":
-        master_key = get_master_key()
-        repo.encrypted_https_token = encrypt_ssh_key(body.https_token, master_key)
-
     db.add(repo)
     await _flush_or_conflict(db)
+    # Both bound to the id the flush gave the row (C-060).
+    # SEC-28: encrypted at rest like the token beside it, never echoed back.
+    set_webhook_secret(repo, body.webhook_secret)
+    if body.https_token and auth_type == "https_token":
+        store(repo, "encrypted_https_token", body.https_token)
 
     await log_action(
         db=db,
@@ -206,7 +204,7 @@ async def update_git_repo(
         repo.encrypted_https_token = None
 
     if token and auth_type == "https_token":
-        repo.encrypted_https_token = encrypt_ssh_key(token, get_master_key())
+        store(repo, "encrypted_https_token", token)
 
     if webhook_secret:
         set_webhook_secret(repo, webhook_secret)

@@ -352,6 +352,8 @@ BASE_TASK_MODULES = [
     "app.tasks.alert_handling",
     "app.tasks.alert_poll",
     "app.tasks.notifications",
+    # The assistant's snapshot retention runs even with it off (PR-32).
+    "app.tasks.assistant_snapshot_retention",
 ]
 
 #: Loaded only with the assistant (C-026). With it off no ``app.tasks.ai_*``
@@ -361,7 +363,6 @@ AI_TASK_MODULES = [
     "app.tasks.ai_task",
     "app.tasks.ai_runtime",
     "app.tasks.ai_approvals",
-    "app.tasks.ai_snapshots",
     "app.tasks.ai_sessions",
     "app.tasks.ai_alerts",
     "app.tasks.ai_remediation",

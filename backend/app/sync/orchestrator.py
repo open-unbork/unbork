@@ -25,8 +25,9 @@ tmpfs lifecycle, status writes, and DB persistence.
 
 from __future__ import annotations
 
+import inspect
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -166,12 +167,19 @@ class HostSyncPlan:
     inventory_json: str
 
 
+async def reveal_private_key(ssh_key: SSHKey) -> str | None:
+    """The default ``reveal_key_fn``: the key through ``app.crypto.secrets``."""
+    from app.crypto.secrets import reveal  # noqa: PLC0415
+
+    return await reveal(ssh_key, "encrypted_private_key")
+
+
 async def build_host_sync_plan(
     host_id: int,
     module_filter: list[str] | None,
     db: AsyncSession,
     *,
-    decrypt_key_fn: Callable[[bytes, bytes], bytes],
+    reveal_key_fn: Callable[[SSHKey], Awaitable[str | bytes] | str | bytes],
     ssh_key_path: str,
 ) -> HostSyncPlan:
     """Everything up to (not including) the ansible run.
@@ -184,8 +192,10 @@ async def build_host_sync_plan(
         host_id: target host ID.
         module_filter: subset of canonical modules to sync, or ``None`` for all.
         db: async SQLAlchemy session (read-only — this does not commit).
-        decrypt_key_fn: callable ``(encrypted_key, master_key) -> plaintext``.
-            Plaintext bytes are written verbatim to ``ssh_key_path`` with mode 0o600.
+        reveal_key_fn: callable ``(ssh_key_row) -> plaintext`` (or an
+            awaitable of it); production passes ``reveal_private_key``, which
+            goes through ``app.crypto.secrets``. The plaintext is written
+            verbatim to ``ssh_key_path`` with mode 0o600.
         ssh_key_path: caller pre-creates this path; the key is written here.
 
     Raises:
@@ -206,11 +216,10 @@ async def build_host_sync_plan(
     if ssh_key is None:
         raise LookupError(f"SSH key {host.ssh_key_id} for host {host_id} not found")
 
-    # 3. Decrypt + write SSH key with restrictive perms.
-    from app.crypto import get_master_key
-
-    master_key = get_master_key()
-    plaintext = decrypt_key_fn(ssh_key.encrypted_private_key, master_key)
+    # 3. Reveal + write SSH key with restrictive perms.
+    plaintext = reveal_key_fn(ssh_key)
+    if inspect.isawaitable(plaintext):
+        plaintext = await plaintext
     if isinstance(plaintext, str):
         plaintext_bytes = plaintext.encode()
     else:

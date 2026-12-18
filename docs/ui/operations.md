@@ -85,7 +85,14 @@ for what a check is and the two `drift_check_enabled` flags.
 One stream, newest first: sync jobs (applies), action runs, scheduled runs
 and state collections, with kind and status filters. A run with a page of
 its own (action runs, including scheduled ones) opens it; a sync job opens
-its host. The last 100 of each source.
+its host.
+
+The whole history is there, 50 runs a page by default (25 and 100 are the
+other choices, under the pager at the top right). The filters and their
+counts cover every run, not only the page, and the page, its size and the
+filters are in the address (`/runs?status=failed&page=2`), so a link or a
+reload lands on the same rows. The server merges, filters and pages the
+stream (`GET /api/activity/runs`).
 
 ## Alerts
 

@@ -87,9 +87,8 @@ def test_default_queue_is_consumed():
         pytest.param(
             "app.tasks.ai_approvals.expire_stale_approvals", marks=pytest.mark.needs_assistant
         ),
-        pytest.param(
-            "app.tasks.ai_snapshots.prune_ai_snapshots", marks=pytest.mark.needs_assistant
-        ),
+        # Loaded either way: its snapshots expire with the assistant off (PR-32).
+        "app.tasks.assistant_snapshot_retention.prune_ai_snapshots",
         "app.tasks.audit_retention.prune_old_audit_logs",
         "app.tasks.audit_retention.prune_old_ssh_transcripts",
         "app.tasks.action_sweeper.sweep_stale_action_runs",

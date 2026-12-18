@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.api._group_sync import (
     group_member_ids,
@@ -756,13 +757,21 @@ async def list_jobs(
     # Capped like list_runs' (BUG-162): a bare int let ?limit=1000000 load
     # the whole table.
     limit: int = Query(20, ge=1, le=500),
+    output: bool = Query(
+        True, description="false leaves ansible_output out (null): a list rarely shows it"
+    ),
     user: User = Depends(require("hosts.view", scope=anywhere)),
     db: AsyncSession = Depends(get_db),
 ):
     """List sync jobs. ``ids`` is a comma-separated set of job ids — used by
     the client to batch-poll exactly the jobs an apply triggered (e.g. every
-    per-host job from a group bulk sync) in a single request."""
+    per-host job from a group bulk sync) in a single request.
+
+    ``output=false`` (C-077) skips the transcript, which is most of a row:
+    measured at about 4 KiB a job, it made 200 jobs 850 KiB."""
     q = select(SyncJob).order_by(SyncJob.id.desc())
+    if not output:
+        q = q.options(defer(SyncJob.ansible_output, raiseload=True))
     visible = await visible_filter(user, host_col=SyncJob.host_id)
     if visible is not None:
         q = q.where(visible)
@@ -787,8 +796,31 @@ async def list_jobs(
     if module_type:
         q = q.where(SyncJob.module_type == module_type)
     jobs = list((await db.execute(q)).scalars().all())
+    return await jobs_with_modules(db, jobs, output=output)
+
+
+def _job_out(job: SyncJob, *, output: bool) -> SyncJobResponse:
+    if output:
+        return SyncJobResponse.model_validate(job)
+    # Read field by field so the deferred transcript is never touched.
+    return SyncJobResponse.model_validate(
+        {
+            name: getattr(job, name)
+            for name in SyncJobResponse.model_fields
+            if name not in ("ansible_output", "modules")
+        }
+        | {"ansible_output": None}
+    )
+
+
+async def jobs_with_modules(
+    db: AsyncSession, jobs: list[SyncJob], *, output: bool = True
+) -> list[SyncJobResponse]:
+    """``jobs`` as list rows, each with its host's per-module status. With
+    ``output=False`` the rows must have been loaded with ``ansible_output``
+    deferred, and it comes back null."""
     mods = await _modules_by_host(db, {j.host_id for j in jobs})
     return [
-        SyncJobResponse.model_validate(j).model_copy(update={"modules": mods.get(j.host_id, [])})
+        _job_out(j, output=output).model_copy(update={"modules": mods.get(j.host_id, [])})
         for j in jobs
     ]

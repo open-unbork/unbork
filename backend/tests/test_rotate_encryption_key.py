@@ -29,6 +29,11 @@ from scripts.rotate_encryption_key import rotate
 # ---------------------------------------------------------------------------
 
 
+def _bound(row, column: str, key: bytes) -> str:
+    """Decrypt a blob that rotation bound to its row and column (C-060)."""
+    return decrypt_ssh_key(getattr(row, column), key, f"{row.__tablename__}:{row.id}:{column}")
+
+
 def _make_key() -> bytes:
     return base64.b64decode(generate_master_key())
 
@@ -143,24 +148,24 @@ async def test_rotate_re_encrypts_all_columns(db: AsyncSession) -> None:
 
     # Fetch the rotated rows and verify plaintext is recoverable under key B
     ssh_row = (await db.execute(select(SSHKey).where(SSHKey.id == ssh_id))).scalar_one()
-    assert decrypt_ssh_key(ssh_row.encrypted_private_key, key_b) == ssh_plain
+    assert _bound(ssh_row, "encrypted_private_key", key_b) == ssh_plain
 
     pve_row = (await db.execute(select(ProxmoxNode).where(ProxmoxNode.id == pve_id))).scalar_one()
-    assert decrypt_ssh_key(pve_row.encrypted_token_secret, key_b) == pve_plain
+    assert _bound(pve_row, "encrypted_token_secret", key_b) == pve_plain
 
     git_row = (
         await db.execute(select(GitRepository).where(GitRepository.id == git_id))
     ).scalar_one()
-    assert decrypt_ssh_key(git_row.encrypted_https_token, key_b) == git_plain  # type: ignore[arg-type]
-    assert decrypt_ssh_key(git_row.encrypted_webhook_secret, key_b) == webhook_plain  # type: ignore[arg-type]
+    assert _bound(git_row, "encrypted_https_token", key_b) == git_plain
+    assert _bound(git_row, "encrypted_webhook_secret", key_b) == webhook_plain
 
     grafana_row = (
         await db.execute(select(GrafanaInstance).where(GrafanaInstance.id == grafana_id))
     ).scalar_one()
-    assert decrypt_ssh_key(grafana_row.encrypted_token, key_b) == grafana_plain  # type: ignore[arg-type]
+    assert _bound(grafana_row, "encrypted_token", key_b) == grafana_plain
 
     smtp_row = (await db.execute(select(SMTPSettings))).scalar_one()
-    assert decrypt_ssh_key(smtp_row.encrypted_password, key_b) == "smtp-pass"  # type: ignore[arg-type]
+    assert _bound(smtp_row, "encrypted_password", key_b) == "smtp-pass"
 
     # The NULL-token row must still have NULL after rotation
     no_token_row = (
@@ -239,9 +244,9 @@ async def test_rotate_same_key_data_still_readable(db: AsyncSession) -> None:
 
     db.expire_all()
 
-    # Data is still readable under key_a
+    # Data is still readable under key_a, now bound to its row (C-060)
     ssh_row = (await db.execute(select(SSHKey).where(SSHKey.id == ssh_id))).scalar_one()
-    assert decrypt_ssh_key(ssh_row.encrypted_private_key, key_a) == ssh_plain
+    assert _bound(ssh_row, "encrypted_private_key", key_a) == ssh_plain
 
 
 # ---------------------------------------------------------------------------

@@ -179,3 +179,19 @@ Work branch: `claude/project-thread-1jhtaa` (the session's assigned branch, in p
 - 2026-12-12 Stage 6 review (Community half): pass (planning/reviews/stage-6.md). 23 findings, none critical or high: 17 fixed, 6 deferred (PR-45 to PR-50), none rejected. Local suite 5,474 passed; Playwright 4 run specs 18/18. No real-host check (no lab access).
 - 2026-12-12 Stage 6 proposals answered (D-59): PR-31, PR-32, PR-34, PR-46, PR-48, PR-49 for stage 7; PR-33, PR-45, PR-47, PR-50 accepted, not scheduled.
 - 2026-12-12 Lab checks on lin-manager-2: private pack e2e pass (gitlab-upgrade 41/41, apt-cache-client 17/17, apt-repo-keys 13/13); the branch image migrates 0069-0071 up, down to 0068 and up; C-021 passed on tester2 with the real claim code (the sync waited and started as the claim was released). C-071 and C-014 not run: no Proxmox token on lin-manager-2.
+
+## 2026-12-17 Stage 7 started
+
+Work branch: `claude/project-thread-a582kz` (the session's assigned branch, in place of `roadmap/stage-7`). Base: `ab61ced` (dev after #330). Entry criterion: Dennis said to start ("Go ahead", 2026-12-17).
+- 2026-12-17 C-030 review 7b9aaf4. Migration 0072, PLUGIN_API 1.10. 20 new tests; permission, scope, auth, CSRF and extension suites pass. UI not yet checked in a browser.
+- 2026-12-17 S-004 review f511403. PLUGIN_API 1.11. 66 call sites in 45 files; 17 new tests; crypto, rotation, webhook-secret, git and SSH suites pass. No stack check on lin-manager-2 yet.
+- 2026-12-17 C-060 review d7a0b31. Migration 0073 (binds, unbinds on downgrade). 7 new tests in test_secret_binding.py; rotation, seam, crypto, webhook-secret suites pass. Rehearsal on a real dump on lin-manager-2 not done yet.
+- 2026-12-17 S-005 review b27dc94. PLUGIN_API 1.12. 9 new tests; alert, intake, labels, remediation, hardening, permission and CSRF suites pass (387).
+- 2026-12-17 C-046 review 7eb396b. 14 new tests on fixtures in the script's shape (not captured). End-to-end with a real Zabbix on lin-manager-2 not done.
+- 2026-12-17 S-018 review dee5318. PLUGIN_API 1.13. 13 new tests; external auth, CSRF, webhook CSRF, login limiter and permission suites pass (140).
+- 2026-12-17 C-075 review 0f9bb3b. Pane 208 → 168 px; widths in components/shell/widths.ts. Screenshots from mocked static builds; not checked on the lin-manager-2 dev stack.
+- 2026-12-17 C-076 review 4fb0625. 16 unit tests; the Playwright spec is written but needs the full stack, so its steps ran against a mocked static build only.
+- 2026-12-17 C-077 review f9295df. Runs 811 → 26 KiB, Overview 1665 → 884 KiB on a seeded local DB; migration 0074 (indexes). Summary endpoint not built (see commit). Not measured on lab or live.
+- 2026-12-17 C-079 done 2d75dbb. PR-31, PR-32, PR-34.
+- 2026-12-17 C-078 review df3d522. PR-46, PR-48 (migration 0075), PR-49.
+- 2026-12-18 Stage 7 review (Community half): pass (planning/reviews/stage-7.md). 27 findings, none critical or high after triage (one reported high, counted medium): 24 fixed, 2 deferred (PR-51, PR-52; PR-53 holds the rest of P-4), 1 rejected. No lab or live check (no route from this environment).

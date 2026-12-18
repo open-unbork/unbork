@@ -1,15 +1,22 @@
+import asyncio
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
-import time
 from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.alerts.sources import (
+    GRAFANA_WEBHOOK,
+    AlertSource,
+    alert_source_by_slug,
+    get_alert_source,
+    ingest,
+)
+from app.alerts.webhook_auth import shared_token_valid, signature_valid, source_allowed
 from app.client_ip import get_client_ip
 from app.config import settings
 from app.db import get_db
@@ -76,22 +83,42 @@ async def _find_repos_by_url(url: str, db: AsyncSession) -> list[GitRepository]:
     return list(result.scalars().all())
 
 
-def _authenticated(
+async def _authenticated(
     repos: list[GitRepository], check: Callable[[str], bool], *, what: str
 ) -> list[GitRepository]:
     """The rows whose own webhook secret verifies this request.
 
     Each row has its own secret, so each is checked; 401 when none does.
+    A row whose secret cannot be read is skipped (and logged), so one bad
+    row does not fail its siblings' deliveries; when no row can be read
+    the error is raised.
     """
     # SEC-28: ciphertext on the row; decrypted only to compare against
-    # the signature on this request and never returned anywhere.
-    secrets = [(repo, get_webhook_secret(repo)) for repo in repos]
+    # the signature on this request and never returned anywhere. One
+    # thread for all rows: a secret provider may do network I/O (S-004).
+    secrets, errors = await asyncio.to_thread(_read_secrets, repos)
+    if errors and len(errors) == len(repos):
+        raise errors[0]
     if not any(secret for _, secret in secrets):
         raise HTTPException(status_code=401, detail="Webhook secret not configured")
     verified = [repo for repo, secret in secrets if secret and check(secret)]
     if not verified:
         raise HTTPException(status_code=401, detail=f"Invalid {what}")
     return verified
+
+
+def _read_secrets(
+    repos: list[GitRepository],
+) -> tuple[list[tuple[GitRepository, str | None]], list[Exception]]:
+    secrets: list[tuple[GitRepository, str | None]] = []
+    errors: list[Exception] = []
+    for repo in repos:
+        try:
+            secrets.append((repo, get_webhook_secret(repo)))
+        except Exception as exc:
+            logger.error("webhook: cannot read the secret of repository %d", repo.id, exc_info=True)
+            errors.append(exc)
+    return secrets, errors
 
 
 def _on_branch(repos: list[GitRepository], ref: str) -> list[GitRepository]:
@@ -152,7 +179,7 @@ async def github_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     sig = request.headers.get("X-Hub-Signature-256")
-    repos = _authenticated(
+    repos = await _authenticated(
         repos, lambda secret: _verify_github_signature(body, secret, sig), what="signature"
     )
 
@@ -193,7 +220,9 @@ async def gitlab_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     token = request.headers.get("X-Gitlab-Token")
-    repos = _authenticated(repos, lambda secret: _verify_gitlab_token(secret, token), what="token")
+    repos = await _authenticated(
+        repos, lambda secret: _verify_gitlab_token(secret, token), what="token"
+    )
 
     # Check for branch deletion
     after = payload.get("checkout_sha") or payload.get("after", "")
@@ -226,7 +255,7 @@ async def gitea_webhook(
         return {"status": "ignored", "reason": "unknown repository"}
 
     sig = request.headers.get("X-Gitea-Signature")
-    repos = _authenticated(
+    repos = await _authenticated(
         repos, lambda secret: _verify_gitea_signature(body, secret, sig), what="signature"
     )
 
@@ -243,113 +272,44 @@ async def gitea_webhook(
     return {"status": "accepted"}
 
 
-def _authorized(request: Request) -> bool:
-    """Constant-time check of the shared alert-webhook token.
-
-    Grafana contact points can send either an ``Authorization: Bearer``
-    header or HTTP basic auth; both are accepted, because which one is
-    available depends on the Grafana version and how the contact point
-    was created. An unset token refuses everything — see
-    :class:`app.config.AlertsConfig`.
-    """
-    expected = settings.alerts.webhook_token
-    if not expected:
-        return False
-
-    header = request.headers.get("Authorization") or ""
-    if header.startswith("Bearer "):
-        return hmac.compare_digest(expected, header[len("Bearer ") :])
-    if header.startswith("Basic "):
-        import base64
-
-        try:
-            decoded = base64.b64decode(header[len("Basic ") :]).decode()
-        except Exception:
-            return False
-        # Grafana sends user:password; the token may be either half, so
-        # that an operator can put it wherever their contact-point form
-        # makes available.
-        user, _, password = decoded.partition(":")
-        return hmac.compare_digest(expected, password) or hmac.compare_digest(expected, user)
-    return False
-
-
-def _source_allowed(client_ip: str) -> bool:
-    """Whether ``client_ip`` is in ``alerts.allowed_sources`` (empty: any)."""
-    allowed = settings.alerts.allowed_sources
-    if not allowed:
-        return True
-    try:
-        address = ipaddress.ip_address(client_ip)
-    except ValueError:
-        return False
-    # A dual-stack listener sees IPv4 clients as ::ffff:a.b.c.d.
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return any(address in ipaddress.ip_network(entry, strict=False) for entry in allowed)
-
-
-def _signature_valid(request: Request, body: bytes) -> bool:
-    """Check the HMAC-SHA256 of ``body`` the way a Grafana webhook contact
-    point with HMAC signing computes it (grafana/alerting ``http/hmac.go``):
-    hex-encoded, over ``<timestamp>:<body>`` when a timestamp header is
-    configured and over the body alone otherwise."""
-    cfg = settings.alerts
-    signature = request.headers.get(cfg.webhook_hmac_header) or ""
-    if not signature:
-        return False
-    signed = body
-    if cfg.webhook_hmac_timestamp_header:
-        stamp = (request.headers.get(cfg.webhook_hmac_timestamp_header) or "").strip()
-        if not (stamp.isascii() and stamp.isdigit()):
-            return False
-        if abs(time.time() - int(stamp)) > cfg.webhook_hmac_max_skew_seconds:
-            return False
-        signed = stamp.encode() + b":" + body
-    expected = hmac.new(cfg.webhook_hmac_secret.encode(), signed, hashlib.sha256).hexdigest()
-    # Bytes, not str: compare_digest refuses a str with non-ASCII in it,
-    # and a header can carry any latin-1 character.
-    given = signature.strip().lower().encode("latin-1", errors="replace")
-    return hmac.compare_digest(expected.encode(), given)
-
-
-@router.post("/grafana-alerts")
-async def grafana_alerts_webhook(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-):
-    """Receive alerts from a Grafana contact point.
+async def _receive_alerts(request: Request, db: AsyncSession, source: AlertSource) -> dict:
+    """The intake every alert webhook shares: check, parse, :func:`ingest`.
 
     Records every alert in the payload and returns immediately. Deciding
-    what each one sets off — the action its unbork_action label names,
-    an AI investigation, or nothing — happens in a Celery
-    task, per alert — Grafana retries a webhook that does not answer
-    quickly, and doing policy work inline would turn a slow provider into
-    duplicate notifications.
+    what each one sets off (the action its unbork_action label names, an
+    AI investigation, or nothing) happens in a Celery task, per alert:
+    senders retry a webhook that does not answer quickly, and doing
+    policy work inline would turn a slow provider into duplicate
+    notifications.
 
     Returns 200 with a count even when nothing was eligible. A webhook
     that returns an error for "recorded, decided not to investigate"
     teaches the sender to retry something that already succeeded.
     """
-    from app.ai.alerts import from_grafana_webhook, record
     from app.settings_service import get_setting_typed
 
+    name = f"{source.webhook_slug}-alerts"
     # Checked in this order, before anything touches the database: the
-    # source, then the token, and only then is the body read for the
-    # signature, so an unauthenticated sender cannot make the server
+    # source address, then the token, and only then is the body read for
+    # the signature, so an unauthenticated sender cannot make the server
     # buffer a body (C-022).
     client_ip = get_client_ip(request)
-    if not _source_allowed(client_ip):
-        logger.warning("grafana-alerts: refused %s: source address not allowed", client_ip)
+    if not source_allowed(client_ip):
+        logger.warning("%s: refused %s: source address not allowed", name, client_ip)
         raise HTTPException(status_code=403, detail="Source address not allowed")
 
-    if not _authorized(request):
-        logger.warning("grafana-alerts: refused %s: invalid or missing token", client_ip)
+    authenticate = source.authenticate or shared_token_valid
+    if not authenticate(request):
+        logger.warning("%s: refused %s: invalid or missing token", name, client_ip)
         raise HTTPException(status_code=401, detail="Invalid or missing webhook token")
 
     body = await request.body()
-    if settings.alerts.webhook_hmac_secret and not _signature_valid(request, body):
-        logger.warning("grafana-alerts: refused %s: invalid or missing signature", client_ip)
+    if source.verify_body is not None:
+        body_ok = source.verify_body(request, body)
+    else:
+        body_ok = not settings.alerts.webhook_hmac_secret or signature_valid(request, body)
+    if not body_ok:
+        logger.warning("%s: refused %s: invalid or missing signature", name, client_ip)
         raise HTTPException(status_code=401, detail="Invalid or missing signature")
 
     if not int(await get_setting_typed("alerts.intake_enabled", db)):
@@ -363,32 +323,42 @@ async def grafana_alerts_webhook(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Expected a JSON object")
 
-    alerts = from_grafana_webhook(payload)
-    if not alerts:
+    result = await ingest(db, source, payload)
+    if not result.recorded:
         # A payload unbork could not parse into a single usable alert is
-        # worth saying out loud — silently accepting it would look like
+        # worth saying out loud: silently accepting it would look like
         # working while nothing was recorded.
-        logger.info("grafana-alerts: payload contained no usable alerts")
-        return {"status": "accepted", "recorded": 0, "investigating": 0}
-
-    from app.notifications.service import notify_alert_fired
-
-    new_ids: list[int] = []
-    for alert in alerts:
-        event, created = await record(db, alert, source="grafana_webhook")
-        if created and alert.is_firing:
-            new_ids.append(event.id)
-            await notify_alert_fired(db, event)
-    await db.commit()
-
-    for event_id in new_ids:
-        celery_app.send_task(
-            "app.tasks.alert_handling.handle_alert", kwargs={"alert_event_id": event_id}
+        logger.info("%s: payload contained no usable alerts", name)
+    else:
+        logger.info(
+            "%s: recorded %d alert(s), %d new firing", name, result.recorded, result.new_firing
         )
+    return {"status": "accepted", "recorded": result.recorded, "investigating": result.new_firing}
 
-    logger.info(
-        "grafana-alerts: recorded %d alert(s), %d new firing",
-        len(alerts),
-        len(new_ids),
-    )
-    return {"status": "accepted", "recorded": len(alerts), "investigating": len(new_ids)}
+
+@router.post("/alerts/{source_slug}")
+async def alerts_webhook(
+    source_slug: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Receive alerts from any registered webhook source (S-005).
+
+    No ``require()``: the sender has no session. It is checked by the
+    source's own rules (address allowlist, token, signature) instead.
+    """
+    source = alert_source_by_slug(source_slug)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Unknown alert source")
+    return await _receive_alerts(request, db, source)
+
+
+@router.post("/grafana-alerts")
+async def grafana_alerts_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """The Grafana contact point's original address; the same intake as
+    ``/api/webhooks/alerts/grafana``, kept so existing contact points
+    work unchanged."""
+    return await _receive_alerts(request, db, get_alert_source(GRAFANA_WEBHOOK))

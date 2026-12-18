@@ -12,7 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crypto import decrypt_ssh_key, get_master_key
+from app.crypto.secrets import reveal
 from app.models.host import Host
 from app.proxmox.client import ProxmoxClient, ProxmoxError
 from app.proxmox.models import ProxmoxNode
@@ -53,8 +53,7 @@ def _extract_lxc_ips(interfaces: list[dict]) -> set[str]:
 
 async def _build_client(node: ProxmoxNode) -> ProxmoxClient:
     """Decrypt token secret and return a configured ProxmoxClient."""
-    master_key = get_master_key()
-    token_secret = decrypt_ssh_key(node.encrypted_token_secret, master_key)
+    token_secret = await reveal(node, "encrypted_token_secret")
     return ProxmoxClient(
         api_url=node.api_url,
         token_id=node.token_id,

@@ -1,0 +1,121 @@
+zabbix_export:
+  version: '7.0'
+  media_types:
+    - name: unbork
+      type: WEBHOOK
+      parameters:
+        - name: event_id
+          value: '{EVENT.ID}'
+        - name: event_name
+          value: '{EVENT.NAME}'
+        - name: event_nseverity
+          value: '{EVENT.NSEVERITY}'
+        - name: event_value
+          value: '{EVENT.VALUE}'
+        - name: event_update_status
+          value: '{EVENT.UPDATE.STATUS}'
+        - name: event_timestamp
+          value: '{EVENT.TIMESTAMP}'
+        - name: event_recovery_timestamp
+          value: '{EVENT.RECOVERY.TIMESTAMP}'
+        - name: event_tags
+          value: '{EVENT.TAGSJSON}'
+        - name: event_opdata
+          value: '{EVENT.OPDATA}'
+        - name: host
+          value: '{HOST.HOST}'
+        - name: host_ip
+          value: '{HOST.IP}'
+        - name: trigger_id
+          value: '{TRIGGER.ID}'
+        - name: trigger_url
+          value: '{TRIGGER.URL}'
+        - name: unbork_url
+          value: 'https://unbork.example.com'
+        - name: unbork_token
+          value: '<alerts.webhook_token from unbork.toml>'
+        - name: zabbix_url
+          value: '{$ZABBIX.URL}'
+        - name: hmac_secret
+          value: ''
+        - name: hmac_header
+          value: 'X-Grafana-Alerting-Signature'
+        - name: hmac_timestamp_header
+          value: ''
+      script: |
+        // Sends one Zabbix event to unbork's alert intake (C-046).
+        var p = JSON.parse(value);
+
+        function iso(ts) {
+            // {EVENT.TIMESTAMP} is epoch seconds: no server time zone involved.
+            var n = parseInt(ts, 10);
+            return isNaN(n) || n <= 0 ? null : new Date(n * 1000).toISOString();
+        }
+
+        function unexpanded(v) {
+            // An unexpanded macro ("{EVENT.RECOVERY.TIMESTAMP}" on a problem).
+            return typeof v !== 'string' || v.indexOf('{') === 0 ? '' : v;
+        }
+
+        var tags = [];
+        try {
+            tags = JSON.parse(unexpanded(p.event_tags) || '[]');
+        } catch (e) {
+            tags = [];
+        }
+
+        var body = {
+            event_id: p.event_id,
+            event_name: p.event_name,
+            nseverity: p.event_nseverity,
+            value: p.event_value,
+            update: unexpanded(p.event_update_status) === '1' ? '1' : '0',
+            started: iso(p.event_timestamp),
+            resolved: iso(unexpanded(p.event_recovery_timestamp)),
+            host: p.host,
+            host_ip: unexpanded(p.host_ip),
+            trigger_id: p.trigger_id,
+            tags: tags,
+            opdata: unexpanded(p.event_opdata),
+            url: unexpanded(p.trigger_url),
+            zabbix_url: unexpanded(p.zabbix_url)
+        };
+
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/json');
+        req.addHeader('Authorization: Bearer ' + p.unbork_token);
+        var url = p.unbork_url.replace(/\/+$/, '') + '/api/webhooks/alerts/zabbix';
+        var data = JSON.stringify(body);
+        if (unexpanded(p.hmac_secret)) {
+            // The same signature unbork checks for Grafana ([alerts]
+            // webhook_hmac_*): hex HMAC-SHA256 of the body, or of
+            // "<epoch seconds>:<body>" when a timestamp header is set.
+            var signed = data;
+            if (unexpanded(p.hmac_timestamp_header)) {
+                var stamp = String(Math.floor(Date.now() / 1000));
+                req.addHeader(p.hmac_timestamp_header + ': ' + stamp);
+                signed = stamp + ':' + data;
+            }
+            req.addHeader(p.hmac_header + ': ' + hmac('sha256', p.hmac_secret, signed));
+        }
+        var resp = req.post(url, data);
+        var status = req.getStatus();
+        if (status < 200 || status >= 300) {
+            throw 'unbork answered ' + status + ': ' + resp;
+        }
+        return 'OK';
+      timeout: 10s
+      description: 'Sends Zabbix problems and recoveries to unbork, where they are deduplicated and handled like Grafana alerts.'
+      message_templates:
+        - event_source: TRIGGERS
+          operation_mode: PROBLEM
+          subject: 'Problem: {EVENT.NAME}'
+          message: '{EVENT.NAME}'
+        - event_source: TRIGGERS
+          operation_mode: RECOVERY
+          subject: 'Resolved: {EVENT.NAME}'
+          message: '{EVENT.NAME}'
+        - event_source: TRIGGERS
+          operation_mode: UPDATE
+          subject: 'Updated: {EVENT.NAME}'
+          message: '{EVENT.NAME}'

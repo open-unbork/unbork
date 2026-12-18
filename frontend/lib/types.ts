@@ -984,6 +984,9 @@ export interface ActionRun {
    *  the in-flight op holding the target host. NULL otherwise. */
   pending_reason: string | null
   created_at: string
+  /** A group run's run-level `set_stats` data (PR-48); members carry only
+   *  their own entries. Run detail only, once the run has ended. */
+  results?: Record<string, unknown> | null
   host_runs: ActionHostRun[]
   /** Assistant sessions started from this run's page, newest first. Filled
    *  in by the run detail endpoint only. */
@@ -1483,6 +1486,17 @@ export interface AlertIntakeStatus {
   poll_minutes: number
   last_webhook_alert_at: string | null
   last_poll_alert_at: string | null
+  /** Every registered alert source (S-005), built-in ones first. */
+  sources?: AlertSourceStatus[]
+}
+
+/** One alert source: Grafana, the Alertmanager poll, Zabbix, or an extension's. */
+export interface AlertSourceStatus {
+  key: string
+  label: string
+  /** Where its sender posts; null for a source unbork pulls from. */
+  webhook_path: string | null
+  last_alert_at: string | null
 }
 
 /** GET /api/alerts/hosts/{id} — what alerts may do to one host: the
@@ -1737,4 +1751,22 @@ export interface InvestigationRef {
   session_id: number
   status: string
   created_at: string
+}
+
+/** An API token (C-030). The token itself is only in `ApiTokenCreated`. */
+export interface ApiToken {
+  id: number
+  user_id: number
+  name: string
+  token_prefix: string
+  /** The permissions the token is limited to; null for all its owner holds. */
+  permissions: string[] | null
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export interface ApiTokenCreated extends ApiToken {
+  token: string
 }

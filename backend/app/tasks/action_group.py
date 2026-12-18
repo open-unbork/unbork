@@ -75,6 +75,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from app.crypto.secrets import reveal
 from app.db import with_task_engine
 from app.tasks import celery_app
 
@@ -403,8 +404,11 @@ class _MemberOutcomes:
 
     succeeded: dict[int, bool]
     error_message: dict[int, str]
-    #: Each member's ``set_stats`` results (S-013), bounded; None for nothing.
+    #: Each member's own ``set_stats`` results (its ``per_host`` entry,
+    #: S-013), bounded; None for nothing.
     results: dict[int, dict | None] = field(default_factory=dict)
+    #: The run-level ``set_stats`` data, stored once on the run (PR-48).
+    run_results: dict | None = None
 
 
 async def _run_action_group_async(action_run_id: int) -> None:
@@ -416,7 +420,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
     from celery.exceptions import SoftTimeLimitExceeded
 
     from app.config import settings
-    from app.crypto import get_master_key
     from app.tasks.host_lock import release_host_queue
 
     redis_client = redis_lib.from_url(settings.redis.url)
@@ -447,8 +450,7 @@ async def _run_action_group_async(action_run_id: int) -> None:
             return
         claimed_member_ids = claim
 
-        master_key = get_master_key()
-        loaded = await _load_group_run(action_run_id, master_key, ssh_key_paths)
+        loaded = await _load_group_run(action_run_id, ssh_key_paths)
         if loaded is None:
             return
         spec, host_ctxs = loaded
@@ -457,7 +459,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
             action_run_id,
             spec,
             host_ctxs,
-            master_key,
             private_data_dir,
             channel,
             redis_client,
@@ -507,7 +508,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
 
 async def _load_group_run(
     action_run_id: int,
-    master_key: bytes,
     ssh_key_paths: list[str],
 ) -> tuple[_GroupRunSpec, list[_HostCtx]] | None:
     """Phase 1: load run + action + group members + ssh keys, mark running.
@@ -613,7 +613,6 @@ async def _load_group_run(
                 db,
                 action_run_id,
                 host,
-                master_key,
                 ssh_key_paths,
                 allow_on_protected=action.allow_on_protected,
             )
@@ -640,7 +639,6 @@ async def _prepare_member(
     db: Any,
     action_run_id: int,
     host: Any,
-    master_key: bytes,
     ssh_key_paths: list[str],
     *,
     allow_on_protected: bool = False,
@@ -654,7 +652,6 @@ async def _prepare_member(
     from sqlalchemy import select
 
     from app.ansible_runtime.known_hosts import write_known_hosts
-    from app.crypto import decrypt_ssh_key
     from app.models.action_run import ActionHostRun
     from app.models.ssh_key import SSHKey
 
@@ -683,7 +680,7 @@ async def _prepare_member(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    private_key_text = decrypt_ssh_key(ssh_key.encrypted_private_key, master_key)
+    private_key_text = await reveal(ssh_key, "encrypted_private_key")
     key_path = _write_member_key(private_key_text)
     ssh_key_paths.append(key_path)
 
@@ -728,7 +725,6 @@ async def _run_envelope(
     action_run_id: int,
     spec: _GroupRunSpec,
     host_ctxs: list[_HostCtx],
-    master_key: bytes,
     private_data_dir: str,
     channel: str,
     redis_client: Any,
@@ -1376,7 +1372,7 @@ def _route_runner_events_to_hosts(
     apart from real ones, has the last word when it is there. A host stops
     at a real failure, so the last failure message is the one kept.
     """
-    from app.ansible_runtime.run_stats import member_results, run_stats
+    from app.ansible_runtime.run_stats import own_results, run_level_results, run_stats
 
     per_host_failure: dict[str, str] = {}
     per_host_unreachable: set[str] = set()
@@ -1414,9 +1410,11 @@ def _route_runner_events_to_hosts(
     if stats_failed is not None:
         per_host_failure = {h: m for h, m in per_host_failure.items() if h in stats_failed}
 
-    outcomes = _MemberOutcomes(succeeded={}, error_message={})
+    outcomes = _MemberOutcomes(
+        succeeded={}, error_message={}, run_results=run_level_results(stats) if stats else None
+    )
     for ctx in host_ctxs:
-        outcomes.results[ctx.host_run_id] = member_results(stats, ctx.inv_name) if stats else None
+        outcomes.results[ctx.host_run_id] = own_results(stats, ctx.inv_name) if stats else None
         if ctx.inv_name in per_host_failure:
             outcomes.succeeded[ctx.host_run_id] = False
             outcomes.error_message[ctx.host_run_id] = per_host_failure[ctx.inv_name]
@@ -1447,9 +1445,15 @@ async def _persist_member_outcomes(
     from sqlalchemy import select
 
     from app.db import task_session
-    from app.models.action_run import ActionHostRun
+    from app.models.action_run import ActionHostRun, ActionRun
 
     async with task_session() as db:
+        if host_ctxs:
+            # The run-level set_stats data, once (PR-48).
+            hr0 = await db.get(ActionHostRun, host_ctxs[0].host_run_id)
+            run = await db.get(ActionRun, hr0.action_run_id) if hr0 is not None else None
+            if run is not None:
+                run.results = outcomes.run_results
         for ctx in host_ctxs:
             hr_result = await db.execute(
                 select(ActionHostRun).where(ActionHostRun.id == ctx.host_run_id)

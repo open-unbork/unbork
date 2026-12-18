@@ -146,13 +146,16 @@ async def test_a_clone_failure_asks_celery_to_retry(db, tmp_path):
     world.cleanup.assert_not_called()
 
 
-async def test_an_ssh_repo_clones_with_its_encrypted_key(db, tmp_path):
+async def test_an_ssh_repo_clones_with_its_key(db, tmp_path):
     key = await create_ssh_key(db)
     repo = await _repo(db, auth_type=GitAuthType.ssh_key, ssh_key_id=key.id)
     world = _World(tmp_path)
     async with world.active():
         await _process_webhook_async(MagicMock(), repo.id, TIP)
-    assert world.clone.call_args.kwargs == {"encrypted_ssh_key": key.encrypted_private_key}
+    from app.crypto.secrets import reveal
+
+    expected = await reveal(key, "encrypted_private_key")
+    assert world.clone.call_args.kwargs == {"ssh_private_key": expected}
     assert world.clone.call_args.args[0].id == repo.id
 
 

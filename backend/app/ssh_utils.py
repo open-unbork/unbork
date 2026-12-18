@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import asyncssh
 
+from app.crypto.secrets import reveal
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -513,8 +515,6 @@ async def load_host_key(db: "AsyncSession", host: "Host") -> asyncssh.SSHKey | N
         return None
     from sqlalchemy import select
 
-    from app.crypto.encryption import decrypt_ssh_key
-    from app.crypto.key_management import get_master_key
     from app.models.ssh_key import SSHKey
 
     row = (
@@ -523,8 +523,6 @@ async def load_host_key(db: "AsyncSession", host: "Host") -> asyncssh.SSHKey | N
     if row is None:
         return None
     try:
-        return asyncssh.import_private_key(
-            decrypt_ssh_key(row.encrypted_private_key, get_master_key())
-        )
+        return asyncssh.import_private_key(await reveal(row, "encrypted_private_key"))
     except Exception:
         return None

@@ -5,8 +5,10 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
 import { can, useAuth } from "@/lib/auth"
 import { useViewportWidth } from "@/hooks/use-viewport"
-import { MobileRail, RAIL_W, RAIL_W_EXPANDED, Rail, ThemeToggle } from "@/components/shell/rail"
-import { useLocalPref } from "@/lib/local-pref"
+import { MobileRail, Rail, ThemeToggle } from "@/components/shell/rail"
+import { PANE_W, RAIL_W, RAIL_W_EXPANDED } from "@/components/shell/widths"
+import { CollapsedStrip } from "@/components/shell/collapsed-strip"
+import { fitWidth, roomFor, useRailLayout } from "@/lib/rail-layout"
 import { Pane } from "@/components/shell/pane"
 import { Palette } from "@/components/shell/palette"
 import { AccountMenu } from "@/components/shell/account-menu"
@@ -42,28 +44,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const zone = onExtPage ? (extZone ?? "overview") : zoneForPath(pathname)
   const hasPane = zoneDef(zone, user).items.length > 0
 
-  // The pane is open beside the content when there is room and closed
-  // when there is not; the operator's toggle overrides that, but the
-  // override only lasts while its context does — crossing the narrow
-  // breakpoint resets it, and an overlay pane closes on navigation while a
-  // docked one stays. Deriving it this way needs no effect.
-  const paneKey = narrow ? `overlay:${pathname}` : "docked"
-  const [paneOverride, setPaneOverride] = useState<{ key: string; open: boolean } | null>(null)
-  const paneOpen = paneOverride?.key === paneKey ? paneOverride.open : !narrow
+  // The layout the operator left (C-076), per user in this browser.
+  const { layout, setWidth, setCollapsed, setRailExpanded } = useRailLayout()
+
+  // A docked pane is open unless the operator collapsed it, which is
+  // remembered. An overlay pane (narrow windows) starts closed, and the
+  // operator's toggle only lasts until the next navigation: it is keyed
+  // by the path, so it needs no effect to reset.
+  const docked = !narrow
+  const paneCollapsed = !!layout.cols.pane?.collapsed
+  const overlayKey = `overlay:${pathname}`
+  const [overlayOpen, setOverlayOpen] = useState<{ key: string; open: boolean } | null>(null)
+  const paneOpen = docked ? !paneCollapsed : overlayOpen?.key === overlayKey && overlayOpen.open
   const setPaneOpen = useCallback(
-    (v: boolean | ((prev: boolean) => boolean)) =>
-      setPaneOverride((o) => {
-        const prev = o?.key === paneKey ? o.open : !narrow
-        return { key: paneKey, open: typeof v === "function" ? v(prev) : v }
-      }),
-    [paneKey, narrow],
+    (v: boolean | ((prev: boolean) => boolean)) => {
+      if (docked) {
+        const next = typeof v === "function" ? v(!paneCollapsed) : v
+        setCollapsed("pane", !next)
+        return
+      }
+      setOverlayOpen((o) => {
+        const prev = o?.key === overlayKey && o.open
+        return { key: overlayKey, open: typeof v === "function" ? v(prev) : v }
+      })
+    },
+    [docked, paneCollapsed, setCollapsed, overlayKey],
   )
   const [palette, setPalette] = useState(false)
-  // Expanded or icon-only rail: a viewer convenience, remembered per browser.
-  const [railPref, setRailPref] = useLocalPref("unbork.rail", { expanded: false })
-  const railExpanded = railPref.expanded
-  const toggleRail = useCallback(() => setRailPref({ expanded: !railExpanded }), [setRailPref, railExpanded])
+  // Expanded or icon-only rail: part of the remembered layout.
+  const railExpanded = layout.rail.expanded
+  const toggleRail = useCallback(() => setRailExpanded(!railExpanded), [setRailExpanded, railExpanded])
   const railW = railExpanded ? RAIL_W_EXPANDED : RAIL_W
+  // A docked pane's width, kept clear of the page's minimum; an overlay
+  // pane uses the default.
+  const paneW = docked ? fitWidth("pane", layout.cols.pane?.width, roomFor(w, railW)) : PANE_W
   // Shell queries only run once someone is signed in and off the auth pages,
   // and not while a forced password change refuses every one of them.
   const signedIn = !isAuthPage && !!user && !user.must_change_password
@@ -111,20 +125,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {showPane && <Pane zone={zone} counts={counts} overlay={narrow} left={railW} onClose={() => setPaneOpen(false)} />}
+      {showPane && (
+        <Pane
+          zone={zone}
+          counts={counts}
+          overlay={narrow}
+          left={railW}
+          width={paneW}
+          onResize={docked ? (px) => setWidth("pane", px) : undefined}
+          onClose={() => setPaneOpen(false)}
+        />
+      )}
       {showPane && narrow && (
         <div className="absolute inset-0 z-20" style={{ left: railW, background: "var(--scrim)" }} onClick={() => setPaneOpen(false)} aria-hidden />
       )}
       {!mobile && hasPane && !paneOpen && (
-        <button
-          type="button"
-          onClick={() => setPaneOpen(true)}
-          title="Open pane — ["
-          aria-label="Open pane"
-          className="w-[13px] shrink-0 border-0 border-r border-line bg-surface text-[9px] text-text-faint"
-        >
-          ›
-        </button>
+        <CollapsedStrip label="pane" edge="left" title="Open pane — [" onOpen={() => setPaneOpen(true)} />
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">

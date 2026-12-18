@@ -11,8 +11,7 @@ from app.auth.permissions import require, row_scope
 from app.cron.collector import collect_cron_jobs
 from app.cron.diff import diff_cron_jobs
 from app.cron.merge import get_effective_cron_jobs
-from app.crypto.encryption import decrypt_ssh_key
-from app.crypto.key_management import get_master_key
+from app.crypto.secrets import reveal
 from app.db import get_db
 from app.models.host import Host
 from app.models.host_module_status import HostModuleStatus
@@ -58,7 +57,7 @@ async def plan_cron_sync(
 
     key_result = await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
     ssh_key = key_result.scalar_one()
-    private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+    private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
     desired = [j.model_dump() for j in effective_jobs]
 
@@ -205,7 +204,7 @@ async def check_cron_drift(
         if not ssh_key:
             raise ValueError("SSH key not found")
 
-        private_key_pem = decrypt_ssh_key(ssh_key.encrypted_private_key, get_master_key())
+        private_key_pem = await reveal(ssh_key, "encrypted_private_key")
 
         effective = await get_effective_cron_jobs(host_id, db)
         desired_dicts = [

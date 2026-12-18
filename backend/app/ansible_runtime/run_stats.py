@@ -51,12 +51,15 @@ def bounded_results(data: Any) -> dict | None:
     return json.loads(encoded)
 
 
-def member_results(stats: dict, inv_name: str) -> dict | None:
-    """One group member's results: the run-level stats without the
-    ``per_host`` table, overlaid with that member's entry in it."""
-    run_level = {k: v for k, v in stats.items() if k != PER_HOST_KEY}
+def run_level_results(stats: dict) -> dict | None:
+    """A group run's own results: the stats without the ``per_host`` table.
+    Stored once, on the run (PR-48), not copied onto every member."""
+    return bounded_results({k: v for k, v in stats.items() if k != PER_HOST_KEY})
+
+
+def own_results(stats: dict, inv_name: str) -> dict | None:
+    """One group member's results: its entry in the ``per_host`` table, or
+    None. The run-level data is on the run (:func:`run_level_results`)."""
     per_host = stats.get(PER_HOST_KEY)
     mine = per_host.get(inv_name) if isinstance(per_host, dict) else None
-    if isinstance(mine, dict):
-        run_level.update(mine)
-    return bounded_results(run_level)
+    return bounded_results(mine)
