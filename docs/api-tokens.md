@@ -66,8 +66,12 @@ leak.
 ## What a token cannot do
 
 - Create, list or revoke tokens, or change its owner's password, email or
-  name (`403 token_cannot_manage_tokens`). A leaked token cannot mint a
-  longer-lived one or hide itself.
+  name (`403 token_cannot_manage_tokens`), whether through
+  `/api/users/me` or the owner's own row under `/api/admin/users`. A
+  leaked token cannot mint a longer-lived one or hide itself.
+- Reset anyone's password (`POST /api/admin/users/{id}/reset-password`,
+  same `403`): a password set by a token would be an account its holder
+  can sign in to. Password resets need a signed-in session.
 - Open the SSH terminal (the websocket accepts only a browser session).
 - Sign in: there is no login route for tokens.
 
