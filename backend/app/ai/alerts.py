@@ -36,14 +36,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.models import AlertEvent
 from app.alerts.normalize import (  # noqa: F401 - re-exported for existing imports
     NormalizedAlert,
-    _parse_time,
     compute_fingerprint,
     normalize,
 )
 from app.models.host import Host
-
-#: The old private name, kept for callers written before S-005.
-_normalize = normalize
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +73,7 @@ def from_grafana_webhook(payload: dict[str, Any]) -> list[NormalizedAlert]:
     for raw in payload.get("alerts") or []:
         if not isinstance(raw, dict):
             continue
-        alert = _normalize(
+        alert = normalize(
             raw.get("labels") or {},
             raw.get("annotations") or {},
             status=str(raw.get("status") or payload.get("status") or "firing"),
@@ -107,7 +103,7 @@ def from_alertmanager_v2(alerts: list[Any]) -> list[NormalizedAlert]:
             continue
         status_obj = raw.get("status")
         state = status_obj.get("state") if isinstance(status_obj, dict) else None
-        alert = _normalize(
+        alert = normalize(
             raw.get("labels") or {},
             raw.get("annotations") or {},
             status="firing" if state == "active" else "resolved",

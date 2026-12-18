@@ -514,7 +514,7 @@ class TestActionRuns:
         db.add(run)
         await db.flush()
         paths: list[str] = []
-        assert await _prepare_member(db, run.id, host, b"k" * 32, paths) is None
+        assert await _prepare_member(db, run.id, host, paths) is None
         assert paths == []
         hr = (
             await db.execute(select(ActionHostRun).where(ActionHostRun.action_run_id == run.id))

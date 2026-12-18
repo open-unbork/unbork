@@ -272,12 +272,6 @@ async def gitea_webhook(
     return {"status": "accepted"}
 
 
-# Moved to app.alerts.webhook_auth (S-005); the old names stay for callers.
-_authorized = shared_token_valid
-_source_allowed = source_allowed
-_signature_valid = signature_valid
-
-
 async def _receive_alerts(request: Request, db: AsyncSession, source: AlertSource) -> dict:
     """The intake every alert webhook shares: check, parse, :func:`ingest`.
 

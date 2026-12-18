@@ -59,8 +59,9 @@ def _clone_ssh(
 ) -> tuple[git.Repo, Path]:
     """Clone via SSH key auth.
 
-    Follows the same pattern as tasks/sync.py:
-    decrypt -> write a key file (tmpfs when there is one) -> use -> cleanup in finally.
+    Follows the same pattern as tasks/sync.py: the caller reveals the key;
+    here it is written to a key file (tmpfs when there is one), used, and
+    removed in finally.
     """
     if not private_key:
         raise ValueError(

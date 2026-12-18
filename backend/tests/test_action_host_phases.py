@@ -77,7 +77,6 @@ def _spec(**overrides) -> _RunSpec:
         post_run_sync=(),
         post_run_register={},
         triggered_by_user_id=None,
-        master_key=b"0" * 32,
     )
     base.update(overrides)
     return _RunSpec(**base)

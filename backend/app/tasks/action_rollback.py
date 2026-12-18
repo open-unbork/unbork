@@ -142,7 +142,6 @@ async def _load(ctx, host_run_id: int):
     from sqlalchemy import select
 
     from app.actions.registry import ACTION_REGISTRY, ensure_registry_current
-    from app.crypto import get_master_key
     from app.db import task_session
     from app.models.action_run import ActionHostRun, ActionRun
     from app.models.host import Host
@@ -159,11 +158,10 @@ async def _load(ctx, host_run_id: int):
         ssh_key = (
             await db.execute(select(SSHKey).where(SSHKey.id == host.ssh_key_id))
         ).scalar_one()
-        master_key = get_master_key()
         private_key_text = await reveal(ssh_key, "encrypted_private_key")
         # None: the action is gone from the registry (_spec_from fills in).
         action = ACTION_REGISTRY.get(run.action_key)
-        spec = ah.spec_from(run, host, ssh_key, action, master_key, private_key_text)
+        spec = ah.spec_from(run, host, ssh_key, action, private_key_text)
         return spec, hr.snapshot_name, bool(hr.unquiesce_owed)
 
 

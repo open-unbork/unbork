@@ -35,13 +35,11 @@ _LOCAL_HOSTNAMES = {
 
 
 def decrypt_api_key(provider: AIProvider) -> str | None:
-    """Decrypt the stored API key.
+    """The stored API key, through the secret seam (S-004).
 
-    No AAD, matching every other encrypted column in unbork. This is
-    deliberate rather than an oversight: ``scripts/rotate_encryption_key.py``
-    re-encrypts blobs without a context id, so a column that bound its
-    ciphertext to a row id would survive normal use and then fail to
-    decrypt after the first key rotation.
+    Bound to ``ai_providers:<id>:encrypted_api_key`` like every stored
+    credential (C-060); ``scripts/rotate_encryption_key.py`` keeps that
+    binding when it re-encrypts.
     """
     if not provider.encrypted_api_key:
         return None

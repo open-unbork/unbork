@@ -106,7 +106,7 @@ async def _prune_ai_snapshots() -> dict:
                 target = await resolve_target(db, call.target_host_id)
             except SnapshotFailed as exc:
                 logger.warning(
-                    "ai_snapshots: cannot resolve host %s for snapshot %r: %s",
+                    "assistant_snapshot_retention: cannot resolve host %s for snapshot %r: %s",
                     call.target_host_id,
                     call.snapshot_name,
                     exc,
@@ -128,7 +128,7 @@ async def _prune_ai_snapshots() -> dict:
                     # clear it out of the way. Marked, or the sweep would
                     # try it and log it every day for ever (BUG-170).
                     logger.info(
-                        "ai_snapshots: %r on %s is already gone; marking it pruned",
+                        "assistant_snapshot_retention: %r on %s is already gone; marking it pruned",
                         call.snapshot_name,
                         vm.label,
                     )
@@ -141,7 +141,7 @@ async def _prune_ai_snapshots() -> dict:
                 # the datastore, and forgetting one silently is worse than
                 # a warning a day.
                 logger.warning(
-                    "ai_snapshots: could not delete %r on %s: %s",
+                    "assistant_snapshot_retention: could not delete %r on %s: %s",
                     call.snapshot_name,
                     vm.label,
                     exc,
@@ -160,7 +160,8 @@ async def _prune_ai_snapshots() -> dict:
 
     if deleted or failed or gone:
         logger.info(
-            "ai_snapshots: deleted %d snapshot(s), %d already gone, %d failed, retention %d days",
+            "assistant_snapshot_retention: deleted %d snapshot(s), %d already gone, "
+            "%d failed, retention %d days",
             deleted,
             gone,
             failed,

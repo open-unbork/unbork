@@ -420,7 +420,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
     from celery.exceptions import SoftTimeLimitExceeded
 
     from app.config import settings
-    from app.crypto import get_master_key
     from app.tasks.host_lock import release_host_queue
 
     redis_client = redis_lib.from_url(settings.redis.url)
@@ -451,8 +450,7 @@ async def _run_action_group_async(action_run_id: int) -> None:
             return
         claimed_member_ids = claim
 
-        master_key = get_master_key()
-        loaded = await _load_group_run(action_run_id, master_key, ssh_key_paths)
+        loaded = await _load_group_run(action_run_id, ssh_key_paths)
         if loaded is None:
             return
         spec, host_ctxs = loaded
@@ -461,7 +459,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
             action_run_id,
             spec,
             host_ctxs,
-            master_key,
             private_data_dir,
             channel,
             redis_client,
@@ -511,7 +508,6 @@ async def _run_action_group_async(action_run_id: int) -> None:
 
 async def _load_group_run(
     action_run_id: int,
-    master_key: bytes,
     ssh_key_paths: list[str],
 ) -> tuple[_GroupRunSpec, list[_HostCtx]] | None:
     """Phase 1: load run + action + group members + ssh keys, mark running.
@@ -617,7 +613,6 @@ async def _load_group_run(
                 db,
                 action_run_id,
                 host,
-                master_key,
                 ssh_key_paths,
                 allow_on_protected=action.allow_on_protected,
             )
@@ -644,7 +639,6 @@ async def _prepare_member(
     db: Any,
     action_run_id: int,
     host: Any,
-    master_key: bytes,
     ssh_key_paths: list[str],
     *,
     allow_on_protected: bool = False,
@@ -731,7 +725,6 @@ async def _run_envelope(
     action_run_id: int,
     spec: _GroupRunSpec,
     host_ctxs: list[_HostCtx],
-    master_key: bytes,
     private_data_dir: str,
     channel: str,
     redis_client: Any,
