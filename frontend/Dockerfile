@@ -8,7 +8,7 @@
 # below sends none of them and knows nothing about /api.
 #
 # It exists for CI and for looking at the static export on its own.
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS builder
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -18,7 +18,7 @@ RUN npm run build
 # Output: /app/out/
 
 # Serve with a lightweight static server (for standalone testing)
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 # Pinned: an unpinned `npm install -g serve` resolves to whatever is
 # newest at build time, which is the same floating-dependency problem the
 # release path was just fixed for.
